@@ -424,12 +424,13 @@ uint32_t PlayerBotController::firstHealingSpellTrainingCost(const Player& player
 		for (const NpcSpellOffer& offer : npc->getSpellOffers()) {
 			const auto priority = playerBotSpellLearningPriority(offer.spellName.c_str());
 			const auto* descriptor = playerBotSpellDescriptor(offer.spellName.c_str());
-			Spell* spell = g_spells ? g_spells->getSpellByName(offer.spellName) : nullptr;
-			if (!priority || !descriptor || descriptor->role != PlayerBotSpellRole::Healing || !spell ||
-			    !spell->isInstant() || !spell->isLearnable() || spell->getLevel() != offer.level ||
-			    spell->isPremium() != offer.premium || (offer.premium && !player.isPremium()) ||
+			if (!priority || !descriptor || descriptor->role != PlayerBotSpellRole::Healing ||
+			    (offer.premium && !player.isPremium()) ||
 			    player.hasLearnedInstantSpell(offer.spellName) ||
-			    std::find(offer.vocationIds.begin(), offer.vocationIds.end(), baseVocationId) == offer.vocationIds.end() ||
+			    std::find(offer.vocationIds.begin(), offer.vocationIds.end(), baseVocationId) == offer.vocationIds.end()) continue;
+			Spell* spell = g_spells ? g_spells->getSpellByName(offer.spellName) : nullptr;
+			if (!spell || !spell->isInstant() || !spell->isLearnable() || spell->getLevel() != offer.level ||
+			    spell->isPremium() != offer.premium ||
 			    spell->getVocMap().count(vocationId) == 0 ||
 			    !survivalRuntime.healingSpellWorthLearning(snapshot, offer.spellName.c_str(), false)) continue;
 			const CandidateKey key{*priority, offer.level, offer.price, npc->getID()};

@@ -295,6 +295,9 @@ ReturnValue Actions::canUseFar(const Creature* creature, const Position& toPos, 
 
 std::optional<ActionPassageDescriptor> Actions::getPassageDescriptor(const Item* item)
 {
+	if (!item) return std::nullopt;
+	const ItemType& itemType = Item::items[item->getID()];
+	if (itemType.id != item->getID() || !itemType.isDoor() || !itemType.blockSolid) return std::nullopt;
 	Action* action = getAction(item);
 	if (!action) return std::nullopt;
 	const ActionPassageDescriptor* passage = action->getPassage(item->getID());

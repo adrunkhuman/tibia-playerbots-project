@@ -9,6 +9,7 @@
 #include "playerbotencounterforecast.h"
 
 #include "playerbottopology.h"
+#include "playerbotroutechanges.h"
 
 #include "configmanager.h"
 #include "condition.h"
@@ -50,14 +51,34 @@ namespace {
 	{
 		// Numeric inputs make this cache independent of monster reload/pointer
 		// lifetime. Bound shared storage instead of adding per-bot caches.
-		using Key = std::tuple<int32_t, int32_t, int32_t, int32_t>;
-		static std::map<Key, double> cache;
-		const Key key{minimum, maximum, armor, defense};
-		if (const auto found = cache.find(key); found != cache.end()) return found->second;
-		const double value = playerBotExpectedPhysicalHit(minimum, maximum, armor, defense);
-		if (cache.size() >= 4096) cache.clear();
-		cache.emplace(key, value);
-		return value;
+		if (minimum >= 0 && minimum <= 65535 && maximum >= 0 && maximum <= 65535 &&
+		    armor >= 0 && armor <= 65535 && defense >= 0 && defense <= 65535) {
+			static constexpr uint64_t Empty = std::numeric_limits<uint64_t>::max();
+			static constexpr size_t Capacity = 8192; // power of 2; load stays <= 50%
+			struct Slot { uint64_t key = Empty; double value = 0; };
+			static std::vector<Slot> table(Capacity);
+			static size_t used = 0;
+			const uint64_t packed = (uint64_t(static_cast<uint16_t>(minimum)) << 48) |
+			                        (uint64_t(static_cast<uint16_t>(maximum)) << 32) |
+			                        (uint64_t(static_cast<uint16_t>(armor)) << 16) |
+			                        uint64_t(static_cast<uint16_t>(defense));
+			size_t idx = PlayerBotRouteChanges::mixTile(packed) & (Capacity - 1);
+			while (true) {
+				if (table[idx].key == packed) return table[idx].value;
+				if (table[idx].key == Empty) break;
+				idx = (idx + 1) & (Capacity - 1);
+			}
+			const double value = playerBotExpectedPhysicalHit(minimum, maximum, armor, defense);
+			if (used >= Capacity / 2) {
+				table.assign(Capacity, Slot{});
+				used = 0;
+				idx = PlayerBotRouteChanges::mixTile(packed) & (Capacity - 1);
+			}
+			table[idx] = {packed, value};
+			++used;
+			return value;
+		}
+		return playerBotExpectedPhysicalHit(minimum, maximum, armor, defense);
 	}
 
 	PlayerBotDamageRates monsterDamageRates(const MonsterType& monsterType, const PlayerBotCombatProfile& profile)
@@ -152,11 +173,16 @@ namespace {
 		uint32_t floorCount = 0;
 	};
 
+	inline uint64_t spawnBucketKey(uint16_t x, uint16_t y, uint8_t z)
+	{
+		return (uint64_t(z) << 32) | (uint64_t(x) << 16) | y;
+	}
+
 	struct HuntAtlas {
 		std::vector<CachedSpawnBlock> spawns;
 		std::vector<CachedPocket> pockets;
 		std::vector<CachedVariant> variants;
-		std::map<Position, std::vector<size_t>> spawnBuckets;
+		std::unordered_map<uint64_t, std::vector<size_t>> spawnBuckets;
 		uint64_t spawnGeneration = 0;
 		uint64_t topologyGeneration = 0;
 		uint64_t buildTimeUs = 0;
@@ -233,34 +259,153 @@ namespace {
 		return {std::move(expected), std::move(worst)};
 	}
 
+	struct VisibleSpawn {
+		uint32_t spawnIndex;
+		uint8_t distance;
+	};
+
+	// Geometry-only cache of spawns with clear sight to a tile, shared across
+	// all bots and combat-profile changes (level-ups, skills, equipment).
+	class VisibleSpawnsCache {
+	public:
+		const std::vector<VisibleSpawn>& lookupOrCompute(uint64_t atlasRevision, const Position& position) {
+			if (revision != atlasRevision) {
+				slots.clear();
+				count = 0;
+				revision = atlasRevision;
+			}
+			const uint64_t tileKey = (uint64_t(position.z) << 32) | (uint64_t(position.x) << 16) | position.y;
+			if (!slots.empty()) {
+				const size_t mask = slots.size() - 1;
+				size_t idx = PlayerBotRouteChanges::mixTile(tileKey) & mask;
+				while (true) {
+					Slot& slot = slots[idx];
+					if (slot.key == tileKey) {
+						if (slot.watch.valid()) {
+							PlayerBotRouteChanges::absorb(slot.watch);
+							return slot.spawns;
+						}
+						PlayerBotRouteChanges::Watch fresh;
+						std::vector<VisibleSpawn> computed;
+						{
+							PlayerBotRouteChanges::Scope scope(fresh);
+							computed = compute(position);
+						}
+						if (fresh.valid()) {
+							fresh.imports.clear();
+							slot.spawns = std::move(computed);
+							slot.watch = std::move(fresh);
+							return slot.spawns;
+						}
+						transient = std::move(computed);
+						return transient;
+					}
+					if (slot.key == Empty) break;
+					idx = (idx + 1) & mask;
+				}
+			}
+
+			PlayerBotRouteChanges::Watch fresh;
+			std::vector<VisibleSpawn> computed;
+			{
+				PlayerBotRouteChanges::Scope scope(fresh);
+				computed = compute(position);
+			}
+			if (fresh.valid()) {
+				fresh.imports.clear();
+				return insert(tileKey, std::move(computed), std::move(fresh));
+			}
+			transient = std::move(computed);
+			return transient;
+		}
+
+	private:
+		static constexpr uint64_t Empty = std::numeric_limits<uint64_t>::max();
+		static constexpr size_t MaxEntries = 131072;
+
+		struct Slot {
+			uint64_t key = Empty;
+			std::vector<VisibleSpawn> spawns;
+			PlayerBotRouteChanges::Watch watch;
+		};
+
+		static std::vector<VisibleSpawn> compute(const Position& position) {
+			std::vector<VisibleSpawn> result;
+			const int32_t bucketX = position.x / spawnBucketSize;
+			const int32_t bucketY = position.y / spawnBucketSize;
+			for (int32_t x = bucketX - 1; x <= bucketX + 1; ++x) {
+				for (int32_t y = bucketY - 1; y <= bucketY + 1; ++y) {
+					if (x < 0 || y < 0) continue;
+					const auto bucket = huntAtlas.spawnBuckets.find(
+					    spawnBucketKey(static_cast<uint16_t>(x), static_cast<uint16_t>(y), position.z));
+					if (bucket == huntAtlas.spawnBuckets.end()) continue;
+					for (size_t spawnIndex : bucket->second) {
+						const CachedSpawnBlock& spawn = huntAtlas.spawns[spawnIndex];
+						const uint32_t distance = std::max(Position::getDistanceX(position, spawn.position),
+						                                   Position::getDistanceY(position, spawn.position));
+						if (distance > heatRadius) continue;
+						if (!g_game.isSightClear(spawn.position, position, true)) continue;
+						result.push_back({static_cast<uint32_t>(spawnIndex), static_cast<uint8_t>(distance)});
+					}
+				}
+			}
+			return result;
+		}
+
+		const std::vector<VisibleSpawn>& insert(uint64_t tileKey, std::vector<VisibleSpawn> spawns,
+		                                        PlayerBotRouteChanges::Watch watch) {
+			if (count >= MaxEntries) {
+				slots.clear();
+				count = 0;
+			}
+			if ((count + 1) * 10 >= slots.size() * 6) {
+				rehash(slots.empty() ? 2048 : slots.size() * 2);
+			}
+			return insertNoGrow(tileKey, std::move(spawns), std::move(watch));
+		}
+
+		const std::vector<VisibleSpawn>& insertNoGrow(uint64_t tileKey, std::vector<VisibleSpawn> spawns,
+		                                              PlayerBotRouteChanges::Watch watch) {
+			const size_t mask = slots.size() - 1;
+			size_t idx = PlayerBotRouteChanges::mixTile(tileKey) & mask;
+			while (slots[idx].key != Empty && slots[idx].key != tileKey) idx = (idx + 1) & mask;
+			if (slots[idx].key == Empty) ++count;
+			slots[idx] = Slot{tileKey, std::move(spawns), std::move(watch)};
+			return slots[idx].spawns;
+		}
+
+		void rehash(size_t newCapacity) {
+			std::vector<Slot> old = std::move(slots);
+			slots.resize(newCapacity);
+			count = 0;
+			for (Slot& slot : old) {
+				if (slot.key != Empty) insertNoGrow(slot.key, std::move(slot.spawns), std::move(slot.watch));
+			}
+		}
+
+		uint64_t revision = 0;
+		std::vector<Slot> slots;
+		size_t count = 0;
+		std::vector<VisibleSpawn> transient;
+	};
+
 	double expectedDamagePerSecondAt(const PlayerBotCombatProfile& combat, const Position& position)
 	{
 		if (!huntAtlas.initialized || combat.maximumHealth <= 0 ||
 		    huntAtlas.spawnGeneration != g_game.map.spawns.getGeneration() ||
 		    huntAtlas.topologyGeneration != PlayerBotTopology::instance().generation()) return 0;
+		static VisibleSpawnsCache visibleSpawns;
+		const auto& visible = visibleSpawns.lookupOrCompute(huntAtlasRevision, position);
+		if (visible.empty()) return 0;
 		std::array<PlayerBotDamageRates, maximumModeledAttackers> strongest{};
-		const int32_t bucketX = position.x / spawnBucketSize;
-		const int32_t bucketY = position.y / spawnBucketSize;
-		for (int32_t x = bucketX - 1; x <= bucketX + 1; ++x) {
-			for (int32_t y = bucketY - 1; y <= bucketY + 1; ++y) {
-				if (x < 0 || y < 0) continue;
-				const auto bucket = huntAtlas.spawnBuckets.find(
-				    Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y), position.z));
-				if (bucket == huntAtlas.spawnBuckets.end()) continue;
-				for (size_t spawnIndex : bucket->second) {
-					const CachedSpawnBlock& spawn = huntAtlas.spawns[spawnIndex];
-					const uint32_t distance = std::max(Position::getDistanceX(position, spawn.position),
-					                                   Position::getDistanceY(position, spawn.position));
-					if (distance > heatRadius) continue;
-					if (!g_game.isSightClear(spawn.position, position, true)) continue;
-					const double reach = static_cast<double>(heatRadius + 1 - distance) / (heatRadius + 1);
-					PlayerBotDamageRates damage;
-					damage.merge(spawnDamageRates(spawn, combat), reach);
-					for (auto& current : strongest) {
-						if (damage.unshieldedTotal() <= current.unshieldedTotal()) continue;
-						std::swap(current, damage);
-					}
-				}
+		for (const VisibleSpawn& entry : visible) {
+			const CachedSpawnBlock& spawn = huntAtlas.spawns[entry.spawnIndex];
+			const double reach = static_cast<double>(heatRadius + 1 - entry.distance) / (heatRadius + 1);
+			PlayerBotDamageRates damage;
+			damage.merge(spawnDamageRates(spawn, combat), reach);
+			for (auto& current : strongest) {
+				if (damage.unshieldedTotal() <= current.unshieldedTotal()) continue;
+				std::swap(current, damage);
 			}
 		}
 		PlayerBotDamageRates combined;
@@ -307,7 +452,7 @@ namespace {
 		const auto clusteringStarted = std::chrono::steady_clock::now();
 		for (size_t index = 0; index < huntAtlas.spawns.size(); ++index) {
 			const Position& position = huntAtlas.spawns[index].position;
-			huntAtlas.spawnBuckets[Position(position.x / spawnBucketSize, position.y / spawnBucketSize, position.z)].push_back(index);
+			huntAtlas.spawnBuckets[spawnBucketKey(position.x / spawnBucketSize, position.y / spawnBucketSize, position.z)].push_back(index);
 		}
 		for (CachedSpawnBlock& spawn : huntAtlas.spawns) {
 			const int32_t bucketX = spawn.position.x / spawnBucketSize;
@@ -315,7 +460,7 @@ namespace {
 			for (int32_t x = bucketX - 1; x <= bucketX + 1; ++x) {
 				for (int32_t y = bucketY - 1; y <= bucketY + 1; ++y) {
 					if (x < 0 || y < 0) continue;
-					auto nearby = huntAtlas.spawnBuckets.find(Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y), spawn.position.z));
+					auto nearby = huntAtlas.spawnBuckets.find(spawnBucketKey(static_cast<uint16_t>(x), static_cast<uint16_t>(y), spawn.position.z));
 					if (nearby == huntAtlas.spawnBuckets.end()) continue;
 					for (size_t candidate : nearby->second) {
 						if (heatOverlaps(spawn.position, huntAtlas.spawns[candidate].position)) {
@@ -367,7 +512,7 @@ namespace {
 			for (int32_t x = bucketX - 2; x <= bucketX + 2; ++x) {
 				for (int32_t y = bucketY - 2; y <= bucketY + 2; ++y) {
 					if (x < 0 || y < 0) continue;
-					auto bucket = huntAtlas.spawnBuckets.find(Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y), position.z));
+					auto bucket = huntAtlas.spawnBuckets.find(spawnBucketKey(static_cast<uint16_t>(x), static_cast<uint16_t>(y), position.z));
 					if (bucket == huntAtlas.spawnBuckets.end()) continue;
 					for (size_t spawnIndex : bucket->second) {
 						const Position& spawn = huntAtlas.spawns[spawnIndex].position;
@@ -983,7 +1128,7 @@ PlayerBotHuntCorridorDanger PlayerBotHuntRegionAdapter::corridorDanger(const Pla
 		for (int32_t x = bucketX - 1; x <= bucketX + 1; ++x) {
 			for (int32_t y = bucketY - 1; y <= bucketY + 1; ++y) {
 				if (x < 0 || y < 0) continue;
-				auto bucket = huntAtlas.spawnBuckets.find(Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y), position.z));
+				auto bucket = huntAtlas.spawnBuckets.find(spawnBucketKey(static_cast<uint16_t>(x), static_cast<uint16_t>(y), position.z));
 				if (bucket == huntAtlas.spawnBuckets.end()) continue;
 				for (size_t spawnIndex : bucket->second) {
 					const Position& spawnPosition = huntAtlas.spawns[spawnIndex].position;

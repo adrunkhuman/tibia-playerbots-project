@@ -669,9 +669,11 @@ std::optional<PlayerBotTopologyRoute> PlayerBotTopology::route(
 			    blockedPositions.find(edge.portal.destination) != blockedPositions.end()) continue;
 			if (!edge.portal.expectedLanding || !canTraversePortal(liveMap, edge.portal, canUseRope, canUseShovel) ||
 			    edge.portal.minimumLevel > playerLevel) continue;
+			const double approachDanger = costPolicy ? costPolicy->dangerAt(edge.portal.approach) : 0;
+			const double destinationDanger = costPolicy ? costPolicy->dangerAt(edge.portal.destination) : 0;
 			const uint64_t edgeDanger = costPolicy ?
-			    static_cast<uint64_t>(costPolicy->dangerCost(edge.portal.approach, costPolicy->topologyExposureMs)) +
-			        costPolicy->dangerCost(edge.portal.destination, costPolicy->topologyExposureMs) : 0;
+			    static_cast<uint64_t>(costPolicy->dangerCostForSample(approachDanger, costPolicy->topologyExposureMs)) +
+			        costPolicy->dangerCostForSample(destinationDanger, costPolicy->topologyExposureMs) : 0;
 			const uint32_t dangerCost = static_cast<uint32_t>(std::min<uint64_t>(
 			    edgeDanger, std::numeric_limits<uint32_t>::max()));
 			const uint64_t newCost = currentEntry.cost + topologyEdgeMovementCost + dangerCost;
@@ -679,8 +681,8 @@ std::optional<PlayerBotTopologyRoute> PlayerBotTopology::route(
 			costs[edge.destinationNode] = newCost;
 			dangerCosts[edge.destinationNode] = static_cast<uint32_t>(std::min<uint64_t>(
 			    static_cast<uint64_t>(dangerCosts[current]) + dangerCost, std::numeric_limits<uint32_t>::max()));
-			maximumDangers[edge.destinationNode] = std::max(maximumDangers[current], costPolicy ?
-			    std::max(costPolicy->dangerAt(edge.portal.approach), costPolicy->dangerAt(edge.portal.destination)) : 0);
+			maximumDangers[edge.destinationNode] = std::max(maximumDangers[current],
+			    std::max(approachDanger, destinationDanger));
 			firstPortals[edge.destinationNode] = current == startNode ? edge.portal : firstPortals[current];
 			open.push({newCost, edge.destinationNode});
 		}
@@ -690,7 +692,7 @@ std::optional<PlayerBotTopologyRoute> PlayerBotTopology::route(
 	const double destinationDanger = costPolicy ? costPolicy->dangerAt(destination) : 0;
 	return PlayerBotTopologyRoute{portal.approach, portal,
 	    static_cast<uint32_t>(std::min<uint64_t>(static_cast<uint64_t>(dangerCosts[destinationNode]) +
-	        (costPolicy ? costPolicy->dangerCost(destination, 1000) : 0), std::numeric_limits<uint32_t>::max())),
+	        (costPolicy ? costPolicy->dangerCostForSample(destinationDanger, 1000) : 0), std::numeric_limits<uint32_t>::max())),
 	    std::max(maximumDangers[destinationNode], destinationDanger)};
 }
 
@@ -738,11 +740,12 @@ std::optional<PlayerBotTopologyItinerary> PlayerBotTopology::routeToAny(
 			std::reverse(portals.begin(), portals.end());
 			std::reverse(nodes.begin(), nodes.end());
 			const Position destination = goal->second;
+			const double destinationDanger = costPolicy ? costPolicy->dangerAt(destination) : 0;
 			const uint64_t finalDanger = uint64_t(dangerCosts[current]) +
-			    (costPolicy ? costPolicy->dangerCost(destination, 1000) : 0);
+			    (costPolicy ? costPolicy->dangerCostForSample(destinationDanger, 1000) : 0);
 			return PlayerBotTopologyItinerary{destination, std::move(portals),
 			    static_cast<uint32_t>(std::min<uint64_t>(finalDanger, UINT32_MAX)),
-			    std::max(maximumDangers[current], costPolicy ? costPolicy->dangerAt(destination) : 0), std::move(nodes)};
+			    std::max(maximumDangers[current], destinationDanger), std::move(nodes)};
 		}
 		for (const Edge& edge : edges[current]) {
 			if (excludedArcs && excludedArcs->count({current, edge.destinationNode})) continue;
