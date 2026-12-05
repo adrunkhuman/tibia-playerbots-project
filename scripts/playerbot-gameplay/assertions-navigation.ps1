@@ -444,6 +444,16 @@ function Assert-CorpseEvents {
     }
 }
 
+# Logs run to the verifier's next poll, which in an accelerated run covers
+# several game seconds after the awaited event. Judge only events up to it.
+function Select-PlayerbotEventsThrough {
+	param([object[]]$Events, [object[]]$Awaited)
+
+	if ($Awaited.Count -eq 0) { return $Events }
+	$lastSequence = $Awaited[0].sequence
+	return @($Events | Where-Object { $_.sequence -le $lastSequence })
+}
+
 function Assert-InaccessibleCorpseEvents {
 	param([string]$Logs)
 
@@ -452,6 +462,7 @@ function Assert-InaccessibleCorpseEvents {
 		$_.event -eq "action_result" -and $_.action -eq "loot" -and $_.result -eq "failed" -and
 		$_.reason -eq "corpse_inaccessible"
 	})
+	$events = @(Select-PlayerbotEventsThrough -Events $events -Awaited $terminalResult)
 	$passageCombat = @($events | Where-Object {
 		$_.event -eq "action_result" -and $_.action -eq "defensive_combat"
 	})
@@ -475,12 +486,13 @@ function Assert-CorpseDetourEvents {
 	param([string]$Logs)
 
 	$events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
+	$loot = @($events | Where-Object {
+		$_.event -eq "action_result" -and $_.action -eq "loot" -and $_.result -eq "success" -and $_.item_id -eq 2148
+	})
+	$events = @(Select-PlayerbotEventsThrough -Events $events -Awaited $loot)
 	$corpseRoute = @($events | Where-Object {
 		$_.event -eq "action_result" -and $_.action -eq "plan" -and $_.result -eq "success" -and
 		$_.danger_aware -eq $true -and $_.steps -gt 0 -and $null -ne $_.destination
-	})
-	$loot = @($events | Where-Object {
-		$_.event -eq "action_result" -and $_.action -eq "loot" -and $_.result -eq "success" -and $_.item_id -eq 2148
 	})
 	$defensiveCombat = @($events | Where-Object {
 		$_.event -eq "action_result" -and $_.action -eq "defensive_combat" -and $_.result -eq "started"
