@@ -461,6 +461,19 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 			w.walking.metrics.waypoint = w.walking.steps.empty() ? source : w.walking.steps.back().expectedPosition;
 		w.walkingDone = true;
 		timing.walkingReached += *result == PlayerBotNavigationResult::Reached;
+		const bool allDestinationsBlocked = !w.destinations.empty() && !w.blockedPositions.empty() &&
+		    std::all_of(w.destinations.begin(), w.destinations.end(), [&](const Position& goal) {
+			    return goal != source && w.blockedPositions.count(goal) != 0;
+		    }) &&
+		    std::none_of(w.offers.begin(), w.offers.end(), [&](const OfferFact& offer) {
+			    return std::find(w.destinations.begin(), w.destinations.end(), std::get<2>(offer)) != w.destinations.end();
+		    });
+		if (allDestinationsBlocked) {
+			PlayerBotNavigationRoutePlan blocked = std::move(w.walking);
+			if (walkingAlternative) *walkingAlternative = blocked;
+			huntTravelWork.reset();
+			return blocked;
+		}
 		if (w.preferSafeWalking && safe(w.walking, riskProfile) && !w.walking.steps.empty()) {
 			PlayerBotNavigationRoutePlan route = std::move(w.walking);
 			retainEvidence(route);

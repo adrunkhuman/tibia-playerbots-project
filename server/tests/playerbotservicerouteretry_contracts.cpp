@@ -116,16 +116,24 @@ void blockedExitExpires()
 		assert(blocked.count(exitTile) == 1);
 		assert(retry.observe(provider, origin, destination, Result::Unreachable, false, !blocked.empty()) ==
 		       Decision::TemporaryExclusion);
+		assert(retry.observe(provider, origin, destination, Result::NodeLimit, false, !blocked.empty()) ==
+		       Decision::TemporaryExclusion);
+		assert(retry.retryCount() == 0);
 	}
 	assert(navigation.activeBlockedPositions(epoch + 30s).empty());
 	assert(retry.observe(provider, origin, destination, Result::Reached, false, false) == Decision::Proceed);
 	service.reached();
 
-	// Expiry does not convert a genuinely disconnected route into success.
+	// Expiry does not convert a genuinely disconnected or budget-exhausted route into success.
 	Service disconnected;
 	disconnected.pending();
 	assert(retry.observe(provider, origin, destination, Result::Unreachable, false, false) == Decision::Proceed);
 	disconnected.reject();
+	for (uint32_t attempt = 1; attempt <= Retry::MaximumRetries; ++attempt) {
+		assert(retry.observe(provider, origin, destination, Result::NodeLimit, false, false) == Decision::RetryIncomplete);
+		assert(retry.retryCount() == attempt);
+	}
+	assert(retry.observe(provider, origin, destination, Result::NodeLimit, false, false) == Decision::IncompleteExhausted);
 }
 
 void incompleteIsBounded()

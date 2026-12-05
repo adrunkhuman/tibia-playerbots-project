@@ -38,6 +38,18 @@ public:
 		const auto& topology = PlayerBotTopology::instance();
 		if (!initialized) {
 			initialized = true;
+			if (!goals.empty() && !blockedPositions.empty()) {
+				const bool allBlocked = std::all_of(goals.begin(), goals.end(), [&](const Position& goal) {
+					return goal != source && blockedPositions.count(goal) != 0;
+				});
+				if (allBlocked) {
+					fallbackReason = "blocked_goal";
+					return result = PlayerBotNavigationResult::Unreachable;
+				}
+				goals.erase(std::remove_if(goals.begin(), goals.end(), [&](const Position& goal) {
+					return goal != source && blockedPositions.count(goal) != 0;
+				}), goals.end());
+			}
 			std::ostringstream identity;
 			identity << profile << ':' << player.getID() << ':' << player.getGUID() << ':' << player.getPosition() << ':' << planningPass
 			         << ':' << std::setprecision(17) << policy.risk.healthLossCost << ':'
