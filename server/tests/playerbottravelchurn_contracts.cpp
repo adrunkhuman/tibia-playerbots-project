@@ -136,6 +136,22 @@ void extendedReturnConnector() {
 	assert(!coverage.covers(2, 3, context)); // 400 inherited + 200 connector exceeds the total budget.
 	context.travelField = field({95, 100, 7}, 0.001);
 	assert(coverage.covers(2, 3, context));
+
+	// Recording additional patrol waypoints retains prior positions on the same
+	// hunt variant while preserving per-position exposure and base invalidation.
+	auto floorWaypoint = context;
+	floorWaypoint.coveredPosition = {92, 100, 8};
+	floorWaypoint.travelExposure = std::make_shared<PlayerBotTravelRouteExposure>(original);
+	coverage.record(2, 3, floorWaypoint);
+	assert(coverage.covers(2, 3, context));
+	assert(coverage.covers(2, 3, floorWaypoint));
+	assert(coverage.travelExposureAt(context.coveredPosition) == combined);
+	assert(coverage.travelExposureAt(floorWaypoint.coveredPosition) == floorWaypoint.travelExposure);
+	auto leveledUp = context;
+	++leveledUp.level;
+	assert(!coverage.covers(2, 3, leveledUp));
+	coverage.invalidate();
+	assert(!coverage.covers(2, 3, context) && !coverage.covers(2, 3, floorWaypoint));
 }
 
 void cumulativeAndConsumedExposure() {

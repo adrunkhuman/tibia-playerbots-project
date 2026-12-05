@@ -3068,7 +3068,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			request.sequence = validateReturn ? 1 : 0;
 			request.from = routeStart;
 			request.to = routeDestination;
-			request.preferSafeWalking = playerBotNavigationDistance(routeStart, routeDestination) <= 128;
+			request.preferSafeWalking = validateReturn || playerBotNavigationDistance(routeStart, routeDestination) <= 128;
 			PlayerBotHuntRouteTiming timing;
 			PlayerBotNavigationRoutePlan walking;
 			std::optional<PlayerBotNavigationRoutePlan> planned;
@@ -3226,7 +3226,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			    huntReturnCoverageContext(*player, currentPosition)) &&
 			    playerBotNavigationIsReversibleLocalWalk(currentPosition, patrol.destination, preflight);
 			if (extendsCoverage && !destinationCovered) {
-				const auto inherited = huntReturnCoverage.travelExposure();
+				const auto inherited = huntReturnCoverage.travelExposureAt(currentPosition);
 				if (inherited && inherited->samples.size() + preflight.steps.size() <= playerBotNavigationMaximumExpandedNodes) {
 					PlayerBotNavigationRoutePlan reverse;
 					reverse.metrics.result = PlayerBotNavigationResult::Reached;
@@ -3282,12 +3282,12 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 				observePatrolFailure(navigation);
 				return;
 			}
-			huntReturnCoverage.validate(huntReturnCoverageVariantId, coverageRevision,
-			                            huntReturnCoverageContext(*player, patrol.destination));
+			huntReturnCoverage.record(huntReturnCoverageVariantId, coverageRevision,
+			                          huntReturnCoverageContext(*player, patrol.destination));
 		} else if (extendsCoverage && !destinationCovered) {
 			auto context = huntReturnCoverageContext(*player, patrol.destination);
 			context.travelExposure = std::move(extendedExposure);
-			huntReturnCoverage.validate(huntReturnCoverageVariantId, coverageRevision, context);
+			huntReturnCoverage.record(huntReturnCoverageVariantId, coverageRevision, context);
 		}
 		if (recoveryEquipment && recoveryEquipment->departurePending && validateReturn) {
 			// The ordinary route ceiling alone is not the recovery health floor.
