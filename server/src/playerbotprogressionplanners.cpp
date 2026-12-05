@@ -64,10 +64,12 @@ PlayerBotSpellTrainingDecision PlayerBotSpellTrainingPlanner::select(const Playe
 		                                    offer.keyword, offer.price, offer.level, offer.premium, offer.route.steps, reserve, offer.potionReserve, offer.fare};
 		const PlayerBotSpellOfferSnapshot* selectedOffer = decision.selectedOfferIndex ?
 		    &snapshot.offers[*decision.selectedOfferIndex] : nullptr;
+		const bool candidatePaid = candidate.fare != 0;
+		const bool selectedPaid = selectedOffer && decision.selected->fare != 0;
 		if (!selectedOffer ||
-		    std::tuple_cat(playerBotTrainerPriority(offer), std::tie(candidate.travelSteps, offer.spellName, offer.npcId)) <
+		    std::tuple_cat(playerBotTrainerPriority(offer), std::tie(candidatePaid, candidate.travelSteps, offer.spellName, offer.npcId)) <
 		        std::tuple_cat(playerBotTrainerPriority(*selectedOffer),
-		                       std::tie(decision.selected->travelSteps, selectedOffer->spellName, selectedOffer->npcId))) {
+		                       std::tie(selectedPaid, decision.selected->travelSteps, selectedOffer->spellName, selectedOffer->npcId))) {
 			decision.selected = std::move(candidate);
 			decision.selectedOfferIndex = offerIndex;
 		}

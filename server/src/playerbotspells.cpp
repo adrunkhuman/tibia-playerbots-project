@@ -629,9 +629,9 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceTrainerR
 	request.to = destinations.front();
 	request.destinations = destinations;
 	request.blockedPositions = search.blockedPositions;
-	request.preferSafeWalking = std::any_of(destinations.begin(), destinations.end(), [&](Position p) {
-		return playerBotNavigationDistance(source, p) <= 128;
-	});
+	// Prefer a safe 0-gp walk when one exists; island trainers or unsafe walks
+	// fall through to paid NPC transport automatically.
+	request.preferSafeWalking = true;
 	PlayerBotHuntRouteTiming timing;
 	std::optional<PlayerBotNavigationRoutePlan> planned;
 	{
@@ -742,24 +742,37 @@ bool PlayerBotController::findSpellTraining(Player& player, const Position& posi
 		scan.reserve = reserve; scan.healingReserve = healingReserve; scan.potionCount = potionCount;
 		scan.progress = progress;
 		std::vector<Npc*> trainers = playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::SpellTrainer, position);
-		auto hasRelevantOffer = [&](const Npc* trainer) {
-			return std::any_of(trainer->getSpellOffers().begin(), trainer->getSpellOffers().end(), [&](const NpcSpellOffer& offer) {
+		auto bestOfferPriority = [&](const Npc* trainer) -> uint8_t {
+			uint8_t best = UINT8_MAX;
+			for (const NpcSpellOffer& offer : trainer->getSpellOffers()) {
+				const auto priority = playerBotSpellLearningPriority(offer.spellName.c_str());
+				if (!priority || *priority >= best || !worthwhile(offer.spellName)) continue;
 				Spell* spell = g_spells ? g_spells->getSpellByName(offer.spellName) : nullptr;
-				return playerBotSpellLearningPriority(offer.spellName.c_str()) && worthwhile(offer.spellName) &&
-				       spell && spell->isInstant() && spell->isLearnable() && spell->getLevel() == offer.level &&
-				       spell->isPremium() == offer.premium && player.getLevel() >= offer.level &&
-				       (!offer.premium || player.isPremium()) && !player.hasLearnedInstantSpell(offer.spellName) &&
-				       std::find(offer.vocationIds.begin(), offer.vocationIds.end(), baseVocationId) != offer.vocationIds.end() &&
-				       spell->getVocMap().find(vocationId) != spell->getVocMap().end();
-			});
+				if (spell && spell->isInstant() && spell->isLearnable() && spell->getLevel() == offer.level &&
+				    spell->isPremium() == offer.premium && player.getLevel() >= offer.level &&
+				    (!offer.premium || player.isPremium()) && !player.hasLearnedInstantSpell(offer.spellName) &&
+				    std::find(offer.vocationIds.begin(), offer.vocationIds.end(), baseVocationId) != offer.vocationIds.end() &&
+				    spell->getVocMap().find(vocationId) != spell->getVocMap().end()) {
+					best = *priority;
+				}
+			}
+			return best;
 		};
-		const auto eligibleEnd = std::stable_partition(trainers.begin(), trainers.end(), hasRelevantOffer);
+		const auto eligibleEnd = std::stable_partition(trainers.begin(), trainers.end(), [&](const Npc* trainer) {
+			return bestOfferPriority(trainer) < UINT8_MAX;
+		});
+		// Preserve distance order within each priority tier so the closest
+		// trainers offering the highest-priority spell are never rotated out.
+		std::stable_sort(trainers.begin(), eligibleEnd, [&](const Npc* a, const Npc* b) {
+			return bestOfferPriority(a) < bestOfferPriority(b);
+		});
 		const size_t eligibleCount = static_cast<size_t>(std::distance(trainers.begin(), eligibleEnd));
 		if (eligibleCount > maximumSpellTrainerRoutes) {
-			const size_t rotatingCount = eligibleCount - 1;
+			const size_t pinnedCount = std::min<size_t>(2, maximumSpellTrainerRoutes - 1);
+			const size_t rotatingCount = eligibleCount - pinnedCount;
 			const size_t offset = spellTrainerScanOffset % rotatingCount;
-			std::rotate(trainers.begin() + 1, trainers.begin() + 1 + offset, eligibleEnd);
-			spellTrainerScanOffset = (offset + maximumSpellTrainerRoutes - 1) % rotatingCount;
+			std::rotate(trainers.begin() + pinnedCount, trainers.begin() + pinnedCount + offset, eligibleEnd);
+			spellTrainerScanOffset = (offset + maximumSpellTrainerRoutes - pinnedCount) % rotatingCount;
 		} else if (eligibleEnd != trainers.end()) {
 			const size_t remainingCount = static_cast<size_t>(std::distance(eligibleEnd, trainers.end()));
 			const size_t offset = spellTrainerScanOffset % remainingCount;
