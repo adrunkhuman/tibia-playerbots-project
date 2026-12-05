@@ -21,7 +21,6 @@
 
 #include "outputmessage.h"
 #include "server.h"
-#include "scheduler.h"
 #include "configmanager.h"
 #include "ban.h"
 
@@ -126,8 +125,7 @@ void ServicePort::onAccept(Connection_ptr connection, const boost::system::error
 		if (!pendingStart) {
 			close();
 			pendingStart = true;
-			g_scheduler.addEvent(createSchedulerTask(15000,
-			                     std::bind(&ServicePort::openAcceptor, std::weak_ptr<ServicePort>(shared_from_this()), serverPort)));
+			scheduleOpen(serverPort);
 		}
 	}
 }
@@ -150,6 +148,19 @@ Protocol_ptr ServicePort::make_protocol(bool checksummed, NetworkMessage& msg, c
 void ServicePort::onStopServer()
 {
 	close();
+}
+
+void ServicePort::scheduleOpen(uint16_t port)
+{
+	// Keep port-bind retries on wall time so unbounded simulation mode never
+	// tight-loops if a socket bind fails.
+	retryTimer.expires_from_now(std::chrono::seconds(15));
+	std::weak_ptr<ServicePort> weak_service = shared_from_this();
+	retryTimer.async_wait([weak_service, port](const boost::system::error_code& error) {
+		if (!error) {
+			openAcceptor(weak_service, port);
+		}
+	});
 }
 
 void ServicePort::openAcceptor(std::weak_ptr<ServicePort> weak_service, uint16_t port)
@@ -182,13 +193,13 @@ void ServicePort::open(uint16_t port)
 		std::cout << "[ServicePort::open] Error: " << e.what() << std::endl;
 
 		pendingStart = true;
-		g_scheduler.addEvent(createSchedulerTask(15000,
-		                     std::bind(&ServicePort::openAcceptor, std::weak_ptr<ServicePort>(shared_from_this()), port)));
+		scheduleOpen(port);
 	}
 }
 
 void ServicePort::close()
 {
+	retryTimer.cancel();
 	if (acceptor && acceptor->is_open()) {
 		boost::system::error_code error;
 		acceptor->close(error);

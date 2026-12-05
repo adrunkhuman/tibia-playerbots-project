@@ -33,6 +33,7 @@
 #include "iologindata.h"
 #include "ban.h"
 #include "scheduler.h"
+#include "gameclock.h"
 
 #include <boost/range/adaptor/reversed.hpp>
 #include <fmt/format.h>
@@ -146,6 +147,11 @@ void ProtocolGame::login(const std::string& name, uint32_t accountId, OperatingS
 		return;
 	}
 
+	if (GameClock::unbounded()) {
+		disconnectClient("The server is running an unbounded-speed simulation.");
+		return;
+	}
+
 	if (!foundPlayer || g_config.getBoolean(ConfigManager::ALLOW_CLONES)) {
 		player = new Player(getThis());
 		player->setName(name);
@@ -224,7 +230,7 @@ void ProtocolGame::login(const std::string& name, uint32_t accountId, OperatingS
 		}
 
 		player->lastIP = player->getIP();
-		player->lastLoginSaved = std::max<time_t>(time(nullptr), player->lastLoginSaved + 1);
+		player->lastLoginSaved = std::max<time_t>(GameClock::seconds(), player->lastLoginSaved + 1);
 		player->resetIdleTime();	
 		acceptPackets = true;
 	} else {
@@ -272,7 +278,7 @@ void ProtocolGame::connect(uint32_t playerId, OperatingSystem_t operatingSystem)
 	player->client = getThis();
 	sendAddCreature(player, player->getPosition(), 0, false);
 	player->lastIP = player->getIP();
-	player->lastLoginSaved = std::max<time_t>(time(nullptr), player->lastLoginSaved + 1);
+	player->lastLoginSaved = std::max<time_t>(GameClock::seconds(), player->lastLoginSaved + 1);
 	player->resetIdleTime();
 	acceptPackets = true;
 }
@@ -1602,7 +1608,7 @@ void ProtocolGame::sendChangeSpeed(const Creature* creature, uint32_t speed)
 	NetworkMessage msg;
 	msg.addByte(0x8F);
 	msg.add<uint32_t>(creature->getID());
-	msg.add<uint16_t>(speed);
+	msg.add<uint16_t>(GameClock::clientSpeed(speed));
 	writeToOutputBuffer(msg);
 }
 
@@ -1840,7 +1846,7 @@ void ProtocolGame::sendAddCreature(const Creature* creature, const Position& pos
 	msg.addByte(0x0A);
 
 	msg.add<uint32_t>(player->getID());
-	msg.add<uint16_t>(0x32); // beat duration (50)
+	msg.add<uint16_t>(GameClock::clientBeat(0x32)); // beat duration (50)
 
 	// can report bugs?
 	if (player->getAccountType() >= ACCOUNT_TYPE_TUTOR) {
@@ -2165,7 +2171,7 @@ void ProtocolGame::AddCreature(NetworkMessage& msg, const Creature* creature, bo
 	msg.addByte(player->isAccessPlayer() ? 0xFF : lightInfo.level);
 	msg.addByte(lightInfo.color);
 
-	msg.add<uint16_t>(creature->getStepSpeed());
+	msg.add<uint16_t>(GameClock::clientSpeed(creature->getStepSpeed()));
 
 	msg.addByte(player->getSkullClient(otherPlayer));
 	msg.addByte(player->getPartyShield(otherPlayer));

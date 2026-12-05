@@ -29,6 +29,7 @@
 #include "ban.h"
 #include <iomanip>
 #include "game.h"
+#include "gameclock.h"
 #include "tools.h"
 
 #include <fmt/format.h>
@@ -78,7 +79,7 @@ void ProtocolLogin::getCharacterList(const std::string& accountName, const std::
 	if (g_config.getBoolean(ConfigManager::FREE_PREMIUM)) {
 		output->add<uint16_t>(0xFFFF); //client displays free premium
 	} else {
-		output->add<uint16_t>(std::max<time_t>(0, account.premiumEndsAt - time(nullptr)) / 86400);
+		output->add<uint16_t>(std::max<time_t>(0, account.premiumEndsAt - GameClock::seconds()) / 86400);
 	}
 
 	send(output);

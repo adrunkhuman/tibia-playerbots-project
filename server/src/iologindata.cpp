@@ -19,6 +19,8 @@
 
 #include "otpch.h"
 
+#include "gameclock.h"
+
 #include "iologindata.h"
 #include "configmanager.h"
 #include "game.h"
@@ -324,7 +326,7 @@ bool IOLoginData::loadPlayer(Player* player, DBResult_ptr result)
 	player->direction = static_cast<Direction> (result->getNumber<uint16_t>("direction"));
 
 	if (g_game.getWorldType() != WORLD_TYPE_PVP_ENFORCED) {
-		const time_t skullSeconds = result->getNumber<time_t>("skulltime") - time(nullptr);
+		const time_t skullSeconds = result->getNumber<time_t>("skulltime") - GameClock::seconds();
 		if (skullSeconds > 0) {
 			//ensure that we round up the number of ticks
 			player->skullTicks = (skullSeconds + 2);
@@ -658,7 +660,7 @@ bool IOLoginData::savePlayer(Player* player)
 		int64_t skullTime = 0;
 
 		if (player->skullTicks > 0) {
-			skullTime = time(nullptr) + player->skullTicks;
+			skullTime = GameClock::seconds() + player->skullTicks;
 		}
 		query << "`skulltime` = " << skullTime << ',';
 
@@ -692,7 +694,7 @@ bool IOLoginData::savePlayer(Player* player)
 	query << "`direction` = " << static_cast<uint16_t> (player->getDirection()) << ',';
 
 	if (!player->isOffline()) {
-		query << "`onlinetime` = `onlinetime` + " << (time(nullptr) - player->lastLoginSaved) << ',';
+		query << "`onlinetime` = `onlinetime` + " << (GameClock::seconds() - player->lastLoginSaved) << ',';
 	}
 	query << "`blessings` = " << player->blessings.to_ulong();
 	query << " WHERE `id` = " << player->getGUID();

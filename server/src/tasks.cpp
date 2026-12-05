@@ -20,9 +20,11 @@
 #include "otpch.h"
 
 #include "tasks.h"
-#include "game.h"
+#include "gameclock.h"
+#include "scheduler.h"
 
-extern Game g_game;
+#include <iomanip>
+#include <iostream>
 
 Task* createTaskWithStats(TaskFunc&& f, const std::string& description, const std::string& extraDescription)
 {
@@ -47,17 +49,19 @@ void Dispatcher::threadMain()
 	while (getState() != THREAD_STATE_TERMINATED) {
 		// check if there are tasks waiting
 		taskLockUnique.lock();
-		if (taskList.empty()) {
-			//if the list is empty wait for signal
-			#ifdef STATS_ENABLED
-				time_point = std::chrono::high_resolution_clock::now();
-				taskSignal.wait(taskLockUnique);
-				g_stats.dispatcherWaitTime(dispatcherId) += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::high_resolution_clock::now() - time_point).count();
-			#else
-				taskSignal.wait(taskLockUnique);
-			#endif
-		}
+		#ifdef STATS_ENABLED
+			time_point = std::chrono::high_resolution_clock::now();
+			waitForWork(taskLockUnique);
+			g_stats.dispatcherWaitTime(dispatcherId) += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::high_resolution_clock::now() - time_point).count();
+		#else
+			waitForWork(taskLockUnique);
+		#endif
 		tmpTaskList.swap(taskList);
+		if (tmpTaskList.empty()) {
+			if (Task* timer = takeDueTimer()) {
+				tmpTaskList.push_back(timer);
+			}
+		}
 		taskLockUnique.unlock();
 
 		for (Task* task : tmpTaskList) {
@@ -77,7 +81,158 @@ void Dispatcher::threadMain()
 			#endif
 		}
 		tmpTaskList.clear();
+		maybeLogSimulationRate();
 	}
+	clearTimers();
+}
+
+void Dispatcher::maybeLogSimulationRate()
+{
+	if (GameClock::realTime()) {
+		return;
+	}
+
+	const auto wallNow = std::chrono::steady_clock::now();
+	const int64_t gameNowMs = GameClock::milliseconds();
+	if (!rateWindowInitialized) {
+		rateWindowInitialized = true;
+		rateWindowWall = wallNow;
+		rateWindowGameMs = gameNowMs;
+		return;
+	}
+
+	const auto wallElapsed = wallNow - rateWindowWall;
+	if (wallElapsed < std::chrono::seconds(30)) {
+		return;
+	}
+
+	const double wallSeconds = std::chrono::duration<double>(wallElapsed).count();
+	const double gameSeconds = static_cast<double>(gameNowMs - rateWindowGameMs) / 1000.0;
+	const auto savedFlags = std::cout.flags();
+	const auto savedPrecision = std::cout.precision();
+	std::cout << "[Info - GameClock] Simulation rate: " << std::fixed << std::setprecision(2)
+	          << (gameSeconds / wallSeconds) << "x (" << std::setprecision(1) << gameSeconds
+	          << " game s / " << wallSeconds << " wall s)" << std::endl;
+	std::cout.flags(savedFlags);
+	std::cout.precision(savedPrecision);
+	rateWindowWall = wallNow;
+	rateWindowGameMs = gameNowMs;
+}
+
+// Returns with the lock held once a task is queued or the earliest timer is due.
+void Dispatcher::waitForWork(std::unique_lock<std::mutex>& lock)
+{
+	while (taskList.empty() && getState() != THREAD_STATE_TERMINATED) {
+		// a closing dispatcher accepts no new work, so its timers no longer fire
+		if (timers.empty() || getState() != THREAD_STATE_RUNNING) {
+			taskSignal.wait(lock);
+			continue;
+		}
+
+		const int64_t due = timers.begin()->first.first;
+		if (GameClock::unbounded()) {
+			if (pendingExternalWork != 0) {
+				taskSignal.wait(lock);
+				continue;
+			}
+			GameClock::advanceTo(due);
+			return;
+		}
+
+		const auto delay = GameClock::wallDelayUntil(due);
+		if (delay <= std::chrono::nanoseconds::zero()) {
+			return;
+		}
+		taskSignal.wait_for(lock, delay);
+	}
+}
+
+// Pop one due timer at a time so stopEvent() from an earlier task or co-due
+// timer still cancels later timers due on the same game millisecond.
+Task* Dispatcher::takeDueTimer()
+{
+	if (getState() != THREAD_STATE_RUNNING || timers.empty()) {
+		return nullptr;
+	}
+
+	auto it = timers.begin();
+	if (it->first.first > GameClock::milliseconds()) {
+		return nullptr;
+	}
+
+	Task* task = it->second;
+	timerDue.erase(it->first.second);
+	timers.erase(it);
+	return task;
+}
+
+void Dispatcher::addTimer(SchedulerTask* task)
+{
+	const uint32_t eventId = task->getEventId();
+	bool signal = false;
+	{
+		std::lock_guard<std::mutex> lockClass(taskLock);
+		if (getState() != THREAD_STATE_RUNNING) {
+			delete task;
+			return;
+		}
+
+		auto previous = timerDue.find(eventId);
+		if (previous != timerDue.end()) {
+			auto key = std::make_pair(previous->second, eventId);
+			delete timers[key];
+			timers.erase(key);
+		}
+
+		const int64_t due = GameClock::milliseconds() + task->getDelay();
+		timers.emplace(std::make_pair(due, eventId), task);
+		timerDue[eventId] = due;
+		// a new earliest timer shortens the dispatcher's wait
+		signal = taskList.empty() && timers.begin()->first.second == eventId;
+	}
+
+	if (signal) {
+		taskSignal.notify_one();
+	}
+}
+
+void Dispatcher::stopTimer(uint32_t eventId)
+{
+	std::lock_guard<std::mutex> lockClass(taskLock);
+	auto it = timerDue.find(eventId);
+	if (it == timerDue.end()) {
+		return;
+	}
+
+	auto key = std::make_pair(it->second, eventId);
+	delete timers[key];
+	timers.erase(key);
+	timerDue.erase(it);
+}
+
+void Dispatcher::clearTimers()
+{
+	std::lock_guard<std::mutex> lockClass(taskLock);
+	for (auto& it : timers) {
+		delete it.second;
+	}
+	timers.clear();
+	timerDue.clear();
+}
+
+void Dispatcher::beginExternalWork()
+{
+	std::lock_guard<std::mutex> lockClass(taskLock);
+	++pendingExternalWork;
+}
+
+void Dispatcher::endExternalWork()
+{
+	{
+		std::lock_guard<std::mutex> lockClass(taskLock);
+		--pendingExternalWork;
+	}
+	taskSignal.notify_one();
 }
 
 void Dispatcher::addTask(Task* task)

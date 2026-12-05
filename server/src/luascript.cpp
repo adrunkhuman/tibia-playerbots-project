@@ -19,6 +19,8 @@
 
 #include "otpch.h"
 
+#include "gameclock.h"
+
 #include <boost/range/adaptor/reversed.hpp>
 #include <fmt/format.h>
 
@@ -16197,7 +16199,7 @@ int LuaScriptInterface::luaGlobalEventTime(lua_State* L)
 			}
 		}
 
-		time_t current_time = time(nullptr);
+		time_t current_time = GameClock::seconds();
 		tm* timeinfo = localtime(&current_time);
 		timeinfo->tm_hour = hour;
 		timeinfo->tm_min = min;
@@ -16881,6 +16883,15 @@ bool LuaEnvironment::initState()
 
 	luaL_openlibs(luaState);
 	registerFunctions();
+
+	// os.time()/os.date() without an explicit time read game time, so Lua timers
+	// (NPC talk delays and idle timeouts, storage-based cooldowns) follow the
+	// configured simulation speed.
+	luaL_dostring(luaState, R"lua(
+		local wallTime, wallDate = os.time, os.date
+		os.time = function(t) if t ~= nil then return wallTime(t) end return math.floor(os.mtime() / 1000) end
+		os.date = function(format, t) return wallDate(format, t or os.time()) end
+	)lua");
 
 	runningEventId = EVENT_ID_USER;
 	return true;

@@ -20,64 +20,40 @@
 #include "otpch.h"
 
 #include "scheduler.h"
-#include <boost/asio/post.hpp>
-#include <memory>
 
 uint32_t Scheduler::addEvent(SchedulerTask* task)
 {
 	// check if the event has a valid id
 	if (task->getEventId() == 0) {
-		task->setEventId(++lastEventId);
+		uint32_t nextEventId = ++lastEventId;
+		if (nextEventId == 0) {
+			nextEventId = ++lastEventId;
+		}
+		task->setEventId(nextEventId);
 	}
 
-	boost::asio::post(io_context, [this, task]() {
-		// insert the event id in the list of active events
-		auto it = eventIdTimerMap.emplace(task->getEventId(), boost::asio::steady_timer{io_context});
-		auto& timer = it.first->second;
+	// the dispatcher may run and delete the task as soon as it is added
+	const uint32_t eventId = task->getEventId();
+	if (terminated.load(std::memory_order_relaxed)) {
+		delete task;
+		return eventId;
+	}
 
-		timer.expires_from_now(std::chrono::milliseconds(task->getDelay()));
-		timer.async_wait([this, task](const boost::system::error_code& error) {
-			eventIdTimerMap.erase(task->getEventId());
-
-			if (error == boost::asio::error::operation_aborted || getState() == THREAD_STATE_TERMINATED) {
-				// the timer has been manually canceled(timer->cancel()) or Scheduler::shutdown has been called
-				delete task;
-				return;
-			}
-
-			g_dispatcher.addTask(task);
-		});
-	});
-
-	return task->getEventId();
+	g_dispatcher.addTimer(task);
+	return eventId;
 }
 
 void Scheduler::stopEvent(uint32_t eventId)
 {
-	if (eventId == 0) {
-		return;
+	if (eventId != 0) {
+		g_dispatcher.stopTimer(eventId);
 	}
-
-	boost::asio::post(io_context, [this, eventId]() {
-		// search the event id
-		auto it = eventIdTimerMap.find(eventId);
-		if (it != eventIdTimerMap.end()) {
-			it->second.cancel();
-		}
-	});
 }
 
 void Scheduler::shutdown()
 {
-	setState(THREAD_STATE_TERMINATED);
-	boost::asio::post(io_context, [this]() {
-		// cancel all active timers
-		for (auto& it : eventIdTimerMap) {
-			it.second.cancel();
-		}
-
-		io_context.stop();
-	});
+	terminated.store(true, std::memory_order_relaxed);
+	g_dispatcher.clearTimers();
 }
 
 SchedulerTask* createSchedulerTaskWithStats(uint32_t delay, TaskFunc&& f, const std::string& description, const std::string& extraDescription)

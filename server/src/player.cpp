@@ -19,6 +19,8 @@
 
 #include "otpch.h"
 
+#include "gameclock.h"
+
 #include "bed.h"
 #include "chat.h"
 #include "combat.h"
@@ -49,7 +51,7 @@ MuteCountMap Player::muteCountMap;
 uint32_t Player::playerAutoID = 0x10000000;
 
 Player::Player(ProtocolGame_ptr p) :
-	Creature(), lastPing(OTSYS_TIME()), lastPong(lastPing), client(std::move(p))
+	Creature(), lastPing(GameClock::wallMilliseconds()), lastPong(lastPing), client(std::move(p))
 {}
 
 Player::~Player()
@@ -839,7 +841,8 @@ void Player::sendPing()
 		return;
 	}
 
-	int64_t timeNow = OTSYS_TIME();
+	// Network keepalive stays on wall time so scaled speeds do not kick live clients.
+	int64_t timeNow = GameClock::wallMilliseconds();
 
 	bool hasLostConnection = false;
 	if ((timeNow - lastPing) >= 5000) {
@@ -1155,7 +1158,7 @@ void Player::onRemoveCreature(Creature* creature, bool isLogout)
 			loginPosition = getPosition();
 		}
 
-		lastLogout = time(nullptr);
+		lastLogout = GameClock::seconds();
 
 		if (eventWalk != 0) {
 			setFollowCreature(nullptr);
@@ -3947,7 +3950,7 @@ bool Player::isPremium() const
 		return true;
 	}
 
-	return premiumEndsAt > time(nullptr);
+	return premiumEndsAt > GameClock::seconds();
 }
 
 void Player::setPremiumTime(time_t premiumEndsAt)

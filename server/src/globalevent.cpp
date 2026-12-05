@@ -19,6 +19,8 @@
 
 #include "otpch.h"
 
+#include "gameclock.h"
+
 #include "configmanager.h"
 #include "globalevent.h"
 #include "tools.h"
@@ -71,10 +73,24 @@ Event_ptr GlobalEvents::getEvent(const std::string& nodeName)
 	return Event_ptr(new GlobalEvent(&scriptInterface));
 }
 
+// Time-of-day events (e.g. the daily server save) would fire every few wall
+// minutes in an accelerated run and close the server under the bots.
+static bool skipTimeOfDayEvent(const GlobalEvent& globalEvent)
+{
+	if (GameClock::realTime()) {
+		return false;
+	}
+	std::cout << "[Info - GlobalEvents] Skipping time-of-day globalevent \"" << globalEvent.getName() << "\" in an accelerated simulation." << std::endl;
+	return true;
+}
+
 bool GlobalEvents::registerEvent(Event_ptr event, const pugi::xml_node&)
 {
 	GlobalEvent_ptr globalEvent{static_cast<GlobalEvent*>(event.release())}; //event is guaranteed to be a GlobalEvent
 	if (globalEvent->getEventType() == GLOBALEVENT_TIMER) {
+		if (skipTimeOfDayEvent(*globalEvent)) {
+			return true;
+		}
 		auto result = timerMap.emplace(globalEvent->getName(), std::move(*globalEvent));
 		if (result.second) {
 			if (timerEventId == 0) {
@@ -105,6 +121,9 @@ bool GlobalEvents::registerLuaEvent(GlobalEvent* event)
 {
 	GlobalEvent_ptr globalEvent{ event };
 	if (globalEvent->getEventType() == GLOBALEVENT_TIMER) {
+		if (skipTimeOfDayEvent(*globalEvent)) {
+			return true;
+		}
 		auto result = timerMap.emplace(globalEvent->getName(), std::move(*globalEvent));
 		if (result.second) {
 			if (timerEventId == 0) {
@@ -138,7 +157,7 @@ void GlobalEvents::startup() const
 
 void GlobalEvents::timer()
 {
-	time_t now = time(nullptr);
+	time_t now = GameClock::seconds();
 
 	int64_t nextScheduledTime = std::numeric_limits<int64_t>::max();
 
@@ -284,7 +303,7 @@ bool GlobalEvent::configureEvent(const pugi::xml_node& node)
 			}
 		}
 
-		time_t current_time = time(nullptr);
+		time_t current_time = GameClock::seconds();
 		tm* timeinfo = localtime(&current_time);
 		timeinfo->tm_hour = hour;
 		timeinfo->tm_min = min;

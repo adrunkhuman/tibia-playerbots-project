@@ -35,6 +35,7 @@
 #include "databasemanager.h"
 #include "scheduler.h"
 #include "databasetasks.h"
+#include "gameclock.h"
 #include "script.h"
 #include <fstream>
 #include <fmt/format.h>
@@ -88,7 +89,6 @@ int main(int argc, char* argv[])
 	ServiceManager serviceManager;
 
 	g_dispatcher.start();
-	g_scheduler.start();
 	#ifdef STATS_ENABLED
 		g_stats.start();
 	#endif
@@ -110,7 +110,6 @@ int main(int argc, char* argv[])
 		#endif
 	}
 
-	g_scheduler.join();
 	g_databaseTasks.join();
 	g_dispatcher.join();
 	#ifdef STATS_ENABLED
@@ -197,6 +196,19 @@ void mainLoader(int, char*[], ServiceManager* services)
 	if (!g_config.load()) {
 		startupErrorMessage("Unable to load " + configFile + "!");
 		return;
+	}
+
+	const int32_t simulationSpeed = g_config.getNumber(ConfigManager::SIMULATION_SPEED);
+	if (simulationSpeed < 0 || simulationSpeed > static_cast<int32_t>(GameClock::MAX_SIMULATION_SPEED)) {
+		startupErrorMessage("simulationSpeed must be 0 (unbounded) or a multiple of real time from 1 to " +
+		                    std::to_string(GameClock::MAX_SIMULATION_SPEED) + ".");
+		return;
+	}
+	GameClock::configure(static_cast<uint32_t>(simulationSpeed));
+	if (simulationSpeed == 0) {
+		std::cout << ">> Simulation speed: unbounded; game clients cannot log in." << std::endl;
+	} else if (simulationSpeed != 1) {
+		std::cout << ">> Simulation speed: " << simulationSpeed << "x real time." << std::endl;
 	}
 
 #ifdef _WIN32

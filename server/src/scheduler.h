@@ -21,9 +21,6 @@
 #define FS_SCHEDULER_H
 
 #include "tasks.h"
-#include <unordered_map>
-
-#include "thread_holder_base.h"
 
 static constexpr int32_t SCHEDULER_MINTICKS = 50;
 
@@ -52,20 +49,20 @@ class SchedulerTask : public Task
 
 SchedulerTask* createSchedulerTaskWithStats(uint32_t delay, TaskFunc&& f, const std::string& description, const std::string& extraDescription);
 
-class Scheduler : public ThreadHolder<Scheduler>
+// Timers live in the dispatcher, which advances game time between them; see
+// Dispatcher::waitForWork and GameClock.
+class Scheduler
 {
 	public:
 		uint32_t addEvent(SchedulerTask* task);
 		void stopEvent(uint32_t eventId);
 
+		// Rejects new events; the dispatcher stops firing timers once it closes.
+		void stop() { terminated.store(true, std::memory_order_relaxed); }
 		void shutdown();
-
-		void threadMain() { io_context.run(); }
 	private:
 		std::atomic<uint32_t> lastEventId{0};
-		std::unordered_map<uint32_t, boost::asio::steady_timer> eventIdTimerMap;
-		boost::asio::io_context io_context;
-		boost::asio::io_context::work work{io_context};
+		std::atomic<bool> terminated{false};
 };
 
 extern Scheduler g_scheduler;
