@@ -4,18 +4,186 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iosfwd>
+#include <limits>
+#include <utility>
+#include <vector>
 
 #include "position.h"
 
 #include <deque>
-#include <unordered_map>
-#include <unordered_set>
 
 // Dispatcher-only dependency tracking, not a map snapshot or topology revision.
 // The bounded journal also detects changes to previously absent tiles. Overflow
 // invalidates conservatively. No observer remains installed between turns.
 class PlayerBotRouteChanges {
 public:
+	static size_t mixTile(uint64_t k) {
+		k ^= k >> 30;
+		k *= 0xbf58476d1ce4e5b9ULL;
+		k ^= k >> 27;
+		return static_cast<size_t>(k);
+	}
+
+	static uint64_t tileBloomBit(uint64_t k) {
+		return uint64_t(1) << (mixTile(k) & 63);
+	}
+
+	// Contiguous open-addressed set of packed tile keys. Valid keys use only the
+	// lower 40 bits (z in 0..15, x/y in uint16), so UINT64_MAX is a free sentinel.
+	// Avoids per-tile heap nodes in std::unordered_set on the pathfinding hot path.
+	class TileSet {
+	public:
+		bool empty() const { return count_ == 0; }
+		size_t size() const { return count_; }
+		uint64_t bloomMask() const { return bloom; }
+		void clear() { slots.clear(); count_ = 0; bloom = 0; }
+
+		bool count(uint64_t tile) const {
+			if (count_ == 0) return false;
+			const size_t mask = slots.size() - 1;
+			size_t idx = mixTile(tile) & mask;
+			while (true) {
+				const uint64_t slot = slots[idx];
+				if (slot == tile) return true;
+				if (slot == Empty) return false;
+				idx = (idx + 1) & mask;
+			}
+		}
+
+		bool insert(uint64_t tile) {
+			if ((count_ + 1) * 10 >= slots.size() * 6) {
+				rehash(slots.empty() ? 8 : slots.size() * 2);
+			}
+			const bool added = insertNoGrow(tile);
+			if (added) bloom |= tileBloomBit(tile);
+			return added;
+		}
+
+		void reserve(size_t needed) {
+			if (needed == 0) return;
+			size_t target = slots.empty() ? 8 : slots.size();
+			while (needed * 10 >= target * 6) target *= 2;
+			if (target > slots.size()) rehash(target);
+		}
+
+		void insertAll(const TileSet& other) {
+			if (other.empty()) return;
+			if (count_ == 0) {
+				*this = other;
+				return;
+			}
+			reserve(count_ + other.count_);
+			for (uint64_t slot : other.slots) {
+				if (slot != Empty) insertNoGrow(slot);
+			}
+			bloom |= other.bloom;
+		}
+
+		bool operator==(const TileSet& other) const {
+			if (count_ != other.count_ || bloom != other.bloom) return false;
+			for (uint64_t slot : slots) {
+				if (slot != Empty && !other.count(slot)) return false;
+			}
+			return true;
+		}
+
+	private:
+		static constexpr uint64_t Empty = std::numeric_limits<uint64_t>::max();
+
+		bool insertNoGrow(uint64_t tile) {
+			const size_t mask = slots.size() - 1;
+			size_t idx = mixTile(tile) & mask;
+			while (true) {
+				uint64_t& slot = slots[idx];
+				if (slot == tile) return false;
+				if (slot == Empty) {
+					slot = tile;
+					++count_;
+					return true;
+				}
+				idx = (idx + 1) & mask;
+			}
+		}
+
+		void rehash(size_t newCapacity) {
+			std::vector<uint64_t> old = std::move(slots);
+			slots.assign(newCapacity, Empty);
+			count_ = 0;
+			for (uint64_t slot : old) {
+				if (slot != Empty) insertNoGrow(slot);
+			}
+		}
+
+		std::vector<uint64_t> slots;
+		size_t count_ = 0;
+		uint64_t bloom = 0;
+	};
+
+	// Open-addressed table tracking previously absorbed watches so repeated
+	// lookups don't re-merge the same dependency sets. Zero allocation on
+	// watches that never absorb another watch (e.g. cached danger samples).
+	// Watch identities start at 1, so 0 is a free empty sentinel.
+	class ImportTable {
+	public:
+		// Large enough that a full coarse topology scan (~10-15k portals) does
+		// not thrash and re-merge the same dependency watches mid-search.
+		static constexpr size_t MaxEntries = 32768;
+		size_t size() const { return count_; }
+		void clear() { slots.clear(); count_ = 0; }
+
+		bool matchesOrRecord(uint64_t identity, size_t tileCount) {
+			if (identity == 0) return false;
+			if (!slots.empty()) {
+				const size_t mask = slots.size() - 1;
+				size_t idx = mixTile(identity) & mask;
+				while (true) {
+					Entry& slot = slots[idx];
+					if (slot.identity == identity) {
+						if (slot.tileCount == tileCount) return true;
+						slot.tileCount = tileCount;
+						return false;
+					}
+					if (slot.identity == 0) break;
+					idx = (idx + 1) & mask;
+				}
+			}
+			if (count_ >= MaxEntries) {
+				clear();
+			}
+			if ((count_ + 1) * 10 >= slots.size() * 6) {
+				rehash(slots.empty() ? 16 : slots.size() * 2);
+			}
+			insertNoGrow(identity, tileCount);
+			return false;
+		}
+
+	private:
+		struct Entry {
+			uint64_t identity = 0;
+			size_t tileCount = 0;
+		};
+
+		void insertNoGrow(uint64_t identity, size_t tileCount) {
+			const size_t mask = slots.size() - 1;
+			size_t idx = mixTile(identity) & mask;
+			while (slots[idx].identity != 0) idx = (idx + 1) & mask;
+			slots[idx] = {identity, tileCount};
+			++count_;
+		}
+
+		void rehash(size_t newCapacity) {
+			std::vector<Entry> old = std::move(slots);
+			slots.assign(newCapacity, Entry{});
+			count_ = 0;
+			for (const Entry& entry : old) {
+				if (entry.identity != 0) insertNoGrow(entry.identity, entry.tileCount);
+			}
+		}
+
+		std::vector<Entry> slots;
+		size_t count_ = 0;
+	};
+
 	enum class Reason : uint8_t { None, Epoch, JournalOverflow, ChangedTile };
 	enum class Cause : uint8_t { Other, ItemAdd, ItemUpdate, ItemRemove, TileFlag, TileReplace, Attribute, Teleport };
 	static const char* causeName(Cause cause) {
@@ -50,24 +218,28 @@ public:
 			return *this;
 		}
 		uint64_t identity = ++nextWatchIdentity;
-		// Tile dependencies only grow between assignments. Remember large imports
-		// so repeated goals sharing a source tree don't recopy its entire flood.
-		std::unordered_map<uint64_t, size_t> imports;
+		// Tile dependencies only grow between assignments. Remember absorbed watches
+		// so repeated goals/samples sharing a dependency set don't re-merge it.
+		ImportTable imports;
 		uint64_t revision = PlayerBotRouteChanges::revision;
 		uint64_t epoch = PlayerBotRouteChanges::epoch;
-		std::unordered_set<uint64_t> tiles;
+		TileSet tiles;
 		Cause changedCause = Cause::Other;
 		uint64_t changedTile = 0;
 		uint64_t delta = 0;
 		Reason check() {
 			delta = PlayerBotRouteChanges::revision - revision;
 			if (epoch != PlayerBotRouteChanges::epoch) return Reason::Epoch;
+			if (delta == 0) return Reason::None;
 			if (!changes.empty() && revision < changes.front().revision - 1) return Reason::JournalOverflow;
-			for (auto it = changes.rbegin(); it != changes.rend() && it->revision > revision; ++it) {
-				if (tiles.count(it->tile)) {
-					changedTile = it->tile;
-					changedCause = it->cause;
-					return Reason::ChangedTile;
+			const uint64_t bloom = tiles.bloomMask();
+			if (bloom != 0) {
+				for (auto it = changes.rbegin(); it != changes.rend() && it->revision > revision; ++it) {
+					if ((bloom & it->bit) != 0 && tiles.count(it->tile)) {
+						changedTile = it->tile;
+						changedCause = it->cause;
+						return Reason::ChangedTile;
+					}
 				}
 			}
 			revision = PlayerBotRouteChanges::revision;
@@ -109,28 +281,26 @@ public:
 		if (geometryObserver) geometryObserver({}, true);
 	}
 	static void read(Position position) {
-		if (ignoredReads) return;
+		if (!observer || ignoredReads) return;
 		const uint64_t tile = key(position);
 		for (Scope* scope = observer; scope; scope = scope->previous) scope->watch.tiles.insert(tile);
 	}
 	// A cached computation must remain a dependency of each enclosing resumed search.
 	static void absorb(const Watch& watch) {
+		if (watch.tiles.empty() || !observer) return;
+		const size_t tileCount = watch.tiles.size();
 		for (Scope* scope = observer; scope; scope = scope->previous) {
 			auto& destination = scope->watch;
 			if (&destination == &watch) continue;
-			if (watch.tiles.size() >= 64) {
-				const auto prior = destination.imports.find(watch.identity);
-				if (prior != destination.imports.end() && prior->second == watch.tiles.size()) continue;
-				if (destination.imports.size() >= 64) destination.imports.clear();
-				destination.imports[watch.identity] = watch.tiles.size();
-			}
-			destination.tiles.insert(watch.tiles.begin(), watch.tiles.end());
+			if (destination.imports.matchesOrRecord(watch.identity, tileCount)) continue;
+			destination.tiles.insertAll(watch.tiles);
 		}
 	}
 	static void changed(Position position, Cause cause = Cause::Other) {
 		if (suppressChanges) return;
 		if (geometryObserver) geometryObserver(position, false);
-		changes.push_back({++revision, key(position), cause});
+		const uint64_t tile = key(position);
+		changes.push_back({++revision, tile, tileBloomBit(tile), cause});
 		if (changes.size() > 4096) changes.pop_front();
 	}
 private:
@@ -141,7 +311,7 @@ private:
 	inline static uint32_t suppressChanges = 0;
 	inline static uint32_t ignoredReads = 0;
 	inline static GeometryObserver geometryObserver = nullptr;
-	struct Change { uint64_t revision, tile; Cause cause; };
+	struct Change { uint64_t revision, tile, bit; Cause cause; };
 	inline static std::deque<Change> changes;
 	inline static Scope* observer = nullptr;
 };

@@ -77,6 +77,120 @@ namespace {
 		}
 		return route;
 	}
+	// Flat open-addressed per-(atlasRevision, combat) cache for static travelDanger
+	// samples. Avoids per-tile 72-byte key hashing, node-based std::unordered_map
+	// pointer chasing, and std::list LRU splicing on the topology/A* hot path.
+	class CombatDangerCache {
+	public:
+		explicit CombatDangerCache(PlayerBotDangerSampleKey profileKey) : profile(profileKey) {}
+
+		bool matches(uint64_t revision, const PlayerBotDangerSampleKey& key) const {
+			return profile.atlasRevision == revision && profile.combatHash == key.combatHash &&
+			       profile.combat == key.combat;
+		}
+
+		double lookupOrCompute(const Position& position, const PlayerBotCombatProfile& combat) {
+			const uint64_t tileKey = (uint64_t(position.z) << 32) | (uint64_t(position.x) << 16) | position.y;
+			if (!slots.empty()) {
+				const size_t mask = slots.size() - 1;
+				size_t idx = PlayerBotRouteChanges::mixTile(tileKey) & mask;
+				while (true) {
+					Slot& slot = slots[idx];
+					if (slot.key == tileKey) {
+						if (slot.watch.valid()) {
+							PlayerBotRouteChanges::absorb(slot.watch);
+							return slot.danger;
+						}
+						PlayerBotRouteChanges::Watch fresh;
+						double danger;
+						{
+							PlayerBotRouteChanges::Scope scope(fresh);
+							danger = PlayerBotHuntRegionAdapter::travelDanger(combat, position);
+						}
+						if (fresh.valid()) {
+							fresh.imports.clear();
+							slot.danger = danger;
+							slot.watch = std::move(fresh);
+						}
+						return danger;
+					}
+					if (slot.key == Empty) break;
+					idx = (idx + 1) & mask;
+				}
+			}
+
+			PlayerBotRouteChanges::Watch fresh;
+			double danger;
+			{
+				PlayerBotRouteChanges::Scope scope(fresh);
+				danger = PlayerBotHuntRegionAdapter::travelDanger(combat, position);
+			}
+			if (fresh.valid()) {
+				fresh.imports.clear();
+				insert(tileKey, danger, std::move(fresh));
+			}
+			return danger;
+		}
+
+	private:
+		static constexpr uint64_t Empty = std::numeric_limits<uint64_t>::max();
+		static constexpr size_t MaxEntries = 65536;
+
+		struct Slot {
+			uint64_t key = Empty;
+			double danger = 0;
+			PlayerBotRouteChanges::Watch watch;
+		};
+
+		void insert(uint64_t tileKey, double danger, PlayerBotRouteChanges::Watch watch) {
+			if (count >= MaxEntries) {
+				slots.clear();
+				count = 0;
+			}
+			if ((count + 1) * 10 >= slots.size() * 6) {
+				rehash(slots.empty() ? 1024 : slots.size() * 2);
+			}
+			insertNoGrow(tileKey, danger, std::move(watch));
+		}
+
+		void insertNoGrow(uint64_t tileKey, double danger, PlayerBotRouteChanges::Watch watch) {
+			const size_t mask = slots.size() - 1;
+			size_t idx = PlayerBotRouteChanges::mixTile(tileKey) & mask;
+			while (slots[idx].key != Empty && slots[idx].key != tileKey) idx = (idx + 1) & mask;
+			if (slots[idx].key == Empty) ++count;
+			slots[idx] = Slot{tileKey, danger, std::move(watch)};
+		}
+
+		void rehash(size_t newCapacity) {
+			std::vector<Slot> old = std::move(slots);
+			slots.resize(newCapacity);
+			count = 0;
+			for (Slot& slot : old) {
+				if (slot.key != Empty) insertNoGrow(slot.key, slot.danger, std::move(slot.watch));
+			}
+		}
+
+		PlayerBotDangerSampleKey profile;
+		std::vector<Slot> slots;
+		size_t count = 0;
+	};
+
+	std::shared_ptr<CombatDangerCache> sharedCombatDangerCache(uint64_t revision, const PlayerBotDangerSampleKey& baseKey)
+	{
+		// Dispatcher-owned pool of active combat profiles.
+		static constexpr size_t MaxProfiles = 16;
+		static std::vector<std::shared_ptr<CombatDangerCache>> pool;
+		for (size_t i = 0; i < pool.size(); ++i) {
+			if (pool[i]->matches(revision, baseKey)) {
+				if (i != 0) std::swap(pool[0], pool[i]);
+				return pool[0];
+			}
+		}
+		auto created = std::make_shared<CombatDangerCache>(baseKey.withTile(revision, Position()));
+		if (pool.size() >= MaxProfiles) pool.pop_back();
+		pool.insert(pool.begin(), created);
+		return created;
+	}
 }
 
 PlayerBotNavigationCostPolicy PlayerBotController::navigationCostPolicy(const Player& player, const PlayerBotCombatProfile* overrideCombat) const
@@ -84,61 +198,33 @@ PlayerBotNavigationCostPolicy PlayerBotController::navigationCostPolicy(const Pl
 	const PlayerBotEquipmentPlayerSnapshot playerFacts = PlayerBotEquipmentAdapter::player(player);
 	const PlayerBotEquipmentLoadout loadout = PlayerBotEquipmentAdapter::loadout(player);
 	const PlayerBotCombatProfile combat = overrideCombat ? *overrideCombat : equipmentPolicy.combatProfile(playerFacts, loadout);
-	struct LocalSample {
-		double danger;
-		PlayerBotRouteChanges::Watch watch;
-	};
-	struct LocalSamples {
-		uint64_t revision = 0;
-		std::map<Position, LocalSample> samples;
-	};
-	auto local = std::make_shared<LocalSamples>();
+	const PlayerBotDangerSampleKey baseKey(0, Position(), combat);
+	const uint64_t initialRevision = PlayerBotHuntRegionAdapter::getCacheRevision();
+	auto initialCache = initialRevision != 0 ? sharedCombatDangerCache(initialRevision, baseKey) : nullptr;
 	PlayerBotNavigationCostPolicy policy;
 	policy.risk = riskProfile;
 	policy.topologyExposureMs = static_cast<uint32_t>(std::min<uint64_t>(
 	    static_cast<uint64_t>(player.getStepDuration()) * 16, std::numeric_limits<uint32_t>::max()));
-	policy.expectedHealthLossPerSecond = [combat, local](const Position& position) {
-		// The shared LRU belongs to serialized game/dispatcher execution.
-		static PlayerBotRouteCache<PlayerBotDangerSampleKey, double, PlayerBotDangerSampleKeyHash> samples(
-		    128 * 1024 * 1024, 262144);
+	policy.expectedHealthLossPerSecond = [combat, baseKey, cachedRevision = initialRevision,
+	                                      cache = std::move(initialCache)](const Position& position) mutable {
 		const uint64_t revision = PlayerBotHuntRegionAdapter::getCacheRevision();
-		if (local->revision != revision) {
-			local->samples.clear();
-			local->revision = revision;
-		}
 		if (revision == 0) return PlayerBotHuntRegionAdapter::travelDanger(combat, position);
-		if (auto found = local->samples.find(position); found != local->samples.end()) {
-			if (found->second.watch.valid()) {
-				PlayerBotRouteChanges::absorb(found->second.watch);
-				return found->second.danger;
-			}
-			local->samples.erase(found);
+		if (!cache || cachedRevision != revision) {
+			cache = sharedCombatDangerCache(revision, baseKey);
+			cachedRevision = revision;
 		}
-		const PlayerBotDangerSampleKey key(revision, position, combat);
-		PlayerBotRouteChanges::Watch watch;
-		double danger;
-		bool sharedHit = false;
-		{
-			// A shared hit must also populate the local watch, so later local
-			// hits preserve LOS dependencies of each enclosing route segment.
-			PlayerBotRouteChanges::Scope scope(watch);
-			if (const double* cached = samples.lookup(key)) {
-				danger = *cached;
-				sharedHit = true;
-			} else danger = PlayerBotHuntRegionAdapter::travelDanger(combat, position);
-		}
-		if (!sharedHit) samples.insert(key, danger, watch, 0);
-		local->samples.emplace(position, LocalSample{danger, std::move(watch)});
-		return danger;
+		return cache->lookupOrCompute(position, combat);
 	};
-	// Private, immutable dynamic evidence never enters the shared static-sample LRU.
+	// Private, immutable dynamic evidence never enters the shared static-sample cache.
 	const auto dynamic = travelDangerField(combat);
 	policy.transientHealthLossPerSecond = [dynamic](const Position& position) { return dynamic->dangerAt(position); };
 	const auto baseline = policy.expectedHealthLossPerSecond;
 	policy.staticHealthLossPerSecond = baseline;
-	policy.expectedHealthLossPerSecond = [baseline, dynamic](const Position& position) {
-		return std::max(baseline(position), dynamic->dangerAt(position));
-	};
+	if (!dynamic->empty()) {
+		policy.expectedHealthLossPerSecond = [baseline, dynamic](const Position& position) {
+			return std::max(baseline(position), dynamic->dangerAt(position));
+		};
+	}
 	return policy;
 }
 

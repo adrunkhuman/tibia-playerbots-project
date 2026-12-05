@@ -171,5 +171,28 @@ int main() {
 		assert(defaultCapped.insert({n, 1, 1, 2, 3}, "ok", watching(other), 2));
 	}
 	assert(defaultCapped.size() == 256 && !defaultCapped.lookup({0, 1, 1, 2, 3}));
+
+	// Flat TileSet / ImportTable contracts: small watches deduplicate in imports,
+	// >64 distinct absorbed watches stay tracked without thrashing, and bloom
+	// filtering still catches a changed tile after many unrelated changes.
+	Changes::Watch aggregated;
+	std::vector<Changes::Watch> samples;
+	samples.reserve(100);
+	for (int i = 0; i < 100; ++i) {
+		samples.push_back(watching(Position(static_cast<uint16_t>(300 + i), 800, 7)));
+	}
+	{
+		Changes::Scope scope(aggregated);
+		for (const auto& sample : samples) Changes::absorb(sample);
+		for (const auto& sample : samples) Changes::absorb(sample);
+	}
+	assert(aggregated.imports.size() == 100 && aggregated.tiles.size() == 100);
+	for (int i = 0; i < 200; ++i) {
+		Changes::changed(Position(static_cast<uint16_t>(500 + i), 900, 7));
+	}
+	assert(aggregated.valid());
+	Changes::changed(Position(357, 800, 7));
+	assert(aggregated.check() == Changes::Reason::ChangedTile);
+
 	std::cout << "playerbot route cache contracts passed\n";
 }

@@ -20,6 +20,7 @@ struct PlayerBotDangerSampleKey {
 	uint64_t atlasRevision;
 	Position position;
 	std::array<uint32_t, 14> combat;
+	size_t combatHash;
 
 	PlayerBotDangerSampleKey(uint64_t revision, Position tile, const PlayerBotCombatProfile& profile)
 	    : atlasRevision(revision), position(tile), combat{profile.level, static_cast<uint32_t>(profile.maximumHealth),
@@ -28,13 +29,29 @@ struct PlayerBotDangerSampleKey {
 	      static_cast<uint32_t>(profile.hitChance), profile.blockedByShield, profile.attackRange,
 	      static_cast<uint32_t>(profile.sustainedDefense), profile.attackIntervalMs,
 	      static_cast<uint32_t>(multiplierBits(profile.damageMultiplier)),
-	      static_cast<uint32_t>(multiplierBits(profile.damageMultiplier) >> 32)} {}
+	      static_cast<uint32_t>(multiplierBits(profile.damageMultiplier) >> 32)},
+	      combatHash(hashCombat(combat)) {}
+
+	PlayerBotDangerSampleKey withTile(uint64_t revision, Position tile) const {
+		PlayerBotDangerSampleKey copy = *this;
+		copy.atlasRevision = revision;
+		copy.position = tile;
+		return copy;
+	}
 
 	bool operator==(const PlayerBotDangerSampleKey& other) const {
-		return atlasRevision == other.atlasRevision && position == other.position && combat == other.combat;
+		return atlasRevision == other.atlasRevision && position == other.position &&
+		       combatHash == other.combatHash && combat == other.combat;
 	}
 
 private:
+	static size_t hashCombat(const std::array<uint32_t, 14>& fields) {
+		size_t hash = 0;
+		for (uint32_t field : fields) {
+			hash ^= std::hash<uint32_t>{}(field) + size_t{0x9e3779b9} + (hash << 6) + (hash >> 2);
+		}
+		return hash;
+	}
 	static uint64_t multiplierBits(double value) {
 		static_assert(sizeof(double) == sizeof(uint64_t));
 		uint64_t bits;
@@ -51,15 +68,12 @@ private:
 
 struct PlayerBotDangerSampleKeyHash {
 	size_t operator()(const PlayerBotDangerSampleKey& key) const {
-		size_t hash = std::hash<uint64_t>{}(key.atlasRevision);
-		auto combine = [&hash](uint32_t value) {
-			hash ^= std::hash<uint32_t>{}(value) + size_t{0x9e3779b9} + (hash << 6) + (hash >> 2);
-		};
-		combine(key.position.x);
-		combine(key.position.y);
-		combine(key.position.z);
-		for (uint32_t field : key.combat) combine(field);
-		return hash;
+		uint64_t mixed = (uint64_t(key.position.z) << 32) | (uint64_t(key.position.x) << 16) | key.position.y;
+		mixed ^= key.atlasRevision * 0x9e3779b97f4a7c15ULL;
+		mixed ^= mixed >> 30;
+		mixed *= 0xbf58476d1ce4e5b9ULL;
+		mixed ^= mixed >> 27;
+		return key.combatHash ^ static_cast<size_t>(mixed);
 	}
 };
 

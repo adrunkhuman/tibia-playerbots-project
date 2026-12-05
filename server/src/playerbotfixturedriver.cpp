@@ -910,7 +910,7 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 			PlayerBotRouteChanges::Scope scope(dangerWatch);
 			const auto itinerary = topology.routeToAny(fixedSource, {fixedUpper}, {}, false, false,
 			    player.getLevel(), &dangerPolicy);
-			coarseDangerReuse = itinerary && itinerary->portals.size() == 1 && upperSamples == 3 &&
+			coarseDangerReuse = itinerary && itinerary->portals.size() == 1 && upperSamples == 2 &&
 			    itinerary->dangerCost == 500 && itinerary->maximumHealthLossPerSecond == 0.02;
 		}
 		coarseDangerDependencies = dangerWatch.valid();

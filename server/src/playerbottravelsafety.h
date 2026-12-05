@@ -203,6 +203,7 @@ public:
 		}
 		for (size_t i = 0; i < areas.size(); ++i) {
 			const auto& area = areas[i];
+			includeBounds(area.from.x, area.to.x, area.from.y, area.to.y, area.from.z, area.to.z);
 			const int x1 = area.from.x / BucketSize, x2 = area.to.x / BucketSize;
 			const int y1 = area.from.y / BucketSize, y2 = area.to.y / BucketSize;
 			const size_t count = size_t(x2 - x1 + 1) * (y2 - y1 + 1) * (int(area.to.z) - area.from.z + 1);
@@ -221,6 +222,11 @@ public:
 		for (size_t i = 0; i < local.size(); ++i) {
 			const auto& threat = local[i];
 			if (!(threat.danger > 0)) continue;
+			const int lx1 = std::max(0, int(threat.position.x) - (LocalRadius - 1));
+			const int lx2 = std::min(65535, int(threat.position.x) + (LocalRadius - 1));
+			const int ly1 = std::max(0, int(threat.position.y) - (LocalRadius - 1));
+			const int ly2 = std::min(65535, int(threat.position.y) + (LocalRadius - 1));
+			includeBounds(lx1, lx2, ly1, ly2, threat.position.z, threat.position.z);
 			const int x1 = std::max(0, int(threat.position.x) - LocalRadius) / BucketSize;
 			const int x2 = std::min(65535, int(threat.position.x) + LocalRadius) / BucketSize;
 			const int y1 = std::max(0, int(threat.position.y) - LocalRadius) / BucketSize;
@@ -231,43 +237,72 @@ public:
 		}
 	}
 
+	bool empty() const {
+		return !hasBounds;
+	}
+
 	double dangerAt(Position position) const {
+		if (!hasBounds ||
+		    position.z < minZ || position.z > maxZ ||
+		    position.x < minX || position.x > maxX ||
+		    position.y < minY || position.y > maxY) {
+			return 0;
+		}
 		const auto bucket = key(position.x / BucketSize, position.y / BucketSize, position.z);
 		double footprint = 0;
-		if (cleared.count(key(position.x, position.y, position.z)) == 0) {
+		if ((!areaBuckets.empty() || !largeAreas.empty()) &&
+		    (cleared.empty() || cleared.count(key(position.x, position.y, position.z)) == 0)) {
 			const auto sample = [&](size_t i) {
 				const auto& area = areas[i];
 				if (position.x >= area.from.x && position.x <= area.to.x &&
 				    position.y >= area.from.y && position.y <= area.to.y &&
 				    position.z >= area.from.z && position.z <= area.to.z) footprint = std::max(footprint, area.danger);
 			};
-			const auto found = areaBuckets.find(bucket);
-			if (found != areaBuckets.end()) for (const auto i : found->second) sample(i);
+			if (!areaBuckets.empty()) {
+				const auto found = areaBuckets.find(bucket);
+				if (found != areaBuckets.end()) for (const auto i : found->second) sample(i);
+			}
 			for (const auto i : largeAreas) sample(i);
 		}
-		std::array<double, MaxLocalContributors> strongest{};
-		const auto found = localBuckets.find(bucket);
-		if (found != localBuckets.end()) {
-			for (const auto i : found->second) {
-				const auto& threat = local[i];
-				const int distance = std::max(std::abs(int(position.x) - threat.position.x),
-				                              std::abs(int(position.y) - threat.position.y));
-				if (distance >= LocalRadius) continue;
-				// Same-floor Chebyshev distance matches eight-direction tile travel.
-				double contribution = threat.danger * (distance <= 1 ? 1.0 : double(LocalRadius - distance) / (LocalRadius - 1));
-				for (auto& value : strongest) {
-					if (contribution > value) std::swap(contribution, value);
+		if (!localBuckets.empty()) {
+			std::array<double, MaxLocalContributors> strongest{};
+			const auto found = localBuckets.find(bucket);
+			if (found != localBuckets.end()) {
+				for (const auto i : found->second) {
+					const auto& threat = local[i];
+					const int distance = std::max(std::abs(int(position.x) - threat.position.x),
+					                              std::abs(int(position.y) - threat.position.y));
+					if (distance >= LocalRadius) continue;
+					// Same-floor Chebyshev distance matches eight-direction tile travel.
+					double contribution = threat.danger * (distance <= 1 ? 1.0 : double(LocalRadius - distance) / (LocalRadius - 1));
+					for (auto& value : strongest) {
+						if (contribution > value) std::swap(contribution, value);
+					}
 				}
 			}
+			for (const auto value : strongest) footprint += value;
 		}
-		for (const auto value : strongest) footprint += value;
 		return footprint;
 	}
 
 private:
+	void includeBounds(int x1, int x2, int y1, int y2, int z1, int z2) {
+		hasBounds = true;
+		minX = std::min(minX, static_cast<uint16_t>(x1));
+		maxX = std::max(maxX, static_cast<uint16_t>(x2));
+		minY = std::min(minY, static_cast<uint16_t>(y1));
+		maxY = std::max(maxY, static_cast<uint16_t>(y2));
+		minZ = std::min(minZ, static_cast<uint8_t>(z1));
+		maxZ = std::max(maxZ, static_cast<uint8_t>(z2));
+	}
+
 	static uint64_t key(int x, int y, int z) {
 		return (uint64_t(z) << 32) | (uint64_t(y) << 16) | uint64_t(x);
 	}
+
+	bool hasBounds = false;
+	uint16_t minX = 65535, maxX = 0, minY = 65535, maxY = 0;
+	uint8_t minZ = 255, maxZ = 0;
 
 	std::vector<Rectangle> areas;
 	std::vector<LocalThreat> local;

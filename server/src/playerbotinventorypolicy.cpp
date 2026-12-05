@@ -156,9 +156,10 @@ namespace {
 	{
 		if (player.getVocationId() != 3 && player.getVocationId() != 7) return false;
 		for (const PlayerBotSpellDescriptor& descriptor : playerBotSpellDescriptors()) {
+			if (!player.hasLearnedInstantSpell(descriptor.name)) continue;
 			const InstantSpell* spell = g_spells ? g_spells->getInstantSpellByName(descriptor.name) : nullptr;
 			if (!spell || spell->getWords() != descriptor.words || !spell->isLearnable() ||
-			    !player.hasLearnedInstantSpell(descriptor.name) || !spell->isEnabled() ||
+			    !spell->isEnabled() ||
 			    player.getLevel() < spell->getLevel() || player.getMagicLevel() < spell->getMagicLevel() ||
 			    player.getSoul() < spell->getSoulCost() || (spell->isPremium() && !player.isPremium()) ||
 			    (spell->getNeedWeapon() && !player.getWeapon(true))) continue;

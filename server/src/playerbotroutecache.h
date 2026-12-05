@@ -35,7 +35,9 @@ public:
 			return nullptr;
 		}
 		PlayerBotRouteChanges::absorb(entry->watch);
-		entries.splice(entries.begin(), entries, entry);
+		if (entry != entries.begin()) {
+			entries.splice(entries.begin(), entries, entry);
+		}
 		return &entries.front().value;
 	}
 
@@ -54,6 +56,8 @@ public:
 	// Reject stale or oversized entries without evicting useful cached results.
 	bool insert(const Key& key, Value value, PlayerBotRouteChanges::Watch watch, size_t resultBytes) {
 		if (!watch.valid()) return false;
+		// Cached entries are immutable and never absorb further watches.
+		watch.imports.clear();
 		constexpr size_t overhead = sizeof(Entry) + sizeof(typename Index::value_type) + 4 * sizeof(void*);
 		if (resultBytes > maxBytes || overhead > maxBytes - resultBytes) return false;
 		const size_t base = overhead + resultBytes;
