@@ -5,6 +5,7 @@
 #ifndef FS_PLAYERBOTSPELLRUNTIME_H
 #define FS_PLAYERBOTSPELLRUNTIME_H
 
+#include "gameclock.h"
 #include "playerbotspellcalibration.h"
 
 #include <array>
@@ -39,7 +40,7 @@ struct PlayerBotSpellPendingCast {
 	std::array<uint32_t, 4> spellVictimIds{};
 	uint8_t spellVictimCount = 0;
 	bool spellVictimOverflow = false;
-	std::chrono::steady_clock::time_point observedAt;
+	GameClock::time_point observedAt;
 };
 
 struct PlayerBotSpellVerificationInput {
@@ -48,7 +49,7 @@ struct PlayerBotSpellVerificationInput {
 	int32_t hasteTicks = 0;
 	int64_t hasteEndTime = 0;
 	bool targetStable = false;
-	std::chrono::steady_clock::time_point observedAt;
+	GameClock::time_point observedAt;
 };
 
 struct PlayerBotSpellVerification {
@@ -73,13 +74,13 @@ class PlayerBotSpellRuntime
 		void observeCombatDamage(uint32_t attackerId, uint32_t targetId, uint32_t playerId, uint32_t damage);
 		void observeHealthGain(bool controlledHealer, bool controlledTarget, uint32_t gain);
 		std::optional<PlayerBotSpellVerification> verify(const PlayerBotSpellVerificationInput& input);
-		void deferRetry(std::chrono::steady_clock::time_point now, std::chrono::steady_clock::duration delay);
-		bool canRetry(std::chrono::steady_clock::time_point now) const;
+		void deferRetry(GameClock::time_point now, GameClock::duration delay);
+		bool canRetry(GameClock::time_point now) const;
 
 	private:
 		PlayerBotSpellPendingCast pendingCast;
 		bool engineCastExecuting = false;
-		std::chrono::steady_clock::time_point retryAfter;
+		GameClock::time_point retryAfter;
 };
 
 #endif

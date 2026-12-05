@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 #include "playerbotdangersamplekey.h"
 #include "playerbotplanningbudget.h"
 #include "playerbothuntregionadapter.h"
@@ -227,7 +228,7 @@ bool PlayerBotController::processNpcApproach(Player* player, const Position& cur
 }
 
 PlayerBotController::PlayerBotController(const Player& player, std::string controllerId,
-	                            std::map<uint64_t, std::chrono::steady_clock::time_point>& sharedHuntRegionCooldowns,
+	                            std::map<uint64_t, GameClock::time_point>& sharedHuntRegionCooldowns,
 	                            PlayerBotTravelSafetyMemory& safetyMemory) :
 	playerId(player.getID()), playerGuid(player.getGUID()), playerName(player.getName()), travelSafety(safetyMemory), fixtureDriver(playerBotTestPolicyFromEnvironment()),
 	telemetry(player.getName(), player.getGUID(), std::move(controllerId)),
@@ -359,7 +360,7 @@ void PlayerBotController::start(const Position& position, bool recovered, uint32
 void PlayerBotController::schedule(uint32_t interval)
 {
 	if (!turnRouter.running()) return;
-	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(interval);
+	const auto deadline = GameClock::now() + std::chrono::milliseconds(interval);
 	if (scheduledTurnEvent != 0) {
 		if (scheduledTurnDeadline <= deadline) return;
 		g_scheduler.stopEvent(scheduledTurnEvent);
@@ -373,7 +374,7 @@ void PlayerBotController::schedule(uint32_t interval)
 			controller->scheduledTurnEvent = 0;
 			controller->executingTurnDelayMs = interval;
 			controller->executingTurnLateUs = PlayerBotHuntSliceTiming::latenessUs(controller->scheduledTurnDeadline,
-			    std::chrono::steady_clock::now());
+			    GameClock::now());
 			controller->navigate();
 			controller->executingTurnDelayMs.reset();
 		}
@@ -388,7 +389,7 @@ const char* PlayerBotController::stageName(ScenarioStage stage)
 void PlayerBotController::say(const Player& player, const std::string& text) const
 {
 	if (!g_playerBots.announcementsEnabled(playerGuid)) return;
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	if (text == lastAnnouncement && now - lastAnnouncementAt < std::chrono::seconds(5)) return;
 	lastAnnouncement = text;
 	lastAnnouncementAt = now;
@@ -611,7 +612,7 @@ PlayerBotNavigationRuntimeOutcome PlayerBotController::observeNavigationPlan(Pla
 		travelNavigationExposure = std::move(exposure);
 	}
 	return navigationRuntime.observePlan({goal, std::move(plan), player.canDoAction(), startsNavigation,
-	    std::chrono::steady_clock::now()});
+	    GameClock::now()});
 }
 
 void PlayerBotController::onDeath(const Player& player, const Creature* killer, const Creature* mostDamageKiller)
@@ -623,10 +624,10 @@ void PlayerBotController::onDeath(const Player& player, const Creature* killer, 
 	lastPosition = player.getPosition();
 	if (huntCoordinator.huntActive() && turnRouter.cyclePhase() == CyclePhase::Hunt &&
 	    turnRouter.scenarioStage() == ScenarioStage::TraversalCombat) {
-		const auto now = std::chrono::steady_clock::now();
+		const auto now = GameClock::now();
 		huntCoordinator.observeHuntDeath(true, now, huntRegionCooldown);
 	} else {
-		const auto now = std::chrono::steady_clock::now();
+		const auto now = GameClock::now();
 		huntCoordinator.observeHuntDeath(false, now, huntRegionCooldown);
 	}
 	finishHuntRegion(player, lastPosition, "death");
@@ -761,7 +762,7 @@ bool PlayerBotController::executeNavigationStep(Player* player, const PlayerBotN
 		}
 		if (!travelled) {
 			unavailableTravelOffers[{step.npcId, step.expectedPosition}] =
-				std::chrono::steady_clock::now() + std::chrono::minutes(5);
+				GameClock::now() + std::chrono::minutes(5);
 		}
 		telemetry.emit("npc_travel", player->getPosition(),
 		     std::string("\"result\":") + jsonString(travelled ? "success" : "failed") +
@@ -1141,7 +1142,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::planNpcTravelRo
 			    offer.destination == currentPosition ||
 			    blockedPositions.find(npc->getPosition()) != blockedPositions.end()) continue;
 			const auto unavailable = unavailableTravelOffers.find({npc->getID(), offer.destination});
-			if (unavailable != unavailableTravelOffers.end() && unavailable->second > std::chrono::steady_clock::now()) continue;
+			if (unavailable != unavailableTravelOffers.end() && unavailable->second > GameClock::now()) continue;
 			edges.push_back({npc, &offer});
 			if (stateIndices.find(offer.destination) == stateIndices.end()) {
 				stateIndices[offer.destination] = states.size();
@@ -1641,7 +1642,7 @@ void PlayerBotController::onHealthGain(Creature* healer, const Creature& target,
 }
 
 bool PlayerBotController::handleFixedTargetRouteExhausted(Player*, const Position& currentPosition,
-	const PlayerBotNavigationRuntimeOutcome& outcome, std::chrono::steady_clock::time_point, bool allowStop)
+	const PlayerBotNavigationRuntimeOutcome& outcome, GameClock::time_point, bool allowStop)
 {
 	if (!outcome.fixedTargetRouteExhausted || !allowStop) return false;
 	stop("navigation_route_unavailable", currentPosition);
@@ -1698,7 +1699,7 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 	                                            const PlayerBotNavigationRiskProfile* risk, bool allowRoutePlanning)
 {
 	const Position destination = goal.representative();
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	const std::string safetyIdentity = travelSafetyIdentity();
 	const std::string safetyEpoch = travelPlanningIdentity();
 	if (travelNavigationExposure && travelNavigationExposurePosition != currentPosition) {
@@ -2097,7 +2098,7 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 			huntCoordinator.observeTransitMovementFailure(currentPosition, step.target);
 		}
 		navigationRuntime.observeStep({step, PlayerBotNavigationStepResult::Rejected,
-		                               std::chrono::steady_clock::now(), navigationBlockSuppression});
+		                               GameClock::now(), navigationBlockSuppression});
 		telemetry.logActionFailure("navigate", "transition_unavailable", currentPosition);
 		schedule(blockedRouteRetryInterval);
 		return false;
@@ -2106,7 +2107,7 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 	step = *resolvedStep;
 	if (step.action == PlayerBotNavigationAction::NpcTravel) boardingApproachNpcId = 0;
 	navigationRuntime.observeStep({step, PlayerBotNavigationStepResult::Dispatched,
-	                               std::chrono::steady_clock::now(), navigationBlockSuppression});
+	                               GameClock::now(), navigationBlockSuppression});
 	schedule(navigationDecisionDelay(*player));
 	return false;
 }
@@ -2206,7 +2207,7 @@ void PlayerBotController::navigate()
 	recordActiveHuntCombat(*player);
 	verifySpellCast(*player, currentPosition);
 	if (huntCoordinator.huntActive() && turnRouter.cyclePhase() == CyclePhase::Hunt) {
-		const auto now = std::chrono::steady_clock::now();
+		const auto now = GameClock::now();
 		if (huntCoordinator.observeHuntDanger(player->getMaxHealth(), now, huntRegionCooldown)) {
 			huntCoordinator.beginDangerRetreat();
 			if (huntCoordinator.hasDefensiveCombat()) {

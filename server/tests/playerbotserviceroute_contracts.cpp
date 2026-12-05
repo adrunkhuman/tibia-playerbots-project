@@ -104,7 +104,7 @@ void slicedSaleAndInterruption()
 	assert(command.type == PlayerBotServiceCommandType::ValidateProviderRoute);
 	PlayerBotNavigationRuntime navigation;
 	const auto goal = PlayerBotNavigationGoal::exact(seller);
-	const auto now = std::chrono::steady_clock::time_point{};
+	const auto now = GameClock::time_point{};
 	PlayerBotNavigationRoutePlan original;
 	original.metrics.result = PlayerBotNavigationResult::Reached;
 	original.steps = {move(direct, DIRECTION_EAST), move(seller, DIRECTION_EAST)};
@@ -132,10 +132,11 @@ void slicedSaleAndInterruption()
 		return arcs;
 	};
 	PlayerBotPathSearch search(request.from, goal, 32, true);
-	PlayerBotPlanningBudget budget(now);
+	const PlayerBotPlanningBudget::Time budgetStart{};
+	PlayerBotPlanningBudget budget(budgetStart);
 	unsigned pending = 0;
 	for (;;) {
-		const auto sliceTime = now + pending * 1ms;
+		const auto sliceTime = budgetStart + pending * 1ms;
 		assert(budget.request(7, sliceTime).admitted);
 		const auto result = search.advance(1, expand, [&](Position p) { return goal.reached(p); }, [](Position) { return 0u; });
 		assert(budget.finish(7, sliceTime));

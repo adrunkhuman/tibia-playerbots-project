@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 
+#include "gameclock.h"
 #include "playerbothuntregions.h"
 
 struct PlayerBotHuntCombatEvidence {
@@ -46,7 +47,7 @@ struct PlayerBotHuntCombatSample {
 
 struct PlayerBotHuntCombatSnapshot {
 	bool active = false;
-	std::chrono::steady_clock::time_point observedAt;
+	GameClock::time_point observedAt;
 	int32_t health = 0;
 	int32_t maximumHealth = 0;
 	uint32_t mana = 0;
@@ -124,7 +125,7 @@ class PlayerBotHuntPolicy
 		void observeRecovery(bool potion);
 		void observeLevelRestoration(uint32_t health, uint32_t mana);
 		void observeDeath();
-		bool observeDanger(int32_t maximumHealth, std::chrono::steady_clock::duration huntAge);
+		bool observeDanger(int32_t maximumHealth, GameClock::duration huntAge);
 
 		PlayerBotHuntCombatSummary combatSummary() const;
 		PlayerBotHuntChallengeUpdate updateChallengeFrontier(const PlayerBotHuntChallengeSample& sample);
@@ -145,7 +146,7 @@ class PlayerBotHuntPolicy
 
 	private:
 		PlayerBotHuntCombatEvidence evidence;
-		std::chrono::steady_clock::time_point lastSample;
+		GameClock::time_point lastSample;
 		std::map<uint64_t, PlayerBotHuntRegionPerformance> performance;
 		PlayerBotSupplyGlobalLearning globalSupplyLearning;
 		PlayerBotSupplyEvidence globalSupplyEvidence;

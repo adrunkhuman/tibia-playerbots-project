@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 
 // Rookgaard Oracle discovery, dialogue, and departure verification.
 using namespace playerbot;

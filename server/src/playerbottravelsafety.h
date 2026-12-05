@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "gameclock.h"
 #include "position.h"
 #include "playerbotnavigation.h"
 
@@ -23,7 +24,7 @@
 // Only caller-supplied observations change knowledge; there is no world access.
 class PlayerBotTravelSafetyMemory {
 public:
-	using Clock = std::chrono::steady_clock;
+	using Clock = GameClock;
 	static constexpr size_t MaxThreats = 64;
 	static constexpr size_t MaxClearTiles = 512;
 	static constexpr std::chrono::seconds ThreatLifetime{120};

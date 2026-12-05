@@ -1,5 +1,6 @@
 #include "otpch.h"
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 #include "playerbotnpccapabilities.h"
 #include "playerbothuntwalk.h"
 #include <cstring>
@@ -31,7 +32,7 @@ namespace {
 		    combat.blockedByShield};
 	}
 
-	using UnavailableOffers = std::map<std::pair<uint32_t, Position>, std::chrono::steady_clock::time_point>;
+	using UnavailableOffers = std::map<std::pair<uint32_t, Position>, GameClock::time_point>;
 	std::vector<OfferFact> offerFacts(Player& player, Position source, uint64_t money, bool walkingOnly,
 	                                  const UnavailableOffers& unavailableOffers) {
 		std::vector<OfferFact> offers;
@@ -41,7 +42,7 @@ namespace {
 					if (!playerBotNpcTravelOfferEligible(player.getLevel(), player.isPremium(), money, offer.level,
 					    offer.premium, offer.price, offer.hasOpaqueCondition, offer.hasOpaqueAction) || offer.destination == source) continue;
 					const auto unavailable = unavailableOffers.find({npc->getID(), offer.destination});
-					if (unavailable != unavailableOffers.end() && unavailable->second > std::chrono::steady_clock::now()) continue;
+					if (unavailable != unavailableOffers.end() && unavailable->second > GameClock::now()) continue;
 					offers.emplace_back(npc->getID(), npc->getPosition(), offer.destination, offer.price, offer.level,
 					                    offer.premium, offer.dialogue);
 				}

@@ -24,7 +24,7 @@ void evidence() {
 	Memory memory, other;
 	static_assert(Memory::MaxThreats == 64 && Memory::MaxClearTiles == 512);
 	static_assert(Memory::ThreatLifetime == 120s && Memory::ClearLifetime == 5s);
-	static_assert(std::is_same_v<Memory::Clock, std::chrono::steady_clock>);
+	static_assert(std::is_same_v<Memory::Clock, GameClock>);
 	assert(memory.revision() == 0);
 	memory.expire(epoch);
 	memory.observeEmpty(tile, epoch);

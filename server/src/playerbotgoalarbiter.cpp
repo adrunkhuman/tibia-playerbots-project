@@ -9,6 +9,7 @@
  */
 
 #include "playerbotgoalarbiter.h"
+#include "gameclock.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -114,14 +115,14 @@ uint64_t PlayerBotGoalArbiter::decisionId() const
 	return currentDecisionId;
 }
 
-bool PlayerBotGoalArbiter::isCoolingDown(TopLevelGoal goal, std::chrono::steady_clock::time_point now) const
+bool PlayerBotGoalArbiter::isCoolingDown(TopLevelGoal goal, GameClock::time_point now) const
 {
 	return cooldownUntil(goal) > now;
 }
 
-void PlayerBotGoalArbiter::setCooldown(TopLevelGoal goal, std::chrono::steady_clock::duration duration)
+void PlayerBotGoalArbiter::setCooldown(TopLevelGoal goal, GameClock::duration duration)
 {
-	cooldownUntil(goal) = std::chrono::steady_clock::now() + duration;
+	cooldownUntil(goal) = GameClock::now() + duration;
 }
 
 const char* PlayerBotGoalArbiter::goalName(TopLevelGoal goal)
@@ -140,7 +141,7 @@ const char* PlayerBotGoalArbiter::goalName(TopLevelGoal goal)
 	return "unknown";
 }
 
-std::chrono::steady_clock::time_point& PlayerBotGoalArbiter::cooldownUntil(TopLevelGoal goal)
+GameClock::time_point& PlayerBotGoalArbiter::cooldownUntil(TopLevelGoal goal)
 {
 	switch (goal) {
 		case TopLevelGoal::PickupReward: return pickupRewardCooldownUntil;
@@ -152,7 +153,7 @@ std::chrono::steady_clock::time_point& PlayerBotGoalArbiter::cooldownUntil(TopLe
 	}
 }
 
-const std::chrono::steady_clock::time_point& PlayerBotGoalArbiter::cooldownUntil(TopLevelGoal goal) const
+const GameClock::time_point& PlayerBotGoalArbiter::cooldownUntil(TopLevelGoal goal) const
 {
 	switch (goal) {
 		case TopLevelGoal::PickupReward: return pickupRewardCooldownUntil;

@@ -12,11 +12,12 @@
 #include <iosfwd>
 
 #include "playerbotlootsession.h"
+#include "gameclock.h"
 
 #include <algorithm>
 
 void PlayerBotLootSession::begin(uint32_t targetId, const Position& deathPosition, PlayerBotExpectedCorpse expectedCorpse,
-                                 const Position& currentPosition, std::chrono::steady_clock::time_point now)
+                                 const Position& currentPosition, GameClock::time_point now)
 {
 	reset();
 	target = targetId;
@@ -63,19 +64,19 @@ void PlayerBotLootSession::observeCorpse(uint16_t itemId, uint32_t ownerId, cons
 	observed = true;
 }
 
-bool PlayerBotLootSession::timedOut(std::chrono::steady_clock::time_point now,
-                                    std::chrono::steady_clock::duration timeout) const
+bool PlayerBotLootSession::timedOut(GameClock::time_point now,
+                                    GameClock::duration timeout) const
 {
 	return started.time_since_epoch().count() != 0 && now - started >= timeout;
 }
 
-int64_t PlayerBotLootSession::elapsedMilliseconds(std::chrono::steady_clock::time_point now) const
+int64_t PlayerBotLootSession::elapsedMilliseconds(GameClock::time_point now) const
 {
 	return std::chrono::duration_cast<std::chrono::milliseconds>(now - started).count();
 }
 
 PlayerBotLootNavigationTransition PlayerBotLootSession::resumeNavigation(
-	const Position& currentPosition, std::chrono::steady_clock::time_point now)
+	const Position& currentPosition, GameClock::time_point now)
 {
 	if (!navigationPaused || (currentPosition == navigationFailurePosition && now < retryAt)) {
 		return PlayerBotLootNavigationTransition::None;
@@ -86,7 +87,7 @@ PlayerBotLootNavigationTransition PlayerBotLootSession::resumeNavigation(
 }
 
 PlayerBotLootNavigationTransition PlayerBotLootSession::observeNavigationFailure(
-	const Position& currentPosition, std::chrono::steady_clock::time_point now, uint32_t maximumFailures,
+	const Position& currentPosition, GameClock::time_point now, uint32_t maximumFailures,
 	uint32_t suspendThreshold, std::chrono::milliseconds retryInterval)
 {
 	if (currentPosition != navigationFailurePosition) {

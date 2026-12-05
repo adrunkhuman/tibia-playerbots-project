@@ -4,6 +4,7 @@
 
 #include <ostream>
 #include <utility>
+#include "gameclock.h"
 #include "playerbotdepotworkflow.h"
 #include "playerbotnavigationruntime.h"
 #include "playerbottelemetry.h"
@@ -11,13 +12,15 @@
 namespace playerbot {
 class PlayerBotDepotTelemetry {
 public:
-	using Clock = std::chrono::steady_clock;
+	using Clock = GameClock;
 	enum class Result { Started, Progress, Fallback, Selected, Arrived, Failed, Cancelled };
 	enum class Intent { Optional, ForcedReturn, Liquidation };
 	struct Counters {
 		uint64_t scans = 0, routeSlices = 0, validations = 0, accepted = 0;
 		uint64_t unknown = 0, unsafe = 0, unexecutable = 0, expandedNodes = 0;
 		uint64_t budgetDenials = 0, approachFailures = 0, selections = 0;
+		// scanUs/routeUs measure wall CPU time (steady_clock); budgetWaitUs,
+		// budgetRetryUs, and Record::elapsedUs are game-clock durations.
 		int64_t scanUs = 0, routeUs = 0, budgetRetryUs = 0, budgetWaitUs = 0;
 	};
 	struct Route {

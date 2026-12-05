@@ -12,6 +12,7 @@
 #include <iosfwd>
 
 #include "playerbotlootworkflow.h"
+#include "gameclock.h"
 
 #include <algorithm>
 #include <utility>
@@ -19,7 +20,7 @@
 PlayerBotLootWorkflow::PlayerBotLootWorkflow(PlayerBotLootWorkflowConfig config) : config(config), policy(config.preferredFoodCount) {}
 
 PlayerBotLootCommand PlayerBotLootWorkflow::begin(uint32_t targetId, const Position& deathPosition, PlayerBotExpectedCorpse expectedCorpse,
-	const Position& currentPosition, std::chrono::steady_clock::time_point now)
+	const Position& currentPosition, GameClock::time_point now)
 {
 	replacementPlan.reset();
 	discardedGroundItem.reset();
@@ -38,14 +39,14 @@ void PlayerBotLootWorkflow::reset()
 }
 
 PlayerBotLootNavigationTransition PlayerBotLootWorkflow::observeNavigationFailure(const Position& currentPosition,
-	std::chrono::steady_clock::time_point now)
+	GameClock::time_point now)
 {
 	return session.observeNavigationFailure(currentPosition, now, config.maximumNavigationFailures,
 	                                        config.navigationSuspendThreshold, config.navigationRetryInterval);
 }
 
 PlayerBotLootNavigationTransition PlayerBotLootWorkflow::resumeNavigation(const Position& currentPosition,
-	std::chrono::steady_clock::time_point now)
+	GameClock::time_point now)
 {
 	return session.resumeNavigation(currentPosition, now);
 }

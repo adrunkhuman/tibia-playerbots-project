@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "gameclock.h"
 #include "playerbothuntregions.h"
 
 struct PlayerBotHuntPlanningSnapshot {
@@ -47,7 +48,7 @@ struct PlayerBotHuntPlanningStart {
 	std::shared_ptr<const std::vector<PlayerBotHuntTransportOffer>> transportOffers;
 	uint64_t topologyDistanceTimeUs = 0;
 	std::string reason;
-	std::chrono::steady_clock::time_point started;
+	GameClock::time_point started;
 };
 
 struct PlayerBotHuntPlanningTransportWork {
@@ -86,7 +87,7 @@ class PlayerBotHuntPlanningSession
 		const PlayerBotHuntPlanningSnapshot& snapshot() const { return planningSnapshot; }
 		const std::shared_ptr<const PlayerBotTopologyDistances>& topology() const { return topologyDistances; }
 		const std::string& reason() const { return planningReason; }
-		std::chrono::steady_clock::time_point started() const { return planningStarted; }
+		GameClock::time_point started() const { return planningStarted; }
 		bool cacheHit() const { return scanCacheHit; }
 		uint64_t snapshotTimeUs() const { return scanSnapshotTimeUs; }
 		uint64_t clusteringTimeUs() const { return scanClusteringTimeUs; }
@@ -128,7 +129,7 @@ class PlayerBotHuntPlanningSession
 		std::vector<PlayerBotHuntTransportArrival> transportArrivals;
 		std::shared_ptr<const std::vector<PlayerBotHuntTransportArrival>> transportTurnArrivals;
 		std::string planningReason;
-		std::chrono::steady_clock::time_point planningStarted;
+		GameClock::time_point planningStarted;
 		PlayerBotHuntPlanningProfile planningProfile;
 		std::vector<PlayerBotHuntPlanningProfile> recoveryProfiles;
 		PlayerBotHuntPlanningSnapshot planningSnapshot;

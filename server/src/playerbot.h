@@ -11,6 +11,7 @@
 #ifndef FS_PLAYERBOT_H
 #define FS_PLAYERBOT_H
 
+#include "gameclock.h"
 #include "position.h"
 #include "playerbotlifecycle.h"
 #include "playerbottravelsafety.h"
@@ -91,9 +92,9 @@ class PlayerBotManager
 			PlayerBotLifecycleState state;
 			bool awaitingDeathRemoval = false;
 			bool removingForRecovery = false;
-			std::map<uint64_t, std::chrono::steady_clock::time_point> huntRegionCooldowns;
+			std::map<uint64_t, GameClock::time_point> huntRegionCooldowns;
 			PlayerBotTravelSafetyMemory travelSafety;
-			std::chrono::steady_clock::time_point lastSpawnedAt;
+			GameClock::time_point lastSpawnedAt;
 		};
 		using RecordPtr = std::shared_ptr<Record>;
 		RecordPtr byName(const std::string& name) const;

@@ -108,7 +108,7 @@ void blockedExitExpires()
 	Service service;
 	Retry retry;
 	PlayerBotNavigationSession navigation;
-	const auto epoch = std::chrono::steady_clock::time_point{} + 100s;
+	const auto epoch = GameClock::time_point{} + 100s;
 	navigation.suppress(exitTile, epoch + 30s);
 	for (int second = 0; second < 30; ++second) {
 		service.pending();

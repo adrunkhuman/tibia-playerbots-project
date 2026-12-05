@@ -36,8 +36,8 @@ int main()
 	assert(timing.us(PlayerBotHuntSlicePart::Evidence) == 101);
 	assert(timing.elapsedUs() == 14109);
 	assert(timing.elapsedUs() >= Timing::overrunThresholdUs);
-	assert(Timing::latenessUs(start + milliseconds(500), start + milliseconds(501)) == 1000);
-	assert(Timing::latenessUs(start + milliseconds(500), start + milliseconds(499)) == 0);
+	assert(Timing::latenessUs(GameClock::time_point{} + milliseconds(500), GameClock::time_point{} + milliseconds(501)) == 1000);
+	assert(Timing::latenessUs(GameClock::time_point{} + milliseconds(500), GameClock::time_point{} + milliseconds(499)) == 0);
 	PlayerBotHuntSliceAttribution attribution;
 	attribution.update(12, 4, 0, 0);
 	assert(attribution.planningPass == 12 && attribution.scoringRevision == 4);

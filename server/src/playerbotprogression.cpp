@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 #include "playerbotspellcalibration.h"
 
 // Goal arbitration and reward discovery, claiming, and equipment.
@@ -1108,7 +1109,7 @@ bool PlayerBotController::selectTopLevelGoal(Player& player, const Position& pos
 		clearTrainerWork();
 		return forceOracleDeparture(player, position, decisionReason);
 	}
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	PlayerBotSpellTrainingPlan spellTraining;
 	const bool spellTrainingCoolingDown = progressionRuntime.isCoolingDown(TopLevelGoal::LearnSpell, now);
 	const std::string trainerFacts = trainerDecisionFacts(player, position, spellTrainingCoolingDown);
@@ -1247,7 +1248,7 @@ bool PlayerBotController::selectTopLevelGoal(Player& player, const Position& pos
 			emit("action_result", position, "\"action\":\"hunt_departure_health\",\"result\":\"started\",\"health\":" +
 			    std::to_string(player.getHealth()) + ",\"required_health\":" + std::to_string(preparationRequirement->health));
 		}
-		preparationDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+		preparationDeadline = GameClock::now() + std::chrono::seconds(60);
 		cancelHuntPlanning("preparation_selected", position);
 		selectedHuntRoute.reset();
 		huntRouteRetention.clear();

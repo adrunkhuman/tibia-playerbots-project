@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcombatruntime.h"
+#include "gameclock.h"
 #include "playerbottargetingsession.h"
 
 class PlayerBotCombatRuntime::PlayerBotTargetingSessionImpl {
@@ -32,7 +33,7 @@ namespace {
 }
 
 std::optional<PlayerBotCombatDecision> PlayerBotCombatRuntime::selectTraversalAttack(
-	std::vector<PlayerBotTraversalCandidate> candidates, const Position& currentPosition, std::chrono::steady_clock::time_point now)
+	std::vector<PlayerBotTraversalCandidate> candidates, const Position& currentPosition, GameClock::time_point now)
 {
 	std::vector<PlayerBotTarget> targets;
 	targets.reserve(candidates.size());
@@ -67,7 +68,7 @@ std::optional<PlayerBotCombatDecision> PlayerBotCombatRuntime::selectDefensiveAt
 }
 
 PlayerBotCombatDecision PlayerBotCombatRuntime::confirmAttack(const PlayerBotCombatDecision& command, bool accepted,
-	std::chrono::steady_clock::time_point now)
+	GameClock::time_point now)
 {
 	PlayerBotCombatDecision result = command;
 	if (!accepted) {
@@ -150,8 +151,8 @@ PlayerBotCombatDecision PlayerBotCombatRuntime::advance(const PlayerBotCombatSna
 	return {};
 }
 
-void PlayerBotCombatRuntime::suppressTraversalTarget(uint32_t id, std::chrono::steady_clock::time_point now,
-	                                                  std::chrono::steady_clock::duration suppression)
+void PlayerBotCombatRuntime::suppressTraversalTarget(uint32_t id, GameClock::time_point now,
+	                                                  GameClock::duration suppression)
 {
 	session->value.suppressTraversalTarget(id, now + suppression);
 }

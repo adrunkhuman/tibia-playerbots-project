@@ -16,6 +16,7 @@
 #include <optional>
 #include <vector>
 
+#include "gameclock.h"
 #include "playerbotcombattarget.h"
 
 enum class PlayerBotCombatCommand : uint8_t {
@@ -54,7 +55,7 @@ struct PlayerBotCombatTargetSnapshot {
 
 struct PlayerBotCombatSnapshot {
 	Position currentPosition;
-	std::chrono::steady_clock::time_point now;
+	GameClock::time_point now;
 	PlayerBotCombatTargetSnapshot traversal;
 	PlayerBotCombatTargetSnapshot defensive;
 };
@@ -69,8 +70,8 @@ inline std::optional<PlayerBotCombatDecision> playerBotDefensiveLifetimeCompleti
 }
 
 struct PlayerBotCombatRuntimeConfig {
-	std::chrono::steady_clock::duration combatTimeout;
-	std::chrono::steady_clock::duration traversalSuppression;
+	GameClock::duration combatTimeout;
+	GameClock::duration traversalSuppression;
 };
 
 inline bool playerBotDefensiveCombatTimeoutApplies(bool movementFallback, bool timedOut)
@@ -87,14 +88,14 @@ class PlayerBotCombatRuntime
 
 		std::optional<PlayerBotCombatDecision> selectTraversalAttack(std::vector<PlayerBotTraversalCandidate> candidates,
 		                                                              const Position& currentPosition,
-		                                                              std::chrono::steady_clock::time_point now);
+		                                                              GameClock::time_point now);
 		std::optional<PlayerBotCombatDecision> selectDefensiveAttack(std::vector<PlayerBotDefensiveTarget> candidates,
 		                                                              const Position& currentPosition) const;
 		PlayerBotCombatDecision confirmAttack(const PlayerBotCombatDecision& command, bool accepted,
-		                                     std::chrono::steady_clock::time_point now);
+		                                     GameClock::time_point now);
 		PlayerBotCombatDecision advance(const PlayerBotCombatSnapshot& snapshot);
-		void suppressTraversalTarget(uint32_t id, std::chrono::steady_clock::time_point now,
-		                             std::chrono::steady_clock::duration suppression);
+		void suppressTraversalTarget(uint32_t id, GameClock::time_point now,
+		                             GameClock::duration suppression);
 		std::optional<PlayerBotTraversalTarget> clearTraversalTarget();
 		std::optional<PlayerBotDefensiveTarget> clearDefensiveTarget();
 

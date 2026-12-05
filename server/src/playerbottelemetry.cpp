@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 #include "playerbottelemetry.h"
 
 using namespace playerbot;
@@ -90,7 +91,7 @@ void PlayerBotTelemetry::recordPathfinding(std::chrono::microseconds elapsed, bo
 void PlayerBotTelemetry::emitSummary(const Position& position, bool final, const PlayerBotTelemetrySummary& summary)
 {
 	const auto uptimeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-		std::chrono::steady_clock::now() - started).count();
+		GameClock::now() - started).count();
 	uint64_t activeDecisionTimeUs = decisionTimeUs;
 	if (decisionActive) {
 		activeDecisionTimeUs += std::chrono::duration_cast<std::chrono::microseconds>(
@@ -108,7 +109,7 @@ void PlayerBotTelemetry::emitSummary(const Position& position, bool final, const
 	       << ",\"recovery\":" << (summary.recovery.empty() ? "null" : jsonString(summary.recovery))
 	       << ",\"planning\":" << (summary.planning.empty() ? "null" : jsonString(summary.planning))
 	       << ",\"idle_seconds\":" << std::chrono::duration_cast<std::chrono::seconds>(
-	              std::chrono::steady_clock::now() - lastProgress).count()
+	              GameClock::now() - lastProgress).count()
 	       << ",\"player_state_available\":" << (summary.playerStateAvailable ? "true" : "false")
 	       << ",\"health\":";
 	if (summary.playerStateAvailable) {
@@ -157,7 +158,7 @@ void PlayerBotTelemetry::emitSummary(const Position& position, bool final, const
 
 void PlayerBotTelemetry::maybeEmitSummary(const Position& position, const PlayerBotTelemetrySummary& summary)
 {
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	if (!lastPosition || *lastPosition != position || summary.planningResetsIdle || summary.target) {
 		lastPosition = position;
 		lastProgress = now;

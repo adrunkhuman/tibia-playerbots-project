@@ -5,6 +5,7 @@
 #ifndef FS_PLAYERBOTSURVIVALRUNTIME_H
 #define FS_PLAYERBOTSURVIVALRUNTIME_H
 
+#include "gameclock.h"
 #include "playerbotrecoverysession.h"
 #include "playerbotpreparation.h"
 #include "playerbotspellruntime.h"
@@ -155,18 +156,18 @@ class PlayerBotSurvivalRuntime
 		uint16_t pendingFoodItemId() const;
 		void beginPotion(const PlayerBotSurvivalSnapshot& snapshot, uint16_t itemId, const std::string& trigger);
 		PlayerBotSurvivalCommand decideHealing(const PlayerBotSurvivalSnapshot& snapshot,
-		                                      std::chrono::steady_clock::time_point now);
+		                                      GameClock::time_point now);
 		// Peaceful spell-only top-up after a health requirement is met. Never a
 		// potion: recovery counts potions as debt, and the requirement already holds.
 		// Wait means the spell is temporarily blocked; None means stop topping up.
 		PlayerBotSurvivalCommand decideHealingTopUp(const PlayerBotSurvivalSnapshot& snapshot,
-		                                           std::chrono::steady_clock::time_point now);
+		                                           GameClock::time_point now);
 		PlayerBotSurvivalCommand decideFood(const PlayerBotSurvivalSnapshot& snapshot,
-		                                   std::chrono::steady_clock::time_point now);
+		                                   GameClock::time_point now);
 		PlayerBotSurvivalCommand decideSupportSpell(const PlayerBotSurvivalSnapshot& snapshot,
-		                                           std::chrono::steady_clock::time_point now);
+		                                           GameClock::time_point now);
 		PlayerBotSurvivalCommand decideOffensiveSpell(const PlayerBotSurvivalSnapshot& snapshot,
-		                                             std::chrono::steady_clock::time_point now);
+		                                             GameClock::time_point now);
 		std::optional<PlayerBotSurvivalSpellVerification> verifySpell(const PlayerBotSpellVerificationInput& input);
 		void beginEngineSpellCast();
 		void endEngineSpellCast();
@@ -174,9 +175,9 @@ class PlayerBotSurvivalRuntime
 		void observeHealthDrain(bool controlledPlayer);
 		void observeCombatDamage(uint32_t attackerId, uint32_t targetId, uint32_t playerId, uint32_t damage);
 		void observeHealthGain(bool controlledHealer, bool controlledTarget, uint32_t gain);
-		bool canRetrySpell(std::chrono::steady_clock::time_point now) const;
+		bool canRetrySpell(GameClock::time_point now) const;
 		std::optional<PlayerBotSpellPendingCast> pendingSpell() const;
-		void deferSpellRetry(std::chrono::steady_clock::time_point now);
+		void deferSpellRetry(GameClock::time_point now);
 		std::optional<PlayerBotSpellProfile> calibrationProfile(const PlayerBotSpellPendingCast& pending) const;
 		double calibrationRanking(const PlayerBotSpellPendingCast& pending) const;
 		size_t calibrationSize() const;
@@ -191,7 +192,7 @@ class PlayerBotSurvivalRuntime
 		PlayerBotSurvivalCommand manaPotion(PlayerBotSurvivalCommand command, const PlayerBotSurvivalSnapshot& snapshot,
 		                                    const char* reason) const;
 		PlayerBotSurvivalCommand decideSpell(const PlayerBotSurvivalSnapshot& snapshot, const char* spellName,
-		                                    const char* need, std::chrono::steady_clock::time_point now);
+		                                    const char* need, GameClock::time_point now);
 		PlayerBotRecoverySession recovery;
 		PlayerBotSpellRuntime spells;
 		PlayerBotSpellCalibration calibration;

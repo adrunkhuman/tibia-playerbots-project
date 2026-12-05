@@ -4,6 +4,7 @@
 
 #include <map>
 
+#include "gameclock.h"
 #include "playerbotlootpolicy.h"
 #include "playerbotlootsession.h"
 
@@ -56,7 +57,7 @@ struct PlayerBotLootObservedInventoryItem {
 
 struct PlayerBotLootWorkflowSnapshot {
 	Position currentPosition;
-	std::chrono::steady_clock::time_point now;
+	GameClock::time_point now;
 	std::optional<PlayerBotLootCorpseSnapshot> discoveredCorpse;
 	bool corpseContainerOpen = false;
 	bool backpackAvailable = false;
@@ -94,7 +95,7 @@ struct PlayerBotLootWorkflowConfig {
 	uint32_t maximumNavigationFailures = 0;
 	uint32_t navigationSuspendThreshold = 0;
 	std::chrono::milliseconds navigationRetryInterval{};
-	std::chrono::steady_clock::duration timeout{};
+	GameClock::duration timeout{};
 	uint32_t preferredFoodCount = 0;
 };
 
@@ -104,13 +105,13 @@ class PlayerBotLootWorkflow
 		explicit PlayerBotLootWorkflow(PlayerBotLootWorkflowConfig config);
 
 		PlayerBotLootCommand begin(uint32_t targetId, const Position& deathPosition, PlayerBotExpectedCorpse expectedCorpse,
-		                           const Position& currentPosition, std::chrono::steady_clock::time_point now);
+		                           const Position& currentPosition, GameClock::time_point now);
 		void reset();
 		PlayerBotLootDecision advance(const PlayerBotLootWorkflowSnapshot& snapshot);
 		PlayerBotLootNavigationTransition observeNavigationFailure(const Position& currentPosition,
-		                                                          std::chrono::steady_clock::time_point now);
+		                                                          GameClock::time_point now);
 		PlayerBotLootNavigationTransition resumeNavigation(const Position& currentPosition,
-		                                                   std::chrono::steady_clock::time_point now);
+		                                                   GameClock::time_point now);
 
 		bool hasPendingLootMove() const { return session.hasPendingLootMove(); }
 		void cancelPendingLootMove()
@@ -127,7 +128,7 @@ class PlayerBotLootWorkflow
 		}
 		void cancelPendingRecoveryMove() { session.cancelRecoveryMove(); }
 		bool navigationSuspended() const { return session.navigationSuspended(); }
-		bool timedOut(std::chrono::steady_clock::time_point now) const { return session.timedOut(now, config.timeout); }
+		bool timedOut(GameClock::time_point now) const { return session.timedOut(now, config.timeout); }
 		uint32_t targetId() const { return session.targetId(); }
 		const PlayerBotExpectedCorpse& expectedCorpse() const { return session.expectedCorpse(); }
 		const Position& deathPosition() const { return session.deathPosition(); }
@@ -137,8 +138,8 @@ class PlayerBotLootWorkflow
 		uint32_t searchAttempts() const { return session.searchAttempts(); }
 		uint32_t navigationFailures() const { return session.navigationFailures(); }
 		uint32_t navigationSuspensions() const { return session.navigationSuspensions(); }
-		int64_t elapsedMilliseconds(std::chrono::steady_clock::time_point now) const { return session.elapsedMilliseconds(now); }
-		std::chrono::steady_clock::time_point navigationRetryAt() const { return session.navigationRetryAt(); }
+		int64_t elapsedMilliseconds(GameClock::time_point now) const { return session.elapsedMilliseconds(now); }
+		GameClock::time_point navigationRetryAt() const { return session.navigationRetryAt(); }
 
 	private:
 		PlayerBotLootWorkflowConfig config;

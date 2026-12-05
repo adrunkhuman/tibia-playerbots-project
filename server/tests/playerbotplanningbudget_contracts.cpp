@@ -15,6 +15,17 @@ int main()
 	const Budget::Time epoch{};
 	const auto us = [](int64_t value) { return microseconds(value); };
 	{
+		// Accelerated runs: debt never delays admission, but cost is still charged.
+		Budget budget(epoch, false);
+		assert(budget.request(1, epoch).admitted);
+		assert(!budget.request(2, epoch).admitted);
+		assert(budget.finish(1, epoch + us(50000)));
+		assert(budget.request(2, epoch + us(50000)).admitted);
+		assert(budget.finish(2, epoch + us(50000)));
+		assert(budget.metrics(epoch + us(50000)).consumedUs == 50000);
+		assert(budget.metrics(epoch + us(50000)).waiting == 0);
+	}
+	{
 		Budget budget(epoch);
 		assert(!budget.request(0, epoch).queued);
 		assert(budget.request(1, epoch).admitted);

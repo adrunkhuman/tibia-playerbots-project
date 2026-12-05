@@ -11,6 +11,7 @@
 #ifndef FS_PLAYERBOTGOALARBITER_H
 #define FS_PLAYERBOTGOALARBITER_H
 
+#include "gameclock.h"
 #include "playerbotpreparation.h"
 
 #include <chrono>
@@ -53,7 +54,7 @@ class PlayerBotGoalArbiter {
 
 		TopLevelGoal activeGoal() const;
 		uint64_t decisionId() const;
-		bool isCoolingDown(TopLevelGoal goal, std::chrono::steady_clock::time_point now) const;
+		bool isCoolingDown(TopLevelGoal goal, GameClock::time_point now) const;
 
 		static const char* goalName(TopLevelGoal goal);
 
@@ -64,17 +65,17 @@ class PlayerBotGoalArbiter {
 		GoalDecision force(GoalCandidate candidate);
 		void apply(const GoalDecision& decision);
 		void setActiveGoal(TopLevelGoal goal);
-		void setCooldown(TopLevelGoal goal, std::chrono::steady_clock::duration duration);
-		std::chrono::steady_clock::time_point& cooldownUntil(TopLevelGoal goal);
-		const std::chrono::steady_clock::time_point& cooldownUntil(TopLevelGoal goal) const;
+		void setCooldown(TopLevelGoal goal, GameClock::duration duration);
+		GameClock::time_point& cooldownUntil(TopLevelGoal goal);
+		const GameClock::time_point& cooldownUntil(TopLevelGoal goal) const;
 
 		TopLevelGoal currentGoal = TopLevelGoal::Service;
 		uint64_t currentDecisionId = 0;
-		std::chrono::steady_clock::time_point pickupRewardCooldownUntil;
-		std::chrono::steady_clock::time_point spellTrainingCooldownUntil;
-		std::chrono::steady_clock::time_point equipmentPurchaseCooldownUntil;
-		std::chrono::steady_clock::time_point magicTrainingCooldownUntil;
-		std::chrono::steady_clock::time_point sellLootCooldownUntil;
+		GameClock::time_point pickupRewardCooldownUntil;
+		GameClock::time_point spellTrainingCooldownUntil;
+		GameClock::time_point equipmentPurchaseCooldownUntil;
+		GameClock::time_point magicTrainingCooldownUntil;
+		GameClock::time_point sellLootCooldownUntil;
 };
 
 #endif

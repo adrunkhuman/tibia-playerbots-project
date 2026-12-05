@@ -2,6 +2,7 @@
 #ifndef FS_PLAYERBOTSERVICEWORKFLOW_H
 #define FS_PLAYERBOTSERVICEWORKFLOW_H
 
+#include "gameclock.h"
 #include "playerbotapproach.h"
 #include "playerboteconomy.h"
 #include "playerbotnpcsession.h"
@@ -118,7 +119,7 @@ struct PlayerBotServiceObservation {
 	std::vector<PlayerBotServiceDiscovery> discoveries;
 	uint32_t maximumAttempts = 0;
 	uint32_t slottedSaleCooldownMs = 0;
-	std::chrono::steady_clock::time_point now;
+	GameClock::time_point now;
 	PlayerBotServiceRouteObservation approachRoute;
 };
 
@@ -218,7 +219,7 @@ class PlayerBotServiceWorkflow
 		uint32_t pendingSlottedBackpackItems = 0;
 		uint32_t slottedMoveAttempts = 0;
 		uint32_t shopOpenAttempts = 0;
-		std::map<std::pair<uint16_t, slots_t>, std::chrono::steady_clock::time_point> unavailableSlottedSales;
+		std::map<std::pair<uint16_t, slots_t>, GameClock::time_point> unavailableSlottedSales;
 		PlayerBotApproach providerApproach;
 		std::optional<Position> pendingApproachRoute;
 		std::set<uint32_t> unavailableProviderIds;

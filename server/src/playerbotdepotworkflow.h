@@ -2,6 +2,7 @@
 #ifndef FS_PLAYERBOTDEPOTWORKFLOW_H
 #define FS_PLAYERBOTDEPOTWORKFLOW_H
 
+#include "gameclock.h"
 #include "playerbotapproach.h"
 #include "playerbotdepotsession.h"
 #include "playerbothunttravelpolicy.h"
@@ -57,7 +58,7 @@ struct PlayerBotDepotMoveObservation {
 
 struct PlayerBotDepotObservation {
 	Position currentPosition;
-	std::chrono::steady_clock::time_point now;
+	GameClock::time_point now;
 	PlayerBotDepotScan scan;
 	PlayerBotDepotRouteResult routeResult = PlayerBotDepotRouteResult::NotObserved;
 	uint32_t routeSteps = 0;
@@ -93,7 +94,7 @@ struct PlayerBotDepotSnapshot {
 	uint32_t standableCandidates = 0;
 	uint32_t suppressedApproaches = 0;
 	uint32_t unsafeRouteCandidates = 0;
-	std::optional<std::chrono::steady_clock::time_point> retryAt;
+	std::optional<GameClock::time_point> retryAt;
 };
 
 struct PlayerBotDepotTelemetry {
@@ -118,7 +119,7 @@ class PlayerBotDepotWorkflow
 		void reset();
 		PlayerBotDepotSnapshot snapshot() const;
 		PlayerBotDepotCommand advance(const PlayerBotDepotObservation& observation, uint32_t routeBudget,
-		                              uint32_t maximumDiscoveryAttempts, std::chrono::steady_clock::duration suppression);
+		                              uint32_t maximumDiscoveryAttempts, GameClock::duration suppression);
 		// Shared blocker waits and rejection bound for the selected approach.
 		PlayerBotApproach& approach() { return selectedApproach; }
 
@@ -130,7 +131,7 @@ class PlayerBotDepotWorkflow
 		bool hasCandidates() const { return !discoveryCandidates.empty(); }
 		bool hasNextCandidate() const;
 		std::optional<PlayerBotDepotCandidate> takeNextCandidate();
-		std::optional<std::chrono::steady_clock::time_point> earliestRejectedApproachExpiry() const;
+		std::optional<GameClock::time_point> earliestRejectedApproachExpiry() const;
 		PlayerBotDepotCommand command(PlayerBotDepotCommandType type, PlayerBotDepotOutcome outcome,
 		                              PlayerBotDepotTelemetry telemetry = {}) const;
 

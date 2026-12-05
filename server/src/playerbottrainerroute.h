@@ -1,6 +1,7 @@
 #ifndef FS_PLAYERBOTTRAINERROUTE_H
 #define FS_PLAYERBOTTRAINERROUTE_H
 
+#include "gameclock.h"
 #include "playerbotnavigationruntime.h"
 
 #include <chrono>
@@ -101,7 +102,7 @@ template<class Offers> std::optional<size_t> playerBotTrainerDeferredNeeded(
 }
 
 struct PlayerBotTrainerScanProgress {
-	using Clock = std::chrono::steady_clock;
+	using Clock = GameClock;
 	uint64_t continuations = 0; // Includes admission waits; never a route-proof limit.
 	uint32_t restarts = 0;
 	Clock::time_point deadline;

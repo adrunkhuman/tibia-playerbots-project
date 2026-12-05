@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 #include "playerbotplanningbudget.h"
 #include "playerbothuntregionadapter.h"
 #include "playerbothunttriptiming.h"
@@ -236,7 +237,7 @@ namespace {
 		const double combat = std::chrono::duration<double>(traversalCombatTimeout).count();
 		if (!lootActive || !hunt.lootTargetId()) return combat;
 		const double remaining = std::chrono::duration<double>(corpseLootTimeout).count() -
-		    hunt.lootElapsedMilliseconds(std::chrono::steady_clock::now()) / 1000.0;
+		    hunt.lootElapsedMilliseconds(GameClock::now()) / 1000.0;
 		return playerBotPassageWorkSeconds(combat, remaining, true);
 	}
 
@@ -343,7 +344,7 @@ PlayerBotSurvivalSnapshot PlayerBotController::survivalSnapshot(const Player& pl
 	snapshot.combatActive = turnRouter.scenarioStage() != ScenarioStage::Traverse || huntCoordinator.hasActiveCombat() ||
 	                          const_cast<Player&>(player).getAttackedCreature() != nullptr;
 	snapshot.departureHealthTarget = preparationOption == PlayerBotPreparationOption::RestoreHealth && preparationRequirement &&
-	    std::chrono::steady_clock::now() < preparationDeadline ?
+	    GameClock::now() < preparationDeadline ?
 	    preparationRequirement->health : huntDepartureHealth.active() && supplyRecovery.active() &&
 	    !huntCoordinator.huntArrived() ? huntDepartureHealth.target() : 0;
 	snapshot.navigationPending = navigationRuntime.hasPendingWork();
@@ -611,7 +612,7 @@ void PlayerBotController::processPreparation(Player* player, const Position& pos
 		    !trainerDiscovery && !preparationEvaluationPending) schedule(SCHEDULER_MINTICKS);
 		return;
 	}
-	if (std::chrono::steady_clock::now() >= preparationDeadline) {
+	if (GameClock::now() >= preparationDeadline) {
 		finishPreparation(*player, position, "preparation_timeout");
 		return;
 	}
@@ -626,7 +627,7 @@ void PlayerBotController::processPreparation(Player* player, const Position& pos
 		// hunt evaluation reopen an identical preparation, which the budget then
 		// counts as no progress. Spend renewable spell healing toward full first.
 		if (preparationRequirement && preparationOption == PlayerBotPreparationOption::RestoreHealth) {
-			const auto command = survivalRuntime.decideHealingTopUp(snapshot, std::chrono::steady_clock::now());
+			const auto command = survivalRuntime.decideHealingTopUp(snapshot, GameClock::now());
 			if (command.type == PlayerBotSurvivalCommandType::CastSpell) dispatchSpellCommand(*player, position, command);
 			if (command.type != PlayerBotSurvivalCommandType::None) {
 				schedule(1000);
@@ -689,7 +690,7 @@ bool PlayerBotController::prepareHuntDeparture(Player* player, const Position& p
 	const uint32_t target = supplyRecovery.active() ?
 	    playerBotSupplyRecoveryRequiredHealth(std::max(0, player->getMaxHealth())) : 0;
 	const auto result = huntDepartureHealth.advance(player->getHealth(), player->getMaxHealth(), target,
-	    std::chrono::steady_clock::now());
+	    GameClock::now());
 	if (result == PlayerBotDepartureHealthResult::TimedOut) {
 		stop("hunt_departure_healing_timeout", position);
 		return false;
@@ -708,7 +709,7 @@ bool PlayerBotController::handleHealing(Player* player, const Position& currentP
 {
 	if (huntDepartureHealth.active() && !prepareHuntDeparture(player, currentPosition) && telemetry.terminalLogged())
 		return true;
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	const PlayerBotSurvivalSnapshot snapshot = survivalSnapshot(*player);
 	const PlayerBotSurvivalCommand command = survivalRuntime.decideHealing(snapshot, now);
 	if (command.potionVerification) {
@@ -816,7 +817,7 @@ void PlayerBotController::logEatSuccess(uint16_t itemId, uint32_t inventoryCount
 
 bool PlayerBotController::handleFood(Player* player, const Position& currentPosition)
 {
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	const PlayerBotSurvivalCommand command = survivalRuntime.decideFood(survivalSnapshot(*player), now);
 	if (command.foodVerification) {
 		const auto& verification = *command.foodVerification;
@@ -863,7 +864,7 @@ bool PlayerBotController::attackVisibleMonster(Player* player, const Position& c
 		                      creature->getAttackedCreature() == player});
 	}
 	while (!candidates.empty()) {
-		const auto command = huntCoordinator.selectTraversalAttack(candidates, currentPosition, std::chrono::steady_clock::now());
+		const auto command = huntCoordinator.selectTraversalAttack(candidates, currentPosition, GameClock::now());
 		if (!command) {
 			return false;
 		}
@@ -882,7 +883,7 @@ bool PlayerBotController::attackVisibleMonster(Player* player, const Position& c
 			    maximumTargetApproachExpandedNodes, true);
 			telemetry.recordPathfinding(route.metrics.elapsed, route.metrics.result == PlayerBotNavigationResult::Reached);
 			if (route.metrics.result != PlayerBotNavigationResult::Reached) {
-				huntCoordinator.suppressTraversalTarget(target->getID(), std::chrono::steady_clock::now(),
+				huntCoordinator.suppressTraversalTarget(target->getID(), GameClock::now(),
 				                                              navigationBlockSuppression);
 				emit("action_result", currentPosition,
 				     "\"action\":\"target_approach\",\"result\":\"skipped\",\"reason\":\"route_unavailable\",\"target_id\":" +
@@ -895,7 +896,7 @@ bool PlayerBotController::attackVisibleMonster(Player* player, const Position& c
 		g_game.playerSetFightModes(playerId, FIGHTMODE_ATTACK, false, false);
 		g_game.playerSetAttackedCreature(playerId, target->getID());
 		const PlayerBotCombatDecision started = huntCoordinator.confirmCombatAttack(*command, player->getAttackedCreature() == target,
-		                                                                  std::chrono::steady_clock::now());
+		                                                                  GameClock::now());
 		if (!started.result || std::strcmp(started.result, "started") != 0) {
 			continue;
 		}
@@ -958,7 +959,7 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 	g_game.playerSetFightModes(playerId, FIGHTMODE_ATTACK, false, false);
 	g_game.playerSetAttackedCreature(playerId, target->getID());
 	const PlayerBotCombatDecision started = huntCoordinator.confirmCombatAttack(
-	    *command, player->getAttackedCreature() == target, std::chrono::steady_clock::now());
+	    *command, player->getAttackedCreature() == target, GameClock::now());
 	if (!started.result || std::strcmp(started.result, "started") != 0) {
 		logActionFailure("defensive_combat", "target_rejected", currentPosition);
 		return false;
@@ -1076,7 +1077,7 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 			return;
 		}
 	}
-	const PlayerBotCombatDecision decision = huntCoordinator.advanceCombat({currentPosition, std::chrono::steady_clock::now(), {}, observed});
+	const PlayerBotCombatDecision decision = huntCoordinator.advanceCombat({currentPosition, GameClock::now(), {}, observed});
 	if (decision.command == PlayerBotCombatCommand::CompleteDefensiveCombat) {
 		finishDefensiveCombat(player, currentPosition, decision.result, decision.reason);
 	}
@@ -1099,7 +1100,7 @@ void PlayerBotController::processTraversalCombat(Player* player, const Position&
 	if (target && target->getAttackedCreature() != player) {
 		SpectatorVec spectators;
 		g_game.map.getSpectators(spectators, currentPosition);
-		const auto now = std::chrono::steady_clock::now();
+		const auto now = GameClock::now();
 		const uint32_t currentTargetDistance = std::max(Position::getDistanceX(currentPosition, target->getPosition()),
 		                                                Position::getDistanceY(currentPosition, target->getPosition()));
 		uint64_t remainingExpandedNodes = maximumTargetApproachExpandedNodes;
@@ -1153,7 +1154,7 @@ void PlayerBotController::processTraversalCombat(Player* player, const Position&
 	                        player->getAttackedCreature() == target, {target->getID(), target->getPosition(), target->getName()}};
 	// Lifetime and last-known target position must advance even on movement turns.
 	const PlayerBotCombatDecision combat = huntCoordinator.advanceCombat(
-	    {currentPosition, std::chrono::steady_clock::now(), observed, {}});
+	    {currentPosition, GameClock::now(), observed, {}});
 	if (combat.command == PlayerBotCombatCommand::BeginLoot) {
 		resetNavigation();
 		beginLoot(player, currentPosition, combat);
@@ -1189,7 +1190,7 @@ void PlayerBotController::processTraversalCombat(Player* player, const Position&
 		                       &navigation, maximumTargetApproachExpandedNodes, false, true)) {
 			if (navigation.routeUnavailable || navigation.oscillation) {
 				const uint32_t previousTargetId = target->getID();
-				huntCoordinator.suppressTraversalTarget(previousTargetId, std::chrono::steady_clock::now(),
+				huntCoordinator.suppressTraversalTarget(previousTargetId, GameClock::now(),
 				                                              navigationBlockSuppression);
 				emit("action_result", currentPosition,
 				     "\"action\":\"target_approach\",\"result\":\"skipped\",\"reason\":\"route_unavailable\",\"target_id\":" +
@@ -1218,7 +1219,7 @@ uint8_t PlayerBotController::rangedAttackRange(const Player& player) const
 PlayerBotController::RangedTurn PlayerBotController::positionRangedFight(Player* player, const Position& currentPosition,
 	                                                                     Creature& target, uint8_t range)
 {
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	const bool actionPending = player->getWalkDelay() > 0 || !player->canDoAction();
 	const auto pendingTile = rangedMovement.pendingMoveTarget();
 	const auto movement = rangedMovement.observeMovement(currentPosition, actionPending, now,
@@ -1341,7 +1342,7 @@ bool PlayerBotController::isActiveHuntCombat(const Player& player) const
 
 void PlayerBotController::recordActiveHuntCombat(const Player& player)
 {
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	const bool active = isActiveHuntCombat(player);
 	SpectatorVec spectators;
 	uint32_t attackers = 0;
@@ -1567,7 +1568,7 @@ void PlayerBotController::emitHuntRegionPlanning(const PlayerBotHuntPlanningSess
                                                   const char* phase, uint64_t planningPass,
                                                   uint64_t scoringRevision) const
 {
-	const auto latencyUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - planning.started()).count();
+	const auto latencyUs = std::chrono::duration_cast<std::chrono::microseconds>(GameClock::now() - planning.started()).count();
 	std::ostringstream fields;
 	fields << "\"phase\":" << jsonString(phase) << ",\"planning_pass\":" << planningPass
 	       << ",\"scoring_revision\":" << scoringRevision
@@ -1606,7 +1607,7 @@ void PlayerBotController::recordHuntPlanningSlice(HuntPlanningSliceRecord record
 	const bool quiet = std::strcmp(record.result, "route_pending") == 0 || std::strcmp(record.result, "yield") == 0 ||
 	    (std::strcmp(record.result, "pending") == 0 &&
 	     (std::strcmp(record.phase, "transport_yield") == 0 || std::strcmp(record.phase, "scoring_yield") == 0));
-	if (quiet && std::chrono::steady_clock::now() - record.started < progressRecordInterval) {
+	if (quiet && GameClock::now() - record.started < progressRecordInterval) {
 		huntPlanningSliceBacklog = std::move(record);
 		return;
 	}
@@ -1712,7 +1713,7 @@ void PlayerBotController::finishHuntRegion(const Player& player, const Position&
 	auto observation = huntPlayerObservation(mutablePlayer);
 	observation.supplyCapability = playerBotSupplyCapability(huntPlanningFacts(mutablePlayer, huntCombatProfile(mutablePlayer)));
 	observation.supplyInterrupted = std::strcmp(reason, "hunt_deadline") != 0;
-	const auto completion = huntCoordinator.finishHunt(observation, std::chrono::steady_clock::now(),
+	const auto completion = huntCoordinator.finishHunt(observation, GameClock::now(),
 		static_cast<uint32_t>(std::max<int32_t>(1, g_config.getNumber(ConfigManager::PLAYERBOT_HUNT_DURATION_SECONDS))));
 	if (!completion) return;
 	const auto& combat = completion->combat;
@@ -1853,7 +1854,7 @@ PlayerBotHuntSupplyFacts PlayerBotController::huntSupplyFacts(Player& player) co
 }
 
 bool PlayerBotController::selectHuntRegion(Player& player, const Position& position, const char* reason,
-                                           std::chrono::steady_clock::duration* retryAfter)
+                                           GameClock::duration* retryAfter)
 {
 	if (!huntCoordinator.planningActive() && !prepareHuntDeparture(&player, position)) {
 		if (retryAfter) *retryAfter = std::chrono::milliseconds(1000);
@@ -1868,7 +1869,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 		const auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(
 		    admission.wait + std::chrono::microseconds(999));
 		if (retryAfter) *retryAfter = delay;
-		const auto suppressed = huntPlanningBudgetRecords.admit(PlayerBotPlanningBudget::Clock::now());
+		const auto suppressed = huntPlanningBudgetRecords.admit(GameClock::now());
 		if (suppressed && !telemetry.terminalLogged()) {
 			emit("hunt_planning_budget", position,
 			     "\"suppressed_denials\":" + std::to_string(*suppressed) +
@@ -1897,7 +1898,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 	const int64_t scheduleLateUs = executingTurnLateUs;
 	auto run = [&]() -> bool {
 	updateSupplyRecovery(player, position);
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	const PlayerBotHuntPlanningObservation fixtureObservation = fixtureDriver.huntPlanningObservation();
 	const uint32_t configuredDuration = static_cast<uint32_t>(
 	    std::max<int32_t>(1, g_config.getNumber(ConfigManager::PLAYERBOT_HUNT_DURATION_SECONDS)));
@@ -2104,7 +2105,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 				huntScanYieldKey = std::move(key);
 				huntScanYieldRecords = playerbot::PlayerBotRecordThrottle();
 			}
-			admitted = huntScanYieldRecords.admit(std::chrono::steady_clock::now()).has_value();
+			admitted = huntScanYieldRecords.admit(GameClock::now()).has_value();
 		}
 		if (admitted) emitHuntRegionPlanning(*planning, position, phase, outcome.planningPass, outcome.scoringRevision);
 	}
@@ -2510,7 +2511,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 	timing.mark(PlayerBotHuntSlicePart::Other);
 	if (!telemetry.terminalLogged()) {
 		HuntPlanningSliceRecord record{slicePhase, sliceResult, reason, attribution, scheduleDelay, position,
-		                               std::chrono::steady_clock::now(), {}};
+		                               GameClock::now(), {}};
 		PlayerBotHuntSliceCounters& counters = record.counters;
 		// Excludes this record's serialization and emission.
 		counters.elapsedUs = counters.maxElapsedUs = timing.elapsedUs();
@@ -2549,7 +2550,7 @@ void PlayerBotController::beginHuntCycle(Player* player, const Position& positio
 	}
 	pendingHuntCompletionReason.clear();
 	const uint32_t duration = static_cast<uint32_t>(std::max<int32_t>(1, g_config.getNumber(ConfigManager::PLAYERBOT_HUNT_DURATION_SECONDS)));
-	huntCoordinator.beginHuntCycle(std::chrono::steady_clock::now(), duration);
+	huntCoordinator.beginHuntCycle(GameClock::now(), duration);
 	// A fallback patrol is already a deliberate hunt; selected regions have a
 	// separate outbound leg before the bot enters their observed hunt area.
 	huntRegionReached = !fixtureDriver.huntObservation().selectRegion;
@@ -2576,7 +2577,7 @@ void PlayerBotController::startHunt(Player* player, const Position& position, co
 			schedule(navigationInterval);
 			return;
 		}
-		std::chrono::steady_clock::duration retryAfter{};
+		GameClock::duration retryAfter{};
 		if (!selectHuntRegion(*player, position, "hunt_started", &retryAfter)) {
 			if (telemetry.terminalLogged()) return;
 			const int64_t delay = std::chrono::duration_cast<std::chrono::milliseconds>(retryAfter).count();
@@ -2663,7 +2664,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		    recoveryPlanningFacts(*player, PlayerBotEquipmentAdapter::loadout(*player), 1) : huntPlanningFacts(*player, huntCombatProfile(*player));
 		PlayerBotHuntRuntimePlayerObservation arrival = huntPlayerObservation(*player);
 		arrival.supplyCapability = playerBotSupplyCapability(arrivalProfile);
-		const auto arrivalTime = std::chrono::steady_clock::now();
+		const auto arrivalTime = GameClock::now();
 		if (!huntCoordinator.enterHuntArea(arrival, arrivalProfile.supply, arrivalTime)) {
 			finishHuntAndReturn(player, currentPosition, huntCoordinator.huntDeadlineReached(arrivalTime) ?
 			    "hunt_arrival_timeout" : "hunt_arrival_not_ready");
@@ -2690,7 +2691,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 	if (!changingRecoveryHands && huntCoordinator.hasDefensiveCombat()) {
 		if (PlayerBotTransitCombat::lootDeadlineRequiresRelease(
 		        turnRouter.scenarioStage() == ScenarioStage::LootCorpse,
-		        huntCoordinator.lootTimedOut(std::chrono::steady_clock::now()))) {
+		        huntCoordinator.lootTimedOut(GameClock::now()))) {
 			finishLootFailure(player, currentPosition, "corpse_inaccessible");
 			schedule(navigationInterval);
 			return;
@@ -2713,7 +2714,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 	if (!turn.trainerDiscoveryActive && !turn.progressionActive && !turn.magicTrainingActive && !turn.preparationActive) {
 		const bool inHuntPhase = turnRouter.cyclePhase() == CyclePhase::Hunt;
 		const PlayerBotHuntTurnObservation hunt = huntCoordinator.observeTurn(
-			inHuntPhase, fixtureDriver.huntObservation().selectRegion, std::chrono::steady_clock::now());
+			inHuntPhase, fixtureDriver.huntObservation().selectRegion, GameClock::now());
 		turn.huntRegionSelectionRequired = hunt.regionSelectionRequired;
 		turn.huntPlanningActive = hunt.planningActive;
 		turn.lootNavigationSuspended = hunt.lootNavigationSuspended;
@@ -2751,7 +2752,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		return;
 	}
 	if (turnCommand == PlayerBotTurnCommand::PlanHunt) {
-		std::chrono::steady_clock::duration retryAfter{};
+		GameClock::duration retryAfter{};
 		if (selectHuntRegion(*player, currentPosition, "hunt_planning", &retryAfter)) {
 			beginHuntCycle(player, currentPosition, "hunt_region_selected");
 		} else {
@@ -2762,7 +2763,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		return;
 	}
 	if (turnCommand == PlayerBotTurnCommand::SuspendedLoot) {
-		if (huntCoordinator.lootTimedOut(std::chrono::steady_clock::now())) {
+		if (huntCoordinator.lootTimedOut(GameClock::now())) {
 			finishLootFailure(player, currentPosition, "corpse_inaccessible");
 			schedule(navigationInterval);
 			return;
@@ -2855,7 +2856,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		return;
 	}
 	const PlayerBotHuntPatrolOutcome patrol = huntCoordinator.huntPatrolTarget();
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	PlayerBotNavigationRuntimeOutcome navigation;
 	const bool activeRegionPatrol = huntCoordinator.huntActive();
 	const bool inTransit = activeRegionPatrol && !huntRegionReached;

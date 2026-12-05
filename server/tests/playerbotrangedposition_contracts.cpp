@@ -122,7 +122,7 @@ void skipsUnusableTilesButKeepsLookingForOne()
 
 void retreatMovementMustBeObserved()
 {
-	const auto now = std::chrono::steady_clock::time_point{};
+	const auto now = GameClock::time_point{};
 	const auto timeout = std::chrono::seconds(2);
 	const auto suppression = std::chrono::seconds(10);
 	auto input = room(1);

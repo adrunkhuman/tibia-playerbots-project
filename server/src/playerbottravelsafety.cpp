@@ -1,6 +1,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 #include "playerbotdangersamplekey.h"
 #include "playerbothuntregionadapter.h"
 #include "playerbothunttriptiming.h"
@@ -35,7 +36,7 @@ namespace {
 
 void PlayerBotController::observeTravelSafety(Player& player)
 {
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	const auto raidRevision = PlayerBotRaidHazards::instance().revision();
 	const Position origin = player.getPosition();
 	if (origin == travelObservedPosition && raidRevision == travelObservedRaidRevision &&
@@ -107,7 +108,7 @@ void PlayerBotController::observeTravelSafety(Player& player)
 
 std::string PlayerBotController::travelSafetyIdentity() const
 {
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	travelSafety.expire(now);
 	const uint64_t raid = PlayerBotRaidHazards::instance().revision();
 	if (raid == 0 && travelSafety.threats(now).empty()) return {};
@@ -149,7 +150,7 @@ std::shared_ptr<const PlayerBotTravelDangerField> PlayerBotController::travelDan
 	}
 	const auto key = PlayerBotDangerSampleKey(0, {}, combat).combat;
 	if (const auto found = travelFields.find(key); found != travelFields.end()) return found->second;
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	const auto threats = travelSafety.threats(now);
 	const auto hazards = PlayerBotRaidHazards::instance().snapshot();
 	std::map<std::string, double> species;
@@ -191,7 +192,7 @@ std::shared_ptr<const PlayerBotTravelDangerField> PlayerBotController::travelDan
 
 bool PlayerBotController::travelSafetyRequired(const Player& player) const
 {
-	if (travelWithdrawing || (travelDeferred && std::chrono::steady_clock::now() < travelRetryAt)) return true;
+	if (travelWithdrawing || (travelDeferred && GameClock::now() < travelRetryAt)) return true;
 	const auto combat = equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(player), PlayerBotEquipmentAdapter::loadout(player));
 	return !player.getTile()->hasFlag(TILESTATE_PROTECTIONZONE) &&
 	       travelDangerField(combat)->dangerAt(player.getPosition()) > riskProfile.maximumHealthLossPerSecond;
@@ -207,7 +208,7 @@ bool PlayerBotController::travelStepSafe(const Player& player, const PlayerBotNa
 
 void PlayerBotController::deferUnsafeTravel(const Position& position, double danger, const char* reason)
 {
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	if (!travelDeferred || now - travelSafetyLoggedAt >= logInterval) {
 		emit("travel_safety", position, "\"action\":\"defer\",\"reason\":" + playerbot::jsonString(reason) +
 		    ",\"danger\":" + std::to_string(danger) + ",\"knowledge\":\"raid_and_observation\"" +
@@ -252,7 +253,7 @@ void PlayerBotController::approachTravelFrontier(Player& player, const PlayerBot
 
 bool PlayerBotController::processTravelSafety(Player* player, const Position& position)
 {
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	// Safety turns bypass the ordinary spell-verification tail. Retire casts
 	// here too, or the first heal would block every subsequent healing spell.
 	verifySpellCast(*player, position);

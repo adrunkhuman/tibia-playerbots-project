@@ -6,6 +6,7 @@
 #include "otpch.h"
 
 #include "playerbotspellruntime.h"
+#include "gameclock.h"
 
 namespace {
 	constexpr uint32_t maximumSpellObservationValue = 10000;
@@ -140,12 +141,12 @@ std::optional<PlayerBotSpellVerification> PlayerBotSpellRuntime::verify(const Pl
 	return verification;
 }
 
-void PlayerBotSpellRuntime::deferRetry(std::chrono::steady_clock::time_point now, std::chrono::steady_clock::duration delay)
+void PlayerBotSpellRuntime::deferRetry(GameClock::time_point now, GameClock::duration delay)
 {
 	retryAfter = now + delay;
 }
 
-bool PlayerBotSpellRuntime::canRetry(std::chrono::steady_clock::time_point now) const
+bool PlayerBotSpellRuntime::canRetry(GameClock::time_point now) const
 {
 	return now >= retryAfter;
 }

@@ -502,7 +502,7 @@ void blockedLandingDetour()
 		return step;
 	};
 	original.steps = {move(direct, DIRECTION_EAST), move(trainer, DIRECTION_EAST)};
-	const auto now = std::chrono::steady_clock::time_point{};
+	const auto now = GameClock::time_point{};
 	navigation.observePlan({goal, original, true, true, now});
 
 	// One paid landing has happened. A failed *walking* step after it must

@@ -8,7 +8,7 @@
 #include "playerbotlootworkflow.h"
 
 namespace {
-const auto now = std::chrono::steady_clock::time_point{};
+const auto now = GameClock::time_point{};
 const void* pointer(uintptr_t value) { return reinterpret_cast<const void*>(value); }
 
 PlayerBotLootItemSnapshot coin(uint8_t count = 1)

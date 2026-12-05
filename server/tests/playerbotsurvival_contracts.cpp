@@ -10,7 +10,7 @@
 
 namespace {
 using Command = PlayerBotSurvivalCommandType;
-using Clock = std::chrono::steady_clock;
+using Clock = GameClock;
 const auto now = Clock::time_point{} + std::chrono::seconds(10);
 constexpr uint16_t healthPotion = 7618;
 constexpr uint16_t manaPotion = 7620;

@@ -10,7 +10,9 @@
 
 #include "otpch.h"
 
+
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 
 #include <mutex>
 
@@ -42,9 +44,11 @@ namespace playerbot {
 		return escaped.str();
 	}
 
+	// Game time, so durations between events stay meaningful in accelerated runs.
 	std::string utcTimestamp()
 	{
-		const auto now = std::chrono::system_clock::now();
+		const auto now = std::chrono::system_clock::time_point(
+			std::chrono::duration_cast<std::chrono::system_clock::duration>(GameClock::now().time_since_epoch()));
 		const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
 		const std::time_t time = std::chrono::system_clock::to_time_t(now);
 		std::tm utcTime;
@@ -244,7 +248,7 @@ bool PlayerBotManager::load(const RecordPtr& record, bool recovered)
 	}
 	const uint64_t placementGeneration = record->lifecycleGeneration;
 	player->setPlayerBot(true);
-	player->setLastLoginSaved(std::max<time_t>(time(nullptr), player->getLastLoginSaved() + 1));
+	player->setLastLoginSaved(std::max<time_t>(GameClock::seconds(), player->getLastLoginSaved() + 1));
 	if (!g_game.placeCreature(player, player->getLoginPosition()) &&
 	    !g_game.placeCreature(player, player->getTemplePosition(), false, true)) {
 		const Position failedPosition = player->getLoginPosition();
@@ -266,7 +270,7 @@ bool PlayerBotManager::load(const RecordPtr& record, bool recovered)
 	if (!record->state.managed() || record->lifecycleGeneration != placementGeneration || player->isRemoved()) return false;
 	record->activeControllerId = std::to_string(record->guid) + "-" + std::to_string(++nextControllerGeneration);
 	record->controller = std::make_shared<PlayerBotController>(*player, record->activeControllerId, record->huntRegionCooldowns, record->travelSafety);
-	record->lastSpawnedAt = std::chrono::steady_clock::now();
+	record->lastSpawnedAt = GameClock::now();
 	const uint64_t generation = record->lifecycleGeneration;
 	const auto startingController = record->controller;
 	// Initialization can execute normal game actions and receive synchronous events.
@@ -337,7 +341,7 @@ void PlayerBotManager::onDeath(const Player& player, const Creature* killer, con
 	const auto dyingController = record->controller;
 	dyingController->onDeath(player, killer, mostDamageKiller);
 	if (record->controller != dyingController || dyingController->telemetry.terminalLogged()) return;
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	if (record->lastSpawnedAt.time_since_epoch().count() && now - record->lastSpawnedAt >= stableLifetimeReset)
 		record->consecutiveDeaths = 0;
 	++record->consecutiveDeaths;

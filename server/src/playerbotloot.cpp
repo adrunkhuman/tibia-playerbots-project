@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 
 // This file is the engine adapter: it discovers owned corpses, snapshots opened containers, and dispatches workflow commands.
 using namespace playerbot;
@@ -89,7 +90,7 @@ void PlayerBotController::beginLoot(Player* player, const Position& currentPosit
 	}
 	emit("target_changed", currentPosition, "\"previous_target_id\":" + std::to_string(defeatedTarget.target.id) +
 	     ",\"target_id\":null,\"reason\":\"target_defeated\"");
-	const PlayerBotLootCommand command = huntCoordinator.beginLoot(defeatedTarget, currentPosition, std::chrono::steady_clock::now());
+	const PlayerBotLootCommand command = huntCoordinator.beginLoot(defeatedTarget, currentPosition, GameClock::now());
 	if (command.outcome == PlayerBotLootOutcome::CorpseNotLootable) {
 		std::ostringstream fields;
 		fields << "\"action\":\"loot\",\"result\":\"skipped\",\"reason\":\"corpse_not_lootable\""
@@ -115,7 +116,7 @@ void PlayerBotController::finishLootFailure(Player* player, const Position& curr
 		finishDefensiveCombat(player, currentPosition, "skipped", reason);
 	}
 	telemetry.recordActionFailure();
-	const auto elapsed = huntCoordinator.lootElapsedMilliseconds(std::chrono::steady_clock::now());
+	const auto elapsed = huntCoordinator.lootElapsedMilliseconds(GameClock::now());
 	std::ostringstream fields;
 	fields << "\"action\":\"loot\",\"result\":\"failed\",\"reason\":" << jsonString(reason)
 	       << ",\"target_id\":" << huntCoordinator.lootTargetId()
@@ -136,7 +137,7 @@ void PlayerBotController::finishLootFailure(Player* player, const Position& curr
 
 void PlayerBotController::lootCorpse(Player* player, const Position& currentPosition)
 {
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	if (huntCoordinator.lootNavigationSuspended()) {
 		if (huntCoordinator.lootTimedOut(now)) {
 			finishLootFailure(player, currentPosition, "corpse_inaccessible");
