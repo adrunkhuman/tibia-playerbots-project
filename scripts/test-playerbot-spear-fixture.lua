@@ -102,7 +102,7 @@ local function setup(mode)
     local incomeRecovery = mode == 'spear_recovery_income'
     local reserve = startupZero or mode == 'spear_last_break' or incomeRecovery
     local money = mode == 'spear_unfunded' and 0 or incomeRecovery and 6 or reserve and 39 or 100
-    assert(bank == (reserve and 0 or 100) and capacity == 100000 and (inventory[ITEM_GOLD_COIN] or 0) == money)
+    assert(bank == (reserve and 0 or 200) and capacity == 100000 and (inventory[ITEM_GOLD_COIN] or 0) == money)
     if reserve then
         assert(player:getMoney() == money and health == (incomeRecovery and 128 or 185) and mana == 35)
         assert(inventory[2399] == 0 and inventory[2152] == 0 and inventory[F.saleItemId] == 0 and
@@ -164,7 +164,7 @@ for _, mode in ipairs({'spear_restock', 'spear_break', 'spear_restock_scaled', '
         assert(inventory[F.spearItemId] == 1 and slots[CONST_SLOT_LEFT] == nil)
         assert(scheduled.callback == F.verifySpearRestock and scheduled.args[2] == mode)
     end
-    local target = mode == 'spear_restock_scaled' and 7 or 3
+    local target = reserve and 3 or mode == 'spear_restock_scaled' and 7 or 5
     local function verify(handCount, totalCount, attempts)
         inventory[F.spearItemId] = totalCount
         slots[weaponSlot] = handCount and {

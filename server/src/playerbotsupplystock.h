@@ -104,19 +104,21 @@ inline PlayerBotSupplyRule playerBotSupplyRule(PlayerBotSupplyKind kind, uint16_
 // purchases join that stack. Counts therefore include the wielded stack and
 // match carried item counts in service, deposit, and demand accounting. Spares
 // in containers (looted, or left over when the hand stack is full) are counted
-// too and equipped once the hand empties. A spear weighs 20 oz: start with
-// three at level 8, then add one per two levels up to seven. This uses only
-// half the Paladin's added capacity, leaving room for potions and loot.
-// A hunt ends with one spear left so the last break need not leave it unarmed.
+// too and equipped once the hand empties. A spear weighs 20 oz: keep the
+// mandatory safety floor at three for low-fund recovery, start the preferred
+// shopping target at five at level 8, and scale by one per two levels up to
+// seven at level 12+. A hunt ends with one spear left so the last break need
+// not leave the bot unarmed.
 inline constexpr uint32_t playerBotThrowingWeaponReturnThreshold = 1;
 inline constexpr uint32_t playerBotThrowingWeaponSafetyFloor = 3;
+inline constexpr uint32_t playerBotThrowingWeaponBaseTarget = 5;
 
 inline PlayerBotSupplyRule playerBotThrowingWeaponRule(uint16_t weaponItemId, uint32_t level)
 {
-	const uint32_t growth = level > 8 ? std::min<uint32_t>((level - 8) / 2, 4) : 0;
+	const uint32_t growth = level > 8 ? std::min<uint32_t>((level - 8) / 2, 2) : 0;
+	const uint32_t target = weaponItemId == 0 ? 0 : playerBotThrowingWeaponBaseTarget + growth;
 	return {PlayerBotSupplyKind::ThrowingWeapon, weaponItemId, playerBotThrowingWeaponSafetyFloor,
-	        playerBotThrowingWeaponReturnThreshold,
-	        weaponItemId == 0 ? 0 : playerBotThrowingWeaponSafetyFloor + growth};
+	        playerBotThrowingWeaponReturnThreshold, target, target};
 }
 
 struct PlayerBotSupplyStock {

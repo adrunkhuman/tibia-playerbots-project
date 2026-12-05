@@ -79,7 +79,7 @@ PlayerBotServiceObservation paladinShop(uint64_t money, uint16_t vocationId = 3,
 	observation.supplies = {
 	    {PlayerBotSupplyKind::HealthPotion, 7618, 270, 1, 20, 2},
 	    {mana.kind, mana.itemId, 270, mana.returnThreshold, mana.target, mana.safetyFloor, mana.preferredStock},
-	    {spears.kind, spears.itemId, 2000, spears.returnThreshold, spears.target, spears.safetyFloor}};
+	    {spears.kind, spears.itemId, 2000, spears.returnThreshold, spears.target, spears.safetyFloor, spears.preferredStock}};
 	if (split) {
 		observation.shops = {
 		    {1, observation.currentPosition, {{7618, 45, 0, 0}}},
@@ -208,12 +208,22 @@ int main()
 		assert(unaffordable.type == PlayerBotServiceCommandType::Fail &&
 		       unaffordable.outcome == PlayerBotServiceOutcome::InsufficientFunds);
 
-		// An active kind without a discovered offer cannot complete service.
+		// An active kind missing its mandatory floor cannot complete service without an offer.
 		PlayerBotServiceWorkflow unstocked;
 		const PlayerBotServiceCommand unavailable = unstocked.advance(
 		    supplyShop({{7618, 10}, {7620, 0}}, 1000, {{7618, 50, 0, 0}}), catalog, disposition);
 		assert(unavailable.type == PlayerBotServiceCommandType::Fail &&
 		       unavailable.outcome == PlayerBotServiceOutcome::Unavailable);
+
+		// A missing shop for an optional top-up above the mandatory floor must not fail service.
+		auto potionOnly = paladinShop(1000);
+		potionOnly.supplies.erase(potionOnly.supplies.begin() + 1); // No mana consumer.
+		potionOnly.supplies.front().restockTarget = 8;
+		potionOnly.inventoryCounts = {{7618, 0}, {2389, 3}};
+		potionOnly.shops.front().offers = {{7618, 45, 0, 0}}; // Only health potions in scope.
+		finishShopping(potionOnly);
+		assert(potionOnly.inventoryCounts[7618] == 8 && potionOnly.inventoryCounts[2389] == 3);
+		assert(potionOnly.money == 640);
 	}
 
 	// Recovery survives the production resupply/liquidation reset handoff.
@@ -365,20 +375,20 @@ int main()
 				auto partial = paladinShop(500, vocation, split);
 				finishShopping(partial, survival, split);
 				assert(partial.inventoryCounts[7618] == 2 && partial.inventoryCounts[7620] == (survival ? 7U : 5U));
-				assert(partial.inventoryCounts[2389] == 3);
+				assert(partial.inventoryCounts[2389] == 5);
 
 				auto ample = paladinShop(2000, vocation, split);
 				finishShopping(ample, survival, split);
-				assert(ample.inventoryCounts[7618] == 20 && ample.inventoryCounts[7620] == 20 && ample.inventoryCounts[2389] == 3);
-				assert(ample.money == 70);
+				assert(ample.inventoryCounts[7618] == 20 && ample.inventoryCounts[7620] == 20 && ample.inventoryCounts[2389] == 5);
+				assert(ample.money == 50);
 			}
 		}
 	}
 	{
-		// Extra funds top up health only AFTER reserving the mana preference.
+		// Extra funds top up health only AFTER reserving the mana and spear preferences.
 		auto optional = paladinShop(820);
 		finishShopping(optional);
-		assert(optional.inventoryCounts[7618] == 4 && optional.inventoryCounts[7620] == 10 && optional.inventoryCounts[2389] == 3);
+		assert(optional.inventoryCounts[7618] == 3 && optional.inventoryCounts[7620] == 10 && optional.inventoryCounts[2389] == 5);
 
 		// Shared capacity follows the same tiers and keeps the hunting buffer.
 		for (uint32_t capacity : {11700U, 12780U}) {
@@ -405,8 +415,8 @@ int main()
 			bootstrap.supplies.erase(bootstrap.supplies.begin() + 1); // No usable mana consumer.
 			finishShopping(bootstrap);
 			assert(bootstrap.inventoryCounts[7618] == (funds == 1000 ? 17U : 20U));
-			assert(bootstrap.inventoryCounts[7620] == 0 && bootstrap.inventoryCounts[2389] == 3);
-			assert(bootstrap.money + bootstrap.bankBalance == (funds == 1000 ? 205U : 1070U));
+			assert(bootstrap.inventoryCounts[7620] == 0 && bootstrap.inventoryCounts[2389] == 5);
+			assert(bootstrap.money + bootstrap.bankBalance == (funds == 1000 ? 185U : 1050U));
 		}
 
 		auto route = paladinShop(800, 7, true);

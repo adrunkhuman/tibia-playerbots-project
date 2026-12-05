@@ -3597,12 +3597,12 @@ void typedSupplyStock()
 
 	// Throwing-weapon counts include the wielded stack, so one carried spear means no spare.
 	for (const auto& [level, target] : std::vector<std::pair<uint32_t, uint32_t>>{
-	         {0, 3}, {7, 3}, {8, 3}, {9, 3}, {10, 4}, {11, 4}, {12, 5}, {13, 5},
-	         {14, 6}, {15, 6}, {16, 7}, {20, 7}, {UINT32_MAX, 7}}) {
+	         {0, 5}, {7, 5}, {8, 5}, {9, 5}, {10, 6}, {11, 6}, {12, 7}, {13, 7},
+	         {14, 7}, {15, 7}, {16, 7}, {20, 7}, {UINT32_MAX, 7}}) {
 		assert(!playerBotThrowingWeaponRule(0, level).active());
 		for (uint16_t itemId : {2389, 3965, 7378}) {
 			const auto rule = playerBotThrowingWeaponRule(itemId, level);
-			assert(rule.active() && rule.itemId == itemId && rule.target == target);
+			assert(rule.active() && rule.itemId == itemId && rule.target == target && rule.preferredStock == target);
 			assert(rule.safetyFloor == 3 && rule.returnThreshold == 1);
 		}
 	}
