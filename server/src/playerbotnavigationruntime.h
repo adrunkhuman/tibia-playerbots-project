@@ -11,6 +11,7 @@
 #ifndef FS_PLAYERBOTNAVIGATIONRUNTIME_H
 #define FS_PLAYERBOTNAVIGATIONRUNTIME_H
 
+#include "gameclock.h"
 #include "playerbotnavigationsession.h"
 
 #include <algorithm>
@@ -151,10 +152,10 @@ inline const char* playerBotNavigationResultName(PlayerBotNavigationResult resul
 }
 
 struct PlayerBotNavigationRuntimeTiming {
-	std::chrono::steady_clock::time_point now;
-	std::chrono::steady_clock::duration stepTimeout;
-	std::chrono::steady_clock::duration blockSuppression;
-	std::chrono::steady_clock::duration oscillationSuppression;
+	GameClock::time_point now;
+	GameClock::duration stepTimeout;
+	GameClock::duration blockSuppression;
+	GameClock::duration oscillationSuppression;
 };
 
 enum class PlayerBotNavigationRuntimeCommand : uint8_t {
@@ -264,7 +265,7 @@ struct PlayerBotNavigationPlanObservation {
 	PlayerBotNavigationRoutePlan plan;
 	bool canDoAction = false;
 	bool startsNavigation = false;
-	std::chrono::steady_clock::time_point now;
+	GameClock::time_point now;
 };
 
 enum class PlayerBotNavigationStepResult : uint8_t {
@@ -275,15 +276,15 @@ enum class PlayerBotNavigationStepResult : uint8_t {
 struct PlayerBotNavigationStepObservation {
 	PlayerBotNavigationStep step;
 	PlayerBotNavigationStepResult result = PlayerBotNavigationStepResult::Rejected;
-	std::chrono::steady_clock::time_point now;
-	std::chrono::steady_clock::duration suppression;
+	GameClock::time_point now;
+	GameClock::duration suppression;
 };
 
 struct PlayerBotNavigationWorldChangeObservation {
 	PlayerBotNavigationStep step;
 	bool unresolved = false;
-	std::chrono::steady_clock::time_point now;
-	std::chrono::steady_clock::duration suppression;
+	GameClock::time_point now;
+	GameClock::duration suppression;
 };
 
 // process() owns route and pending-step transitions and returns at most one
@@ -319,8 +320,8 @@ class PlayerBotNavigationRuntime
 		const PlayerBotNavigationStep* followingStep() const { return session.followingStep(); }
 		void sidestep(const PlayerBotNavigationStep& via, Direction onward) { session.sidestep(via, onward); }
 		void prependSteps(const std::deque<PlayerBotNavigationStep>& leading) { session.prepend(leading); }
-		std::set<Position> activeBlockedPositions(std::chrono::steady_clock::time_point now) { return session.activeBlockedPositions(now); }
-		bool hasActiveRouteBlock(std::chrono::steady_clock::time_point now) const { return session.hasActiveRouteBlock(now); }
+		std::set<Position> activeBlockedPositions(GameClock::time_point now) { return session.activeBlockedPositions(now); }
+		bool hasActiveRouteBlock(GameClock::time_point now) const { return session.hasActiveRouteBlock(now); }
 		bool oscillationDetected() const { return session.oscillationDetected(); }
 		uint32_t stepFailureCount() const { return session.stepFailureCount(); }
 		uint32_t fixedTargetRouteFailureCount() const { return fixedTargetFailures.count(); }

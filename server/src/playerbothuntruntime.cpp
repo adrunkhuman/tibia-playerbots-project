@@ -1,4 +1,5 @@
 #include "definitions.h"
+#include "gameclock.h"
 #include "playerbothuntruntime.h"
 #include "playerbotequipmentpolicy.h"
 #include "playerbothunttriptiming.h"
@@ -51,13 +52,13 @@ PlayerBotHuntPlanningSnapshot PlayerBotHuntRuntime::snapshot(const PlayerBotHunt
 	        playerBotSupplyStockKey(player.supplies)};
 }
 
-bool PlayerBotHuntRuntime::planningStartRequired(std::chrono::steady_clock::time_point now) const
+bool PlayerBotHuntRuntime::planningStartRequired(GameClock::time_point now) const
 {
 	return !planning && now >= scopeReevaluationAfter;
 }
 
 PlayerBotHuntRuntimeOutcome PlayerBotHuntRuntime::advancePlanning(const PlayerBotHuntRuntimePlanningInput& input,
-	                                                                std::chrono::steady_clock::time_point now,
+	                                                                GameClock::time_point now,
 	                                                                const PlayerBotHuntPlanningObservation& observation)
 {
 	PlayerBotHuntRuntimeOutcome outcome;
@@ -291,8 +292,8 @@ void PlayerBotHuntRuntime::applyCandidateSuitability(PlayerBotHuntRegion& region
 	}
 }
 
-PlayerBotHuntRuntimeOutcome PlayerBotHuntRuntime::exhaustScope(std::chrono::steady_clock::time_point now,
-	std::chrono::steady_clock::duration retryAfter)
+PlayerBotHuntRuntimeOutcome PlayerBotHuntRuntime::exhaustScope(GameClock::time_point now,
+	GameClock::duration retryAfter)
 {
 	PlayerBotHuntRuntimeOutcome outcome;
 	attributeOutcome(outcome);
@@ -313,7 +314,7 @@ PlayerBotHuntRuntimeOutcome PlayerBotHuntRuntime::exhaustScope(std::chrono::stea
 }
 
 void PlayerBotHuntRuntime::activate(PlayerBotHuntRegion region, const PlayerBotHuntRuntimePlayerObservation& player,
-	                                 std::chrono::steady_clock::time_point now)
+	                                 GameClock::time_point now)
 {
 	auto first = std::find(region.patrolPoints.begin(), region.patrolPoints.end(), region.destination);
 	if (first != region.patrolPoints.end()) std::rotate(region.patrolPoints.begin(), first, region.patrolPoints.end());
@@ -333,7 +334,7 @@ void PlayerBotHuntRuntime::activate(PlayerBotHuntRegion region, const PlayerBotH
 	resetPatrolFailures();
 }
 
-void PlayerBotHuntRuntime::beginCycle(std::chrono::steady_clock::time_point now, uint32_t durationSeconds)
+void PlayerBotHuntRuntime::beginCycle(GameClock::time_point now, uint32_t durationSeconds)
 {
 	singleWaypointReached = false;
 	plannedHuntDurationSeconds = activeRegion ? static_cast<uint32_t>(std::min<double>(durationSeconds,
@@ -351,7 +352,7 @@ bool PlayerBotHuntRuntime::matchesMonster(const std::string& name) const
 }
 
 bool PlayerBotHuntRuntime::enterHuntArea(const PlayerBotHuntRuntimePlayerObservation& player,
-	const PlayerBotSupplyProfile& supplyProfile, std::chrono::steady_clock::time_point now)
+	const PlayerBotSupplyProfile& supplyProfile, GameClock::time_point now)
 {
 	if (supplyBaseline) return true;
 	if (!activeRegion || deadlineReached(now)) return false;
@@ -452,14 +453,14 @@ PlayerBotEquipmentHuntSummary PlayerBotHuntRuntime::summarizeEquipmentHunts(cons
 }
 
 std::optional<PlayerBotHuntRuntimeCooldownCommand> PlayerBotHuntRuntime::dangerObserved(int32_t maximumHealth,
-	std::chrono::steady_clock::time_point now, std::chrono::steady_clock::duration cooldown)
+	GameClock::time_point now, GameClock::duration cooldown)
 {
 	if (!activeRegion || !policy.observeDanger(maximumHealth, now - huntStarted)) return std::nullopt;
 	return {{activeRegion->atlasVariantId, cooldown}};
 }
 
 std::optional<PlayerBotHuntRuntimeCompletion> PlayerBotHuntRuntime::complete(const PlayerBotHuntRuntimePlayerObservation& player,
-	                                                                           std::chrono::steady_clock::time_point now,
+	                                                                           GameClock::time_point now,
 	                                                                           uint32_t configuredDurationSeconds)
 {
 	if (!activeRegion) return std::nullopt;
@@ -530,7 +531,7 @@ std::optional<PlayerBotHuntRuntimeCompletion> PlayerBotHuntRuntime::complete(con
 }
 
 std::optional<PlayerBotHuntRuntimeCooldownCommand> PlayerBotHuntRuntime::observeDeath(bool activeCombat,
-	std::chrono::steady_clock::duration cooldown)
+	GameClock::duration cooldown)
 {
 	if (activeCombat) policy.observeDeath();
 	if (!activeRegion) return std::nullopt;
@@ -549,7 +550,7 @@ PlayerBotHuntPatrolOutcome PlayerBotHuntRuntime::patrolTarget() const
 }
 
 PlayerBotHuntPatrolOutcome PlayerBotHuntRuntime::observePatrolNavigation(const PlayerBotNavigationRuntimeOutcome& navigation,
-	                                                                      std::chrono::steady_clock::time_point now,
+	                                                                      GameClock::time_point now,
 	                                                                      uint32_t repeatedStepLimit, uint32_t routeFailureLimit)
 {
 	PlayerBotHuntPatrolOutcome outcome = patrolTarget();
@@ -597,7 +598,7 @@ PlayerBotHuntPatrolOutcome PlayerBotHuntRuntime::observePatrolNavigation(const P
 	outcome.stepFailures = navigation.stepFailureCount;
 	outcome.routeFailures = patrolRouteFailures;
 	outcome.expandedNodes = patrolFailureExpandedNodes;
-	outcome.elapsedMs = patrolFailureStarted == std::chrono::steady_clock::time_point{} ? 0 : static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now - patrolFailureStarted).count());
+	outcome.elapsedMs = patrolFailureStarted == GameClock::time_point{} ? 0 : static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now - patrolFailureStarted).count());
 	const size_t circuit = activeRegion ? activeRegion->patrolPoints.size() : 0;
 	if (activeRegion && navigation.plan.result == PlayerBotNavigationResult::RiskRejected) {
 		// A proved unsafe endpoint invalidates the assessed circuit. Do not treat

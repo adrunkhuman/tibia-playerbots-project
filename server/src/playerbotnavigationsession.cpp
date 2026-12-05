@@ -9,6 +9,7 @@
  */
 
 #include "definitions.h"
+#include "gameclock.h"
 
 #include "playerbotnavigationsession.h"
 
@@ -51,8 +52,8 @@ void PlayerBotNavigationSession::installRoute(const PlayerBotNavigationGoal& goa
 }
 
 PlayerBotPendingMovementResult PlayerBotNavigationSession::observeMovement(
-	const Position& currentPosition, bool actionPending, std::chrono::steady_clock::time_point now,
-	std::chrono::steady_clock::duration timeout, std::chrono::steady_clock::duration suppression)
+	const Position& currentPosition, bool actionPending, GameClock::time_point now,
+	GameClock::duration timeout, GameClock::duration suppression)
 {
 	if (!movementPending) {
 		return PlayerBotPendingMovementResult::None;
@@ -91,7 +92,7 @@ PlayerBotPendingMovementResult PlayerBotNavigationSession::observeMovement(
 }
 
 void PlayerBotNavigationSession::beginMovement(const PlayerBotNavigationStep& step,
-	                                             std::chrono::steady_clock::time_point now)
+	                                             GameClock::time_point now)
 {
 	expectedPosition = step.expectedPosition;
 	stepTarget = step.target;
@@ -116,7 +117,7 @@ std::optional<PlayerBotNavigationStep> PlayerBotNavigationSession::takeWorldChan
 	return worldChangeStep;
 }
 
-std::set<Position> PlayerBotNavigationSession::activeBlockedPositions(std::chrono::steady_clock::time_point now)
+std::set<Position> PlayerBotNavigationSession::activeBlockedPositions(GameClock::time_point now)
 {
 	std::set<Position> active;
 	for (auto it = temporarilyBlockedPositions.begin(); it != temporarilyBlockedPositions.end();) {
@@ -130,14 +131,14 @@ std::set<Position> PlayerBotNavigationSession::activeBlockedPositions(std::chron
 	return active;
 }
 
-void PlayerBotNavigationSession::suppress(const Position& position, std::chrono::steady_clock::time_point expires)
+void PlayerBotNavigationSession::suppress(const Position& position, GameClock::time_point expires)
 {
 	temporarilyBlockedPositions[position] = expires;
 }
 
 std::optional<PlayerBotNavigationOscillation> PlayerBotNavigationSession::observeProgress(
-	const Position& currentPosition, const PlayerBotNavigationGoal& goal, std::chrono::steady_clock::time_point now,
-	std::chrono::steady_clock::duration suppression)
+	const Position& currentPosition, const PlayerBotNavigationGoal& goal, GameClock::time_point now,
+	GameClock::duration suppression)
 {
 	detectedOscillation = false;
 	if (!progressTargetSet || progressTarget != goal) {

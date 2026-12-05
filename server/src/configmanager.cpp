@@ -315,6 +315,7 @@ bool ConfigManager::load()
 	integer[PLAYERBOT_RELOG_DELAY_SECONDS] = getGlobalNumber(L, "playerbotRelogDelaySeconds", 5);
 	integer[PLAYERBOT_MAX_CONSECUTIVE_DEATHS] = getGlobalNumber(L, "playerbotMaxConsecutiveDeaths", 3);
 	integer[PLAYERBOT_SPEED_BONUS] = getGlobalNumber(L, "playerbotSpeedBonus", 300);
+	integer[SIMULATION_SPEED] = getGlobalNumber(L, "simulationSpeed", 1);
 
 	expStages = loadXMLStages();
 	if (expStages.empty()) {

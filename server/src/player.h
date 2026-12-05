@@ -20,6 +20,7 @@
 #ifndef FS_PLAYER_H
 #define FS_PLAYER_H
 
+#include "gameclock.h"
 #include "creature.h"
 #include "container.h"
 #include "cylinder.h"
@@ -1001,7 +1002,7 @@ class Player final : public Creature, public Cylinder
 		}
 
 		void receivePing() {
-			lastPong = OTSYS_TIME();
+			lastPong = GameClock::wallMilliseconds();
 		}
 
 		void onThink(uint32_t interval) override;

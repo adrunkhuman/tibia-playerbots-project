@@ -18,6 +18,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "gameclock.h"
 #include "playerbotcombattarget.h"
 
 // The combat runtime supplies only candidates that are valid under controller policy.
@@ -26,25 +27,25 @@ class PlayerBotTargetingSession
 	public:
 		std::optional<PlayerBotTarget> selectVisibleTarget(std::vector<PlayerBotTarget> candidates,
 		                                                   const Position& currentPosition,
-		                                                   std::chrono::steady_clock::time_point now);
+		                                                   GameClock::time_point now);
 		std::optional<PlayerBotDefensiveTarget> selectDefensiveTarget(
 			std::vector<PlayerBotDefensiveTarget> candidates, const Position& currentPosition) const;
 
 		void beginTraversalCombat(PlayerBotTarget target, PlayerBotExpectedCorpse expectedCorpse,
-		                          std::chrono::steady_clock::time_point now);
+		                          GameClock::time_point now);
 		const std::optional<PlayerBotTraversalTarget>& traversalTarget() const { return activeTraversalTarget; }
 		void updateTraversalTargetPosition(const Position& position);
-		bool traversalCombatTimedOut(std::chrono::steady_clock::time_point now,
-		                             std::chrono::steady_clock::duration timeout) const;
+		bool traversalCombatTimedOut(GameClock::time_point now,
+		                             GameClock::duration timeout) const;
 		std::optional<PlayerBotTraversalTarget> takeDefeatedTraversalTarget();
 		std::optional<PlayerBotTraversalTarget> clearTraversalTarget();
-		void suppressTraversalTarget(uint32_t id, std::chrono::steady_clock::time_point expires);
+		void suppressTraversalTarget(uint32_t id, GameClock::time_point expires);
 
-		void beginDefensiveCombat(PlayerBotDefensiveTarget target, std::chrono::steady_clock::time_point now);
+		void beginDefensiveCombat(PlayerBotDefensiveTarget target, GameClock::time_point now);
 		const std::optional<PlayerBotDefensiveTarget>& defensiveTarget() const { return activeDefensiveTarget; }
 		void updateDefensiveTargetPosition(const Position& position);
-		bool defensiveCombatTimedOut(std::chrono::steady_clock::time_point now,
-		                             std::chrono::steady_clock::duration timeout) const;
+		bool defensiveCombatTimedOut(GameClock::time_point now,
+		                             GameClock::duration timeout) const;
 		std::optional<PlayerBotDefensiveTarget> clearDefensiveTarget();
 
 		std::optional<PlayerBotTarget> activeTarget() const;
@@ -52,9 +53,9 @@ class PlayerBotTargetingSession
 	private:
 		std::optional<PlayerBotTraversalTarget> activeTraversalTarget;
 		std::optional<PlayerBotDefensiveTarget> activeDefensiveTarget;
-		std::chrono::steady_clock::time_point traversalCombatStarted;
-		std::chrono::steady_clock::time_point defensiveCombatStarted;
-		std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> suppressedTraversalTargets;
+		GameClock::time_point traversalCombatStarted;
+		GameClock::time_point defensiveCombatStarted;
+		std::unordered_map<uint32_t, GameClock::time_point> suppressedTraversalTargets;
 };
 
 #endif

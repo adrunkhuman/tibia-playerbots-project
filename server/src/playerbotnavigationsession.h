@@ -11,6 +11,7 @@
 #ifndef FS_PLAYERBOTNAVIGATIONSESSION_H
 #define FS_PLAYERBOTNAVIGATIONSESSION_H
 
+#include "gameclock.h"
 #include "playerbotnavigation.h"
 
 #include <chrono>
@@ -69,22 +70,22 @@ class PlayerBotNavigationSession
 		}
 
 		PlayerBotPendingMovementResult observeMovement(const Position& currentPosition, bool actionPending,
-		                                                   std::chrono::steady_clock::time_point now,
-		                                                   std::chrono::steady_clock::duration timeout,
-		                                                   std::chrono::steady_clock::duration suppression);
-		void beginMovement(const PlayerBotNavigationStep& step, std::chrono::steady_clock::time_point now);
+		                                                   GameClock::time_point now,
+		                                                   GameClock::duration timeout,
+		                                                   GameClock::duration suppression);
+		void beginMovement(const PlayerBotNavigationStep& step, GameClock::time_point now);
 		void beginWorldChange(const PlayerBotNavigationStep& step);
 		std::optional<PlayerBotNavigationStep> takeWorldChange();
 
-		std::set<Position> activeBlockedPositions(std::chrono::steady_clock::time_point now);
-		void suppress(const Position& position, std::chrono::steady_clock::time_point expires);
+		std::set<Position> activeBlockedPositions(GameClock::time_point now);
+		void suppress(const Position& position, GameClock::time_point expires);
 		void clearBlockedPositions() { temporarilyBlockedPositions.clear(); }
 
 		std::optional<PlayerBotNavigationOscillation> observeProgress(
 			const Position& currentPosition, const PlayerBotNavigationGoal& goal,
-			std::chrono::steady_clock::time_point now, std::chrono::steady_clock::duration suppression);
+			GameClock::time_point now, GameClock::duration suppression);
 
-		bool hasActiveRouteBlock(std::chrono::steady_clock::time_point now) const { return now < blockedTargetExpires; }
+		bool hasActiveRouteBlock(GameClock::time_point now) const { return now < blockedTargetExpires; }
 		bool oscillationDetected() const { return detectedOscillation; }
 		uint32_t stepFailureCount() const { return blockedStepCount; }
 		void resetStepFailures() { blockedStepCount = 0; }
@@ -103,10 +104,10 @@ class PlayerBotNavigationSession
 		uint32_t bestDistance = std::numeric_limits<uint32_t>::max();
 		uint32_t oscillationCount = 0;
 		Position blockedTarget;
-		std::chrono::steady_clock::time_point stepStarted;
-		std::chrono::steady_clock::time_point blockedTargetExpires;
+		GameClock::time_point stepStarted;
+		GameClock::time_point blockedTargetExpires;
 		PlayerBotNavigationStep worldChangeStep;
-		std::map<Position, std::chrono::steady_clock::time_point> temporarilyBlockedPositions;
+		std::map<Position, GameClock::time_point> temporarilyBlockedPositions;
 		uint32_t blockedStepCount = 0;
 		bool movementPending = false;
 		bool worldChangePending = false;

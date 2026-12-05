@@ -7,12 +7,15 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "gameclock.h"
+
 // Per-call only: no session-sized snapshots or state retained between slices.
 enum class PlayerBotHuntSlicePart : size_t {
 	Setup, Transport, Score, ScoreCompletion, Evidence, RouteBookkeeping, RouteChecks, Other, Count
 };
 
 struct PlayerBotHuntSliceTiming {
+	// Measures CPU cost, so it stays on wall time even in accelerated runs.
 	using Clock = std::chrono::steady_clock;
 	using Time = Clock::time_point;
 	static constexpr int64_t overrunThresholdUs = 10000; // Observation, never a budget.
@@ -37,9 +40,10 @@ struct PlayerBotHuntSliceTiming {
 	{
 		return std::chrono::duration_cast<std::chrono::microseconds>(boundary - started).count();
 	}
-	static int64_t latenessUs(Time due, Time executed)
+	// Scheduler lateness is measured on the game clock.
+	static int64_t latenessUs(GameClock::time_point due, GameClock::time_point executed)
 	{
-		return std::chrono::duration_cast<std::chrono::microseconds>(executed > due ? executed - due : Clock::duration::zero()).count();
+		return std::chrono::duration_cast<std::chrono::microseconds>(executed > due ? executed - due : GameClock::duration::zero()).count();
 	}
 };
 

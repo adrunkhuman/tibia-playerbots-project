@@ -19,6 +19,8 @@
 
 #include "otpch.h"
 
+#include "gameclock.h"
+
 #include "bed.h"
 #include "game.h"
 #include "iologindata.h"
@@ -217,7 +219,7 @@ void BedItem::wakeUp(Player* player)
 
 void BedItem::regeneratePlayer(Player* player) const
 {
-	const uint32_t sleptTime = time(nullptr) - sleepStart;
+	const uint32_t sleptTime = GameClock::seconds() - sleepStart;
 
 	Condition* condition = player->getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT);
 	if (condition) {
@@ -265,7 +267,7 @@ void BedItem::internalSetSleeper(const Player* player)
 	std::string desc_str = player->getName() + " is sleeping there.";
 
 	sleeperGUID = player->getGUID();
-	sleepStart = time(nullptr);
+	sleepStart = GameClock::seconds();
 	setSpecialDescription(desc_str);
 }
 

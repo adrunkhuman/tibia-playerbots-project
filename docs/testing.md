@@ -104,6 +104,7 @@ sh server/tests/playerbotlifecycle_contracts.sh
 sh server/tests/playerbotapproach_contracts.sh
 sh server/tests/playerbotrangedposition_contracts.sh
 sh server/tests/playerbothunttiming_contracts.sh
+sh server/tests/gameclock_contracts.sh
 sh server/tests/playerbotdamage_contracts.sh
 sh server/tests/playerbotphysicaldamage_test.sh
 sh server/tests/playerbot_encounter_contracts.sh
@@ -262,6 +263,24 @@ With no selection arguments, this runs the full suite: the baseline hunt/service
 The normal console output shows build/scenario phases, timings, and results. Use `-Verbose` when Compose lifecycle detail is needed. On a scenario failure, the reported artifact directory contains complete Compose command output, retained and streamed server logs, unfiltered playerbot JSONL evidence, container restart/exit/OOM state, Compose status, and failure metadata. Do not pipe the stored JSONL through summary filters: hunt candidate detail and startup events are part of the evidence.
 
 For a normal-stack observation, shorten hunts only when useful, recreate the server, and inspect `goal_*`, `action_result`, `hunt_*`, `navigation_progress`, `summary`, and `terminal` JSONL events. Focused tests prove deterministic transitions; use 20–60 minute hunts to evaluate repeated combat, service, recovery, planner retries, and telemetry volume. For bounded agent diagnostics, start with `docker compose -f server/compose.yaml logs --tail 200 server`; increase the tail only for a specific missing interval, and save the complete JSONL source when it is test evidence. Do not report a fixture or short smoke run as proof of sustained progression.
+
+### Accelerated runs
+
+`SIMULATION_SPEED` (config key `simulationSpeed`) sets game time per wall time: `1` is real time and the default, `N` (`1`–`1000`) runs N times faster, and `0` runs as fast as the dispatcher thread allows. When speed is not `1`, the dispatcher logs the effective game-to-wall rate every 30 wall seconds (`[Info - GameClock] Simulation rate: ...`) so CPU ceilings or wall-clock livelocks are visible. The gameplay driver passes it as `-SimulationSpeed`; `-TimeoutSeconds` stays in wall time. For a development stack, set it in the Compose environment:
+
+```sh
+SIMULATION_SPEED=0 docker compose -f server/compose.yaml up --detach
+```
+
+Everything a player could observe as elapsed time follows the game clock: `OTSYS_TIME()`, scheduler delays, persisted login, skull and house timestamps, Lua `os.time()`/`os.date()`, playerbot cooldowns and timeouts, and the telemetry `ts` field. CPU measurements (`*_us` telemetry, planning slices) stay on wall time. In unbounded mode, game time only advances to the next scheduled event, so a synchronous task takes no game time.
+
+Limits of accelerated runs:
+
+- Speed is bounded by dispatcher CPU, mostly playerbot planning. With four early-game bots, unbounded mode averaged about 3x real time (#281, #282).
+- The playerbot planning budget is unmetered, because it protects client latency in real time. Planning therefore costs no game time, which makes accelerated runs slightly optimistic.
+- Unbounded mode rejects game client logins. At speed N, the server sends clients N times the creature speed, a beat divided by N, and accepts N times `maxPacketsPerSecond`, so walking stays in time. The Skills window therefore shows N times the real speed. Effects, missiles, and other client animations still play at normal speed, and player reaction time does not scale. With four bots running, client walking keeps up to about 3x and degrades at 4x, where the dispatcher saturates.
+- Time-of-day globalevents, such as the daily server save, do not run when the speed is not `1`.
+- A verifier poll returns events up to the poll, which can be many game seconds after the awaited event. Bound assertions by event `sequence` or `ts`, not by poll timing.
 
 ### Long-running stack checks
 

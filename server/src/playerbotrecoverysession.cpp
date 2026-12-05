@@ -6,6 +6,7 @@
 #include "otpch.h"
 
 #include "playerbotrecoverysession.h"
+#include "gameclock.h"
 
 bool PlayerBotRecoverySession::hasPendingPotion() const
 {
@@ -24,7 +25,7 @@ void PlayerBotRecoverySession::beginPotion(PlayerBotPotionAttempt attempt)
 }
 
 std::optional<PlayerBotPotionVerification> PlayerBotRecoverySession::verifyPotion(
-	PlayerBotPotionAttempt current, std::chrono::steady_clock::time_point now, std::chrono::steady_clock::duration retryDelay)
+	PlayerBotPotionAttempt current, GameClock::time_point now, GameClock::duration retryDelay)
 {
 	if (!potionPending) {
 		return std::nullopt;
@@ -43,7 +44,7 @@ std::optional<PlayerBotPotionVerification> PlayerBotRecoverySession::verifyPotio
 	return verification;
 }
 
-bool PlayerBotRecoverySession::canRetryPotion(std::chrono::steady_clock::time_point now) const
+bool PlayerBotRecoverySession::canRetryPotion(GameClock::time_point now) const
 {
 	return now >= potionRetryAfter;
 }
@@ -65,9 +66,9 @@ void PlayerBotRecoverySession::beginFood(PlayerBotFoodAttempt attempt)
 }
 
 std::optional<PlayerBotFoodVerification> PlayerBotRecoverySession::verifyFood(
-	uint32_t inventoryCount, int32_t foodTicks, bool canEat, std::chrono::steady_clock::time_point now,
-	uint32_t maximumFailures, std::chrono::steady_clock::duration retryDelay,
-	std::chrono::steady_clock::duration failureCooldown)
+	uint32_t inventoryCount, int32_t foodTicks, bool canEat, GameClock::time_point now,
+	uint32_t maximumFailures, GameClock::duration retryDelay,
+	GameClock::duration failureCooldown)
 {
 	if (!foodPending) {
 		return std::nullopt;
@@ -97,7 +98,7 @@ std::optional<PlayerBotFoodVerification> PlayerBotRecoverySession::verifyFood(
 	return verification;
 }
 
-bool PlayerBotRecoverySession::canRetryFood(std::chrono::steady_clock::time_point now) const
+bool PlayerBotRecoverySession::canRetryFood(GameClock::time_point now) const
 {
 	return now >= foodRetryAfter;
 }

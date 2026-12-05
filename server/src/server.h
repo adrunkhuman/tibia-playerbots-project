@@ -62,7 +62,7 @@ class Service final : public ServiceBase
 class ServicePort : public std::enable_shared_from_this<ServicePort>
 {
 	public:
-		explicit ServicePort(boost::asio::io_service& io_service) : io_service(io_service) {}
+		explicit ServicePort(boost::asio::io_service& io_service) : io_service(io_service), retryTimer(io_service) {}
 		~ServicePort();
 
 		// non-copyable
@@ -83,8 +83,10 @@ class ServicePort : public std::enable_shared_from_this<ServicePort>
 
 	private:
 		void accept();
+		void scheduleOpen(uint16_t port);
 
 		boost::asio::io_service& io_service;
+		boost::asio::steady_timer retryTimer;
 		std::unique_ptr<boost::asio::ip::tcp::acceptor> acceptor;
 		std::vector<Service_ptr> services;
 

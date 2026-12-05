@@ -1,6 +1,7 @@
 #include "otpch.h"
 
 #include "creature.h"
+#include "gameclock.h"
 #include "playerbotdepotworkflow.h"
 #include "playerbotnavigation.h"
 
@@ -38,7 +39,7 @@ void PlayerBotDepotWorkflow::clearDiscovery()
 }
 
 PlayerBotDepotCommand PlayerBotDepotWorkflow::advance(const PlayerBotDepotObservation& observation, uint32_t routeBudget,
-	uint32_t maximumDiscoveryAttempts, std::chrono::steady_clock::duration suppression)
+	uint32_t maximumDiscoveryAttempts, GameClock::duration suppression)
 {
 	session.expireRejectedApproaches(observation.now);
 	if (observation.actionResult == PlayerBotDepotActionResult::SelectedLockerUnavailable) {
@@ -251,7 +252,7 @@ std::optional<PlayerBotDepotCandidate> PlayerBotDepotWorkflow::takeNextCandidate
 	return discoveryCandidates[nextCandidateOffset++];
 }
 
-std::optional<std::chrono::steady_clock::time_point> PlayerBotDepotWorkflow::earliestRejectedApproachExpiry() const
+std::optional<GameClock::time_point> PlayerBotDepotWorkflow::earliestRejectedApproachExpiry() const
 {
 	const auto& rejected = session.rejectedApproaches();
 	if (rejected.empty()) {

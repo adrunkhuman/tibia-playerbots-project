@@ -5,6 +5,7 @@
 #ifndef FS_PLAYERBOTPROGRESSIONRUNTIME_H
 #define FS_PLAYERBOTPROGRESSIONRUNTIME_H
 
+#include "gameclock.h"
 #include "playerbotgoalplanner.h"
 #include "playerbotnpcsession.h"
 #include "playerbotprogressionsession.h"
@@ -153,17 +154,17 @@ class PlayerBotProgressionRuntime {
 		PlayerBotGoalArbiter::GoalDecision interruptHuntForService(std::string reason);
 		void enterService();
 		void enterHunt();
-		void completeReward(bool succeeded, std::chrono::steady_clock::duration cooldown);
-		void completeSpellTraining(bool succeeded, std::chrono::steady_clock::duration cooldown);
-		void completeEquipmentPurchase(bool succeeded, std::chrono::steady_clock::duration cooldown);
-		void completeMagicTraining(std::chrono::steady_clock::duration cooldown);
-		void completeSellLoot(std::chrono::steady_clock::duration cooldown);
+		void completeReward(bool succeeded, GameClock::duration cooldown);
+		void completeSpellTraining(bool succeeded, GameClock::duration cooldown);
+		void completeEquipmentPurchase(bool succeeded, GameClock::duration cooldown);
+		void completeMagicTraining(GameClock::duration cooldown);
+		void completeSellLoot(GameClock::duration cooldown);
 
 		PlayerBotProgressionProcedure active() const { return progression.active(); }
 		bool active(PlayerBotProgressionProcedure procedure) const { return progression.active(procedure); }
 		PlayerBotGoalArbiter::TopLevelGoal activeGoal() const { return arbiter.activeGoal(); }
 		uint64_t decisionId() const { return arbiter.decisionId(); }
-		bool isCoolingDown(PlayerBotGoalArbiter::TopLevelGoal goal, std::chrono::steady_clock::time_point now) const;
+		bool isCoolingDown(PlayerBotGoalArbiter::TopLevelGoal goal, GameClock::time_point now) const;
 		const PlayerBotProgressionSession& session() const { return progression; }
 
 		void beginReward(PlayerBotRewardPlan plan, std::map<uint16_t, uint32_t> displacedCounts);

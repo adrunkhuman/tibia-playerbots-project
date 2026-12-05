@@ -4,6 +4,7 @@
  */
 
 #include "playerbotprogressionruntime.h"
+#include "gameclock.h"
 
 PlayerBotGoalArbiter::GoalDecision PlayerBotProgressionRuntime::selectGoal(const PlayerBotGoalPlannerSnapshot& snapshot)
 {
@@ -36,33 +37,33 @@ void PlayerBotProgressionRuntime::enterHunt()
 	arbiter.setActiveGoal(PlayerBotGoalArbiter::TopLevelGoal::Hunt);
 }
 
-void PlayerBotProgressionRuntime::completeReward(bool, std::chrono::steady_clock::duration cooldown)
+void PlayerBotProgressionRuntime::completeReward(bool, GameClock::duration cooldown)
 {
 	arbiter.setCooldown(PlayerBotGoalArbiter::TopLevelGoal::PickupReward, cooldown);
 }
 
-void PlayerBotProgressionRuntime::completeSpellTraining(bool, std::chrono::steady_clock::duration cooldown)
+void PlayerBotProgressionRuntime::completeSpellTraining(bool, GameClock::duration cooldown)
 {
 	arbiter.setCooldown(PlayerBotGoalArbiter::TopLevelGoal::LearnSpell, cooldown);
 }
 
-void PlayerBotProgressionRuntime::completeEquipmentPurchase(bool, std::chrono::steady_clock::duration cooldown)
+void PlayerBotProgressionRuntime::completeEquipmentPurchase(bool, GameClock::duration cooldown)
 {
 	arbiter.setCooldown(PlayerBotGoalArbiter::TopLevelGoal::BuyEquipment, cooldown);
 }
 
-void PlayerBotProgressionRuntime::completeMagicTraining(std::chrono::steady_clock::duration cooldown)
+void PlayerBotProgressionRuntime::completeMagicTraining(GameClock::duration cooldown)
 {
 	arbiter.setCooldown(PlayerBotGoalArbiter::TopLevelGoal::MagicTraining, cooldown);
 }
 
-void PlayerBotProgressionRuntime::completeSellLoot(std::chrono::steady_clock::duration cooldown)
+void PlayerBotProgressionRuntime::completeSellLoot(GameClock::duration cooldown)
 {
 	arbiter.setCooldown(PlayerBotGoalArbiter::TopLevelGoal::SellLoot, cooldown);
 }
 
 bool PlayerBotProgressionRuntime::isCoolingDown(PlayerBotGoalArbiter::TopLevelGoal goal,
-	std::chrono::steady_clock::time_point now) const
+	GameClock::time_point now) const
 {
 	return arbiter.isCoolingDown(goal, now);
 }

@@ -10,6 +10,8 @@
 #include <optional>
 #include <string>
 
+#include "gameclock.h"
+
 struct PlayerBotPotionAttempt {
 	int32_t health = 0;
 	int32_t healthMaximum = 0;
@@ -53,7 +55,7 @@ struct PlayerBotFoodVerification {
 	int32_t foodTicks = 0;
 	PlayerBotFoodVerificationResult result;
 	uint32_t failures = 0;
-	std::chrono::steady_clock::time_point retryAfter;
+	GameClock::time_point retryAfter;
 };
 
 class PlayerBotRecoverySession
@@ -63,27 +65,27 @@ class PlayerBotRecoverySession
 		const PlayerBotPotionAttempt* pendingPotion() const;
 		void beginPotion(PlayerBotPotionAttempt attempt);
 		std::optional<PlayerBotPotionVerification> verifyPotion(PlayerBotPotionAttempt current,
-		                                                        std::chrono::steady_clock::time_point now,
-		                                                        std::chrono::steady_clock::duration retryDelay);
-		bool canRetryPotion(std::chrono::steady_clock::time_point now) const;
+		                                                        GameClock::time_point now,
+		                                                        GameClock::duration retryDelay);
+		bool canRetryPotion(GameClock::time_point now) const;
 
 		bool hasPendingFood() const;
 		const PlayerBotFoodAttempt* pendingFood() const;
 		void beginFood(PlayerBotFoodAttempt attempt);
 		std::optional<PlayerBotFoodVerification> verifyFood(uint32_t inventoryCount, int32_t foodTicks, bool canEat,
-		                                                    std::chrono::steady_clock::time_point now, uint32_t maximumFailures,
-		                                                    std::chrono::steady_clock::duration retryDelay,
-		                                                    std::chrono::steady_clock::duration failureCooldown);
-		bool canRetryFood(std::chrono::steady_clock::time_point now) const;
+		                                                    GameClock::time_point now, uint32_t maximumFailures,
+		                                                    GameClock::duration retryDelay,
+		                                                    GameClock::duration failureCooldown);
+		bool canRetryFood(GameClock::time_point now) const;
 
 	private:
 		PlayerBotPotionAttempt potionAttempt;
 		bool potionPending = false;
-		std::chrono::steady_clock::time_point potionRetryAfter;
+		GameClock::time_point potionRetryAfter;
 		PlayerBotFoodAttempt foodAttempt;
 		bool foodPending = false;
 		uint32_t foodFailures = 0;
-		std::chrono::steady_clock::time_point foodRetryAfter;
+		GameClock::time_point foodRetryAfter;
 };
 
 #endif

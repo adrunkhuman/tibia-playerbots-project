@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <deque>
 
+#include "gameclock.h"
+
 // One instance per dispatcher, shared by all hunt controllers. All calls are made on
 // that dispatcher; this is cooperative admission, not a deadline or preemption.
 // Credit refills at 50% of elapsed time (50 ms per 100 ms), capped at a 12 ms
@@ -36,12 +38,20 @@ public:
 		size_t waiting = 0;
 	};
 
-	explicit PlayerBotPlanningBudget(Time now) : updated(now), headDeadline(now + headLease) {}
+	// An unmetered budget admits every request but still accounts for its cost.
+	explicit PlayerBotPlanningBudget(Time now, bool metered = true) :
+		updated(now), headDeadline(now + headLease), metered(metered) {}
 
 	Result request(uint64_t id, Time now)
 	{
 		refill(now);
 		if (!id || id == active) return result(false, false, pollDelay);
+		if (!metered && !active) {
+			waiting.erase(std::remove(waiting.begin(), waiting.end(), id), waiting.end());
+			active = id;
+			started = now;
+			return result(true, false, Microseconds::zero());
+		}
 		// An absent head cannot hold the queue forever. Debt waits extend its lease
 		// to the next eligible time, so legitimate long waits do not lose their turn.
 		pruneHead(now);
@@ -106,6 +116,7 @@ public:
 	}
 
 	bool isActive(uint64_t id) const { return id != 0 && id == active; }
+	void setMetered(bool value) { metered = value; }
 
 	// Own one admitted call; explicit finish can precede terminal handling,
 	// while destruction still charges early returns and exception paths.
@@ -169,13 +180,18 @@ private:
 	int refillRemainder = 0;
 	uint64_t active = 0;
 	std::deque<uint64_t> waiting;
+	bool metered = true;
 };
 
 // Inline accessor has one function-local static across translation units.
 // Dispatcher-only: neither access nor the budget is thread-safe.
+// Credit protects client latency in real time. Accelerated runs have no clients
+// to protect, and waiting for wall-clock credit would stall bots for many game
+// seconds, so the budget is unmetered there.
 inline PlayerBotPlanningBudget& playerBotHuntPlanningBudget()
 {
 	static PlayerBotPlanningBudget budget(PlayerBotPlanningBudget::Clock::now());
+	budget.setMetered(GameClock::realTime());
 	return budget;
 }
 

@@ -163,6 +163,16 @@ pwsh -File scripts/bootstrap-client.ps1
   otherwise fail to load the PEM key.
 - Do not restore global `-Werror` in the legacy server build without first
   resolving and validating all compiler warnings on the supported toolchain.
+- Preserve the `GameClock` / wall-clock boundary (`server/src/gameclock.h`).
+  Use `GameClock` (`OTSYS_TIME()`, `GameClock::now()`, `GameClock::seconds()`)
+  for elapsed game time (cooldowns, timeouts, persisted timestamps, Lua
+  `os.time()`/`os.date()`) and wall time (`std::chrono::steady_clock`,
+  `GameClock::wallMilliseconds()`) for CPU-cost measurements (`*_us` telemetry,
+  planning slices), network keepalive, connection rate limits, and socket
+  retries. `Scheduler` runs inside `Dispatcher`; any async worker producing
+  dispatcher callbacks must bracket in-flight work with
+  `beginExternalWork()`/`endExternalWork()` so unbounded mode
+  (`simulationSpeed = 0`) does not advance time ahead of it.
 
 ## Playerbots
 
@@ -243,6 +253,12 @@ For playerbot navigation or looting changes, also run the focused checks:
 ```powershell
 pwsh -File scripts/test-playerbot-gameplay.ps1 -Focused -FullNavigation -CorpseLoot
 ```
+
+Local stacks and the gameplay driver accept `SIMULATION_SPEED` /
+`-SimulationSpeed` (`1` default real time, `N` up to `1000`, `0` unbounded;
+see `docs/testing.md`). Use `0` for faster iteration where appropriate, keep
+`1` when checking real-time or client timing parity, and bound new gameplay
+assertions by event `sequence` or `ts` rather than poll timing.
 
 The gameplay driver owns Compose project `angelion`, resets its database, and
 removes the stack afterward. Do not run it alongside a development session

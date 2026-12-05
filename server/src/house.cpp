@@ -18,6 +18,8 @@
  */
 
 #include "otpch.h"
+
+#include "gameclock.h"
 #include "playerbotroutechanges.h"
 
 #include "pugicast.h"
@@ -89,7 +91,7 @@ void House::setOwner(uint32_t guid, bool updateDatabase/* = true*/, Player* play
 		}
 	} else {
 		std::string strRentPeriod = asLowerCaseString(g_config.getString(ConfigManager::HOUSE_RENT_PERIOD));
-		time_t currentTime = time(nullptr);
+		time_t currentTime = GameClock::seconds();
 		if (strRentPeriod == "yearly") {
 			currentTime += 24 * 60 * 60 * 365;
 		} else if (strRentPeriod == "monthly") {
@@ -655,7 +657,7 @@ void Houses::payHouses(RentPeriod_t rentPeriod) const
 		return;
 	}
 
-	time_t currentTime = time(nullptr);
+	time_t currentTime = GameClock::seconds();
 	for (const auto& it : houseMap) {
 		House* house = it.second;
 		if (house->getOwner() == 0) {

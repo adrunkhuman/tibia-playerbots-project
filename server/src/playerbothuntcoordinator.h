@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "gameclock.h"
 #include "playerbotcombatruntime.h"
 #include "playerbottransitcombat.h"
 #include "playerbothuntruntime.h"
@@ -35,18 +36,18 @@ class PlayerBotHuntCoordinator
 {
 	public:
 		explicit PlayerBotHuntCoordinator(PlayerBotHuntCoordinatorConfig config,
-		                                  std::map<uint64_t, std::chrono::steady_clock::time_point>& sharedCooldowns);
+		                                  std::map<uint64_t, GameClock::time_point>& sharedCooldowns);
 
 		std::optional<PlayerBotCombatDecision> selectTraversalAttack(std::vector<PlayerBotTraversalCandidate> candidates,
 		                                                            const Position& currentPosition,
-		                                                            std::chrono::steady_clock::time_point now);
+		                                                            GameClock::time_point now);
 		std::optional<PlayerBotCombatDecision> selectDefensiveAttack(std::vector<PlayerBotDefensiveTarget> candidates,
 		                                                           const Position& currentPosition, bool planningDefense = false) const;
 		PlayerBotCombatDecision confirmCombatAttack(const PlayerBotCombatDecision& command, bool accepted,
-		                                           std::chrono::steady_clock::time_point now);
+		                                           GameClock::time_point now);
 		PlayerBotCombatDecision advanceCombat(const PlayerBotCombatSnapshot& snapshot);
-		void suppressTraversalTarget(uint32_t id, std::chrono::steady_clock::time_point now,
-		                             std::chrono::steady_clock::duration suppression);
+		void suppressTraversalTarget(uint32_t id, GameClock::time_point now,
+		                             GameClock::duration suppression);
 		std::optional<PlayerBotTraversalTarget> clearTraversalTarget();
 		std::optional<PlayerBotDefensiveTarget> clearDefensiveTarget();
 		bool hasDefensiveCombat() const;
@@ -57,18 +58,18 @@ class PlayerBotHuntCoordinator
 
 		// A defeated hunt target starts the loot workflow and counts as a hunt kill together.
 		PlayerBotLootCommand beginLoot(const PlayerBotCombatDecision& defeatedTarget, const Position& currentPosition,
-		                              std::chrono::steady_clock::time_point now);
+		                              GameClock::time_point now);
 		void resetLoot();
 		PlayerBotLootDecision advanceLoot(const PlayerBotLootWorkflowSnapshot& snapshot);
 		PlayerBotLootNavigationTransition observeLootNavigationFailure(const Position& currentPosition,
-		                                                              std::chrono::steady_clock::time_point now);
+		                                                              GameClock::time_point now);
 		PlayerBotLootNavigationTransition resumeLootNavigation(const Position& currentPosition,
-		                                                      std::chrono::steady_clock::time_point now);
+		                                                      GameClock::time_point now);
 		bool hasPendingLootMove() const;
 		void cancelPendingLootMove();
 		void cancelPendingDiscardMove();
 		bool lootNavigationSuspended() const;
-		bool lootTimedOut(std::chrono::steady_clock::time_point now) const;
+		bool lootTimedOut(GameClock::time_point now) const;
 		uint32_t lootTargetId() const;
 		const PlayerBotExpectedCorpse& expectedCorpse() const;
 		const Position& lootDeathPosition() const;
@@ -78,8 +79,8 @@ class PlayerBotHuntCoordinator
 		uint32_t lootSearchAttempts() const;
 		uint32_t lootNavigationFailures() const;
 		uint32_t lootNavigationSuspensions() const;
-		int64_t lootElapsedMilliseconds(std::chrono::steady_clock::time_point now) const;
-		std::chrono::steady_clock::time_point lootNavigationRetryAt() const;
+		int64_t lootElapsedMilliseconds(GameClock::time_point now) const;
+		GameClock::time_point lootNavigationRetryAt() const;
 
 		void beginDangerRetreat() { dangerReturn = true; }
 		void finishDangerRetreat() { dangerReturn = false; }
@@ -90,7 +91,7 @@ class PlayerBotHuntCoordinator
 		}
 		bool enterHuntArea(const PlayerBotHuntRuntimePlayerObservation& player,
 		                   const PlayerBotSupplyProfile& supplyProfile,
-		                   std::chrono::steady_clock::time_point now);
+		                   GameClock::time_point now);
 		bool inTransit() const { return transitCombat.active(); }
 		void observeTransitMovementFailure(const Position& currentPosition,
 		                                  std::optional<Position> intendedStep = std::nullopt)
@@ -110,10 +111,10 @@ class PlayerBotHuntCoordinator
 
 		PlayerBotHuntRuntimeOutcome cancelPlanning();
 		void setSupplyRecovery(bool degraded) { huntRuntime.setSupplyRecovery(degraded); }
-		bool planningStartRequired(std::chrono::steady_clock::time_point now) const;
+		bool planningStartRequired(GameClock::time_point now) const;
 		bool planningActive() const;
 		PlayerBotHuntRuntimeOutcome advancePlanning(const PlayerBotHuntRuntimePlanningInput& input,
-		                                           std::chrono::steady_clock::time_point now,
+		                                           GameClock::time_point now,
 		                                           const PlayerBotHuntPlanningObservation& observation = {});
 		PlayerBotHuntRuntimeOutcome completeTransportWork(
 		    const std::vector<PlayerBotHuntRuntimeTransportObservation>& observations);
@@ -126,48 +127,48 @@ class PlayerBotHuntCoordinator
 		PlayerBotHuntRouteResult observeRoute(const PlayerBotHuntRouteRequest& request,
 		                                    const PlayerBotHuntRouteObservation& observation);
 		void selectPlanningRegion(PlayerBotHuntRegion region, const PlayerBotHuntRuntimePlayerObservation& player,
-		                         std::chrono::steady_clock::time_point now);
-		void rejectHuntVariant(uint64_t variantId, std::chrono::steady_clock::time_point now,
-		                       std::chrono::steady_clock::duration cooldown);
+		                         GameClock::time_point now);
+		void rejectHuntVariant(uint64_t variantId, GameClock::time_point now,
+		                       GameClock::duration cooldown);
 
-		void beginHuntCycle(std::chrono::steady_clock::time_point now, uint32_t durationSeconds);
-		bool huntDeadlineReached(std::chrono::steady_clock::time_point now) const;
+		void beginHuntCycle(GameClock::time_point now, uint32_t durationSeconds);
+		bool huntDeadlineReached(GameClock::time_point now) const;
 		uint32_t completedHuntCycles() const;
 		bool huntActive() const;
 		std::optional<PlayerBotHuntRegion> huntRegion() const { return huntRuntime.region(); }
 		bool refreshRecoveryDeparture(PlayerBotHuntRegion proof) { return huntRuntime.refreshRecoveryDeparture(std::move(proof)); }
 		bool huntArrived() const { return huntRuntime.arrived(); }
-		void observeHuntArrivalTimeout(std::chrono::steady_clock::time_point now);
+		void observeHuntArrivalTimeout(GameClock::time_point now);
 		uint32_t effectiveHuntDurationSeconds() const { return huntRuntime.effectiveDurationSeconds(); }
 		bool insideHuntArea(const Position& position, uint32_t westRange, uint32_t eastRange,
 		                    uint32_t northRange, uint32_t southRange) const;
 		PlayerBotHuntTurnObservation observeTurn(bool inHuntPhase, bool selectRegion,
-		                                               std::chrono::steady_clock::time_point now) const;
+		                                               GameClock::time_point now) const;
 		bool matchesHuntMonster(const std::string& name) const;
 		void sampleHuntCombat(const PlayerBotHuntCombatSnapshot& snapshot);
 		void observeHuntDamage(uint32_t damage, bool activeCombat = true);
 		void observeCoinAcquisition(uint64_t gold) { huntRuntime.observeCoinAcquisition(gold); }
 		void observeHuntRecovery(bool potion);
 		void observeHuntLevelRestoration(uint32_t health, uint32_t mana);
-		bool observeHuntDanger(int32_t maximumHealth, std::chrono::steady_clock::time_point now,
-		                      std::chrono::steady_clock::duration cooldown);
-		void observeHuntDeath(bool activeCombat, std::chrono::steady_clock::time_point now,
-		                     std::chrono::steady_clock::duration cooldown);
+		bool observeHuntDanger(int32_t maximumHealth, GameClock::time_point now,
+		                      GameClock::duration cooldown);
+		void observeHuntDeath(bool activeCombat, GameClock::time_point now,
+		                     GameClock::duration cooldown);
 		std::optional<PlayerBotHuntRuntimeCompletion> finishHunt(const PlayerBotHuntRuntimePlayerObservation& player,
-		                                                        std::chrono::steady_clock::time_point now,
+		                                                        GameClock::time_point now,
 		                                                        uint32_t configuredDurationSeconds);
 		PlayerBotHuntPlanningProfile huntPlanningProfile(PlayerBotHuntPlanningProfile profile) const;
 		std::map<uint64_t, PlayerBotHuntRegionPerformance> huntRegionPerformance() const;
 		PlayerBotEquipmentHuntSummary summarizeEquipmentHunts(const std::vector<PlayerBotHuntRegion>& regions, bool truncated) const;
 		PlayerBotHuntPatrolOutcome huntPatrolTarget() const;
 		PlayerBotHuntPatrolOutcome observeHuntPatrolNavigation(const PlayerBotNavigationRuntimeOutcome& navigation,
-		                                                      std::chrono::steady_clock::time_point now,
+		                                                      GameClock::time_point now,
 		                                                      uint32_t repeatedStepLimit, uint32_t routeFailureLimit);
-		std::set<uint64_t> activeHuntCooldowns(std::chrono::steady_clock::time_point now);
+		std::set<uint64_t> activeHuntCooldowns(GameClock::time_point now);
 
 	private:
 		void applyCooldown(const std::optional<PlayerBotHuntRuntimeCooldownCommand>& command,
-		                   std::chrono::steady_clock::time_point now);
+		                   GameClock::time_point now);
 
 		// Danger return also defers departure arbitration; combat uses the general transit policy.
 		bool dangerReturn = false;
@@ -175,7 +176,7 @@ class PlayerBotHuntCoordinator
 		PlayerBotCombatRuntime combatRuntime;
 		PlayerBotLootWorkflow lootWorkflow;
 		PlayerBotHuntRuntime huntRuntime;
-		std::map<uint64_t, std::chrono::steady_clock::time_point>& huntRegionCooldowns;
+		std::map<uint64_t, GameClock::time_point>& huntRegionCooldowns;
 };
 
 #endif

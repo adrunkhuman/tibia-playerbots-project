@@ -6,6 +6,7 @@
 #include "otpch.h"
 
 #include "creature.h"
+#include "gameclock.h"
 #include "playerbotdepotsession.h"
 
 void PlayerBotDepotSession::reset()
@@ -61,7 +62,7 @@ void PlayerBotDepotSession::resetCandidates()
 	candidatesReady = false;
 }
 
-void PlayerBotDepotSession::expireRejectedApproaches(std::chrono::steady_clock::time_point now)
+void PlayerBotDepotSession::expireRejectedApproaches(GameClock::time_point now)
 {
 	for (auto it = rejectedApproachTimes.begin(); it != rejectedApproachTimes.end();) {
 		if (it->second <= now) {
@@ -77,7 +78,7 @@ bool PlayerBotDepotSession::isApproachRejected(const Position& position) const
 	return rejectedApproachTimes.find(position) != rejectedApproachTimes.end();
 }
 
-void PlayerBotDepotSession::rejectApproach(const Position& position, std::chrono::steady_clock::time_point expires)
+void PlayerBotDepotSession::rejectApproach(const Position& position, GameClock::time_point expires)
 {
 	rejectedApproachTimes[position] = expires;
 }

@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "playerbotfixturedriver.h"
+#include "gameclock.h"
 
 #include "playerbotapproach.h"
 #include "playerbotdepotworkflow.h"
@@ -375,12 +376,12 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 	carriedFood.foodClientId = 2666;
 	carriedFood.canDoAction = true;
 	PlayerBotSurvivalRuntime foodRuntime;
-	const bool preferredFoodConsumed = foodRuntime.decideFood(carriedFood, std::chrono::steady_clock::now()).type ==
+	const bool preferredFoodConsumed = foodRuntime.decideFood(carriedFood, GameClock::now()).type ==
 	                                   PlayerBotSurvivalCommandType::UseFood;
 	PlayerBotSurvivalSnapshot noFood;
 	noFood.canDoAction = true;
 	PlayerBotSurvivalRuntime noFoodRuntime;
-	const bool missingFoodIgnored = noFoodRuntime.decideFood(noFood, std::chrono::steady_clock::now()).type ==
+	const bool missingFoodIgnored = noFoodRuntime.decideFood(noFood, GameClock::now()).type ==
 	                                PlayerBotSurvivalCommandType::None;
 	PlayerBotLootInventorySnapshot foodInventory;
 	foodInventory.heldFood = preferredFoodCount - 1;
@@ -400,7 +401,7 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 		{{1, Position(1, 0, 7), "passive"}, {}, false},
 		{{2, Position(4, 0, 7), "attacker"}, {}, true},
 	};
-	const auto preferredTarget = targeting.selectTraversalAttack(std::move(targets), Position(0, 0, 7), std::chrono::steady_clock::now());
+	const auto preferredTarget = targeting.selectTraversalAttack(std::move(targets), Position(0, 0, 7), GameClock::now());
 	std::vector<PlayerBotHuntRegion> exhausted(1); exhausted.front().suitable = true;
 	std::ostringstream fields;
 	fields << std::fixed << std::setprecision(2) << "\"recovery_total\":" << recovery.totalMinimumHealing << ",\"recovery_spell_legal\":" << (recovery.lightHealingLegal ? "true" : "false") << ",\"recovery_spell_casts\":" << recovery.spellCasts << ",\"equipment_pressure_before\":" << current.threatRatio << ",\"equipment_pressure_after\":" << equipped.threatRatio << ",\"idle_observed_seconds\":" << idle << ",\"active_observed_seconds\":" << active << ",\"higher_score_preferred\":" << (playerBotPreferHuntRegion(higherScore, lowerScore) ? "true" : "false") << ",\"closest_target_preferred\":" << (preferredTarget && preferredTarget->target.id == 1 ? "true" : "false") << ",\"wounded_lethal\":" << (playerBotPredictedLethal(40, 40) ? "true" : "false") << ",\"zero_health_lethal\":" << (playerBotPredictedLethal(0, 0) ? "true" : "false") << ",\"helper_scope_exhausted\":" << (playerBotHuntScopeExhausted(exhausted) ? "true" : "false") << ",\"knight_route_reserve\":" << knightRouteReserve << ",\"rook_route_reserve\":" << rookRouteReserve << ",\"high_health_route_reserve\":" << highHealthRouteReserve << ",\"high_health_restock_target\":" << highHealthRestockTarget << ",\"net_value_loss_rejected\":" << (netValueLossRejected ? "true" : "false") << ",\"currency_priority_override\":" << (currencyPriorityOverride ? "true" : "false") << ",\"currency_hunt_capacity_excluded\":" << (currencyExcludedFromHuntCapacity ? "true" : "false") << ",\"large_restock_batched\":" << (largeRestockBatched ? "true" : "false") << ",\"preferred_food_consumed\":" << (preferredFoodConsumed ? "true" : "false") << ",\"missing_food_ignored\":" << (missingFoodIgnored ? "true" : "false") << ",\"food_replenished_after_eating\":" << (foodReplenishedAfterEating ? "true" : "false");
@@ -417,7 +418,7 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 		input.start->scan.candidateCount = 2;
 		input.start->scan.candidateIndices = {0, 1};
 		input.start->profile.currentHealth = 200;
-		const auto now = std::chrono::steady_clock::now();
+		const auto now = GameClock::now();
 		runtime.advancePlanning(input, now);
 		const auto work = runtime.advancePlanning(input, now);
 		std::vector<PlayerBotHuntRuntimeScoreObservation> scores;
@@ -1258,7 +1259,7 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver::runDepotRiskFallbackContract() const
 {
 	if (!policy.depotRiskFallbackFixture) return {};
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	constexpr auto suppression = std::chrono::seconds(2);
 	auto candidate = [](uint16_t depotId, uint16_t coordinate, uint32_t distance) {
 		return PlayerBotDepotCandidate{depotId, 2589, Position(coordinate, coordinate, 7),

@@ -6,6 +6,7 @@
 #define FS_PLAYERBOTDEPOTSESSION_H
 
 #include <cstdint>
+#include "gameclock.h"
 #include "position.h"
 
 #include <chrono>
@@ -97,11 +98,11 @@ class PlayerBotDepotSession
 	uint32_t standableCandidateCount() const { return standableCandidates; }
 	uint32_t suppressedApproachCount() const { return suppressedApproaches; }
 
-	void expireRejectedApproaches(std::chrono::steady_clock::time_point now);
+	void expireRejectedApproaches(GameClock::time_point now);
 	bool isApproachRejected(const Position& position) const;
-	void rejectApproach(const Position& position, std::chrono::steady_clock::time_point expires);
+	void rejectApproach(const Position& position, GameClock::time_point expires);
 	void clearRejectedApproaches();
-	const std::map<Position, std::chrono::steady_clock::time_point>& rejectedApproaches() const { return rejectedApproachTimes; }
+	const std::map<Position, GameClock::time_point>& rejectedApproaches() const { return rejectedApproachTimes; }
 
 	bool hasPendingMove() const { return pendingMove.itemId != 0; }
 	const PlayerBotDepotMove& move() const { return pendingMove; }
@@ -118,7 +119,7 @@ class PlayerBotDepotSession
 	Position selectedLockerPosition;
 	Position selectedApproachPosition;
 	std::vector<PlayerBotDepotCandidate> depotCandidates;
-	std::map<Position, std::chrono::steady_clock::time_point> rejectedApproachTimes;
+	std::map<Position, GameClock::time_point> rejectedApproachTimes;
 	size_t nextCandidateIndex = 0;
 	uint32_t indexedCandidates = 0;
 	uint32_t inScopeCandidates = 0;

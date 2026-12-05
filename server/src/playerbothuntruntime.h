@@ -5,6 +5,7 @@
 #ifndef FS_PLAYERBOTHUNTRUNTIME_H
 #define FS_PLAYERBOTHUNTRUNTIME_H
 
+#include "gameclock.h"
 #include "playerbothuntplanningsession.h"
 #include "playerbothuntpolicy.h"
 #include "playerbothuntrouteselection.h"
@@ -56,7 +57,7 @@ struct PlayerBotHuntRuntimePlayerObservation {
 
 struct PlayerBotHuntRuntimeCooldownCommand {
 	uint64_t variantId = 0;
-	std::chrono::steady_clock::duration duration{};
+	GameClock::duration duration{};
 };
 
 struct PlayerBotHuntRuntimePlanningStartObservation {
@@ -129,7 +130,7 @@ struct PlayerBotHuntRuntimeOutcome {
 	bool staleRevision = false;
 	bool invalidateCache = false;
 	bool stopForScopeExhaustion = false;
-	std::chrono::steady_clock::duration retryAfter{};
+	GameClock::duration retryAfter{};
 	uint32_t scopeExhaustionAttempt = 0;
 };
 
@@ -158,7 +159,7 @@ struct PlayerBotHuntRuntimeCompletion {
 struct PlayerBotHuntSupplyBaseline {
 	PlayerBotHuntRuntimePlayerObservation player;
 	PlayerBotSupplyProfile supplyProfile;
-	std::chrono::steady_clock::time_point observedAt;
+	GameClock::time_point observedAt;
 	double plannedHuntSeconds = 0;
 	double staticPotionsPerCombatSecond = 0;
 };
@@ -205,9 +206,9 @@ class PlayerBotHuntRuntime
 
 		void setSupplyRecovery(bool degraded) { supplyRecoveryDegraded = degraded; }
 
-		bool planningStartRequired(std::chrono::steady_clock::time_point now) const;
+		bool planningStartRequired(GameClock::time_point now) const;
 		PlayerBotHuntRuntimeOutcome advancePlanning(const PlayerBotHuntRuntimePlanningInput& input,
-		                                            std::chrono::steady_clock::time_point now,
+		                                            GameClock::time_point now,
 		                                            const PlayerBotHuntPlanningObservation& observation = {});
 		PlayerBotHuntRuntimeOutcome completeTransportWork(
 		    const std::vector<PlayerBotHuntRuntimeTransportObservation>& observations);
@@ -222,7 +223,7 @@ class PlayerBotHuntRuntime
 		PlayerBotHuntRouteResult observeRoute(const PlayerBotHuntRouteRequest& request,
 		                                    const PlayerBotHuntRouteObservation& observation);
 		void selectPlanningRegion(PlayerBotHuntRegion region, const PlayerBotHuntRuntimePlayerObservation& player,
-		                         std::chrono::steady_clock::time_point now) { activate(std::move(region), player, now); }
+		                         GameClock::time_point now) { activate(std::move(region), player, now); }
 		PlayerBotHuntRuntimeOutcome cancelPlanning();
 		bool planningActive() const { return planning.has_value(); }
 		// Borrow only within the current dispatcher call; cancellation or completion
@@ -232,11 +233,11 @@ class PlayerBotHuntRuntime
 			return planning ? &*planning : nullptr;
 		}
 
-		void beginCycle(std::chrono::steady_clock::time_point now, uint32_t durationSeconds);
-		bool deadlineReached(std::chrono::steady_clock::time_point now) const { return huntDeadline != std::chrono::steady_clock::time_point{} && now >= huntDeadline; }
+		void beginCycle(GameClock::time_point now, uint32_t durationSeconds);
+		bool deadlineReached(GameClock::time_point now) const { return huntDeadline != GameClock::time_point{} && now >= huntDeadline; }
 		uint32_t completedCycles() const { return cycles; }
 		bool arrived() const { return supplyBaseline.has_value(); }
-		std::optional<PlayerBotHuntRuntimeCooldownCommand> arrivalTimeout(std::chrono::steady_clock::time_point now) const
+		std::optional<PlayerBotHuntRuntimeCooldownCommand> arrivalTimeout(GameClock::time_point now) const
 		{
 			if (!activeRegion || arrived() || !deadlineReached(now)) return std::nullopt;
 			return {{activeRegion->atlasVariantId, std::chrono::minutes(10)}};
@@ -257,7 +258,7 @@ class PlayerBotHuntRuntime
 		bool matchesMonster(const std::string& name) const;
 		bool enterHuntArea(const PlayerBotHuntRuntimePlayerObservation& player,
 		                   const PlayerBotSupplyProfile& supplyProfile,
-		                   std::chrono::steady_clock::time_point now);
+		                   GameClock::time_point now);
 
 		void sampleCombat(const PlayerBotHuntCombatSnapshot& snapshot) { policy.sampleCombat(snapshot); }
 		void observeDamage(uint32_t damage, bool activeCombat = true) {
@@ -268,15 +269,15 @@ class PlayerBotHuntRuntime
 		void observeLevelRestoration(uint32_t health, uint32_t mana) { policy.observeLevelRestoration(health, mana); }
 		void observeKill() { policy.observeKill(); }
 		void observeCoinAcquisition(uint64_t gold) { if (activeRegion) coinGoldAcquired += gold; }
-		bool observeDanger(int32_t maximumHealth, std::chrono::steady_clock::duration age) { return policy.observeDanger(maximumHealth, age); }
+		bool observeDanger(int32_t maximumHealth, GameClock::duration age) { return policy.observeDanger(maximumHealth, age); }
 		std::optional<PlayerBotHuntRuntimeCooldownCommand> dangerObserved(int32_t maximumHealth,
-		                                                                  std::chrono::steady_clock::time_point now,
-		                                                                  std::chrono::steady_clock::duration cooldown);
+		                                                                  GameClock::time_point now,
+		                                                                  GameClock::duration cooldown);
 		std::optional<PlayerBotHuntRuntimeCompletion> complete(const PlayerBotHuntRuntimePlayerObservation& player,
-		                                                       std::chrono::steady_clock::time_point now,
+		                                                       GameClock::time_point now,
 		                                                       uint32_t configuredDurationSeconds);
 		std::optional<PlayerBotHuntRuntimeCooldownCommand> observeDeath(bool activeCombat,
-		                                                                std::chrono::steady_clock::duration cooldown);
+		                                                                GameClock::duration cooldown);
 		PlayerBotHuntPlanningProfile planningProfile(PlayerBotHuntPlanningProfile profile) const;
 		PlayerBotSupplyGlobalLearning supplyGlobalLearning() const { return policy.supplyGlobalLearning(); }
 		std::map<uint64_t, PlayerBotHuntRegionPerformance> regionPerformance() const { return policy.regionPerformance(); }
@@ -284,17 +285,17 @@ class PlayerBotHuntRuntime
 
 		PlayerBotHuntPatrolOutcome patrolTarget() const;
 		PlayerBotHuntPatrolOutcome observePatrolNavigation(const PlayerBotNavigationRuntimeOutcome& navigation,
-		                                                   std::chrono::steady_clock::time_point now,
+		                                                   GameClock::time_point now,
 		                                                   uint32_t repeatedStepLimit, uint32_t routeFailureLimit);
 		void resetPatrolFailures();
 
 	private:
 		PlayerBotHuntPlanningSnapshot snapshot(const PlayerBotHuntRuntimePlayerObservation& player, uint64_t revision);
-		PlayerBotHuntRuntimeOutcome exhaustScope(std::chrono::steady_clock::time_point now,
-		                                        std::chrono::steady_clock::duration retryAfter);
+		PlayerBotHuntRuntimeOutcome exhaustScope(GameClock::time_point now,
+		                                        GameClock::duration retryAfter);
 		void applyCandidateSuitability(PlayerBotHuntRegion& region, const PlayerBotHuntRuntimeScoreObservation& observation) const;
 		void activate(PlayerBotHuntRegion region, const PlayerBotHuntRuntimePlayerObservation& player,
-		              std::chrono::steady_clock::time_point now);
+		              GameClock::time_point now);
 		void attributeOutcome(PlayerBotHuntRuntimeOutcome& outcome) const;
 		void invalidatePlanning(PlayerBotHuntRuntimeOutcome& outcome, const char* cancellationReason,
 		                        bool staleRevision = true);
@@ -307,10 +308,10 @@ class PlayerBotHuntRuntime
 		std::optional<PlayerBotHuntRegion> activeRegion;
 		std::optional<PlayerBotHuntSupplyBaseline> supplyBaseline;
 		std::vector<Position> fallbackPatrol;
-		std::chrono::steady_clock::time_point scopeReevaluationAfter;
-		std::chrono::steady_clock::time_point huntStarted;
-		std::chrono::steady_clock::time_point huntDeadline;
-		std::chrono::steady_clock::time_point patrolFailureStarted;
+		GameClock::time_point scopeReevaluationAfter;
+		GameClock::time_point huntStarted;
+		GameClock::time_point huntDeadline;
+		GameClock::time_point patrolFailureStarted;
 		Position patrolFailureTarget;
 		size_t patrolIndex = 0;
 		bool singleWaypointReached = false;

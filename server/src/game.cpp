@@ -19,6 +19,8 @@
 
 #include "otpch.h"
 
+#include "gameclock.h"
+
 #include "pugicast.h"
 
 #include "actions.h"
@@ -2341,7 +2343,7 @@ void Game::playerWriteItem(uint32_t playerId, uint32_t windowTextId, const std::
 		if (writeItem->getText() != text) {
 			writeItem->setText(text);
 			writeItem->setWriter(player->getName());
-			writeItem->setDate(time(nullptr));
+			writeItem->setDate(GameClock::seconds());
 		}
 	} else {
 		writeItem->resetText();
@@ -4514,7 +4516,7 @@ void Game::updateWorldLightLevel()
 void Game::updateWorldTime()
 {
 	g_scheduler.addEvent(createSchedulerTask(EVENT_WORLDTIMEINTERVAL, std::bind(&Game::updateWorldTime, this)));
-	time_t osTime = time(nullptr);
+	time_t osTime = GameClock::seconds();
 	tm* timeInfo = localtime(&osTime);
 	worldTime = (timeInfo->tm_sec + (timeInfo->tm_min * 60)) / 2.5f;
 }

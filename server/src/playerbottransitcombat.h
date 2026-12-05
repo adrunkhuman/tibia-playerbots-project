@@ -7,6 +7,7 @@
 #include <optional>
 #include <set>
 
+#include "gameclock.h"
 #include "playerbotturnrouter.h"
 
 class PlayerBotTransitCombat
@@ -105,7 +106,7 @@ class PlayerBotTransitCombat
 class PlayerBotTransitProgress
 {
 	public:
-		using Clock = std::chrono::steady_clock;
+		using Clock = GameClock;
 
 		void reset()
 		{

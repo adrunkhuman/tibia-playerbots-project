@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 #include "playerbotnpccapabilities.h"
 #include "playerbottopology.h"
 using namespace playerbot;
@@ -846,7 +847,7 @@ void PlayerBotController::finishEquipmentPurchase(Player* player, const Position
 	const bool unresolvedPreservation = purchase.bagUpgrade && !succeeded && std::strncmp(reason, "old_bag_", 8) == 0;
 	const bool terminalFailure = unresolvedPreservation || std::strcmp(reason, "transaction_delta_mismatch") == 0;
 	progressionRuntime.completeEquipmentPurchase(succeeded,
-	    succeeded ? (purchase.rule == PlayerBotEquipmentDecisionRule::ReadinessRepair ? std::chrono::steady_clock::duration::zero() :
+	    succeeded ? (purchase.rule == PlayerBotEquipmentDecisionRule::ReadinessRepair ? GameClock::duration::zero() :
 	                 equipmentPurchaseSuccessCooldown) : equipmentPurchaseFailureCooldown);
 	if (player && purchase.bagUpgrade && !unresolvedPreservation) {
 		clearBackpackUpgradePersistence(*player, true);

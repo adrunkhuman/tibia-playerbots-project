@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 #include "playerbotnpccapabilities.h"
 #include "playerbotspellcalibration.h"
 #include "playerbotplanningbudget.h"
@@ -120,7 +121,7 @@ void PlayerBotController::emitSpellCastEvent(const Position& position, const cha
 		fields << ",\"engine_bounds\":{\"minimum\":" << pending->envelope.minimum
 		       << ",\"maximum\":" << pending->envelope.maximum << ",\"duration_ms\":" << pending->envelope.durationMs << '}'
 		       << ",\"observation_age_ms\":" << std::chrono::duration_cast<std::chrono::milliseconds>(
-		           std::chrono::steady_clock::now() - pending->observedAt).count();
+		           GameClock::now() - pending->observedAt).count();
 		if (pending->targetId != 0) {
 			fields << ",\"spell_victim_count\":" << static_cast<uint16_t>(pending->spellVictimCount)
 			       << ",\"spell_victim_overflow\":" << (pending->spellVictimOverflow ? "true" : "false");
@@ -153,7 +154,7 @@ void PlayerBotController::emitSpellCastEvent(const Position& position, const cha
 		// set of distinct records stays small.
 		const size_t fingerprint = std::hash<std::string>{}(fields.str());
 		auto& throttle = spellSkipRecords.try_emplace(fingerprint, summaryInterval).first->second;
-		const auto suppressed = throttle.admit(std::chrono::steady_clock::now());
+		const auto suppressed = throttle.admit(GameClock::now());
 		if (!suppressed) return;
 		fields << ",\"suppressed_repeats\":" << *suppressed;
 	}
@@ -205,7 +206,7 @@ void PlayerBotController::verifySpellCast(Player& player, const Position& positi
 	Condition* haste = player.getCondition(CONDITION_HASTE);
 	const PlayerBotSpellVerificationInput input{player.getMana(), player.getHealth(), haste ? haste->getTicks() : 0,
 		haste ? haste->getEndTime() : 0, target && !target->isRemoved() && targetClass(target) == pending->targetClass,
-		std::chrono::steady_clock::now()};
+		GameClock::now()};
 	const auto outcome = survivalRuntime.verifySpell(input);
 	if (!outcome) return;
 	const PlayerBotSpellVerification& verification = outcome->verification;
@@ -303,7 +304,7 @@ bool PlayerBotController::trySupportSpell(Player* player, const Position& curren
 {
 	if (!player) return false;
 	return dispatchSpellCommand(*player, currentPosition,
-	    survivalRuntime.decideSupportSpell(survivalSnapshot(*player), std::chrono::steady_clock::now()));
+	    survivalRuntime.decideSupportSpell(survivalSnapshot(*player), GameClock::now()));
 }
 
 bool PlayerBotController::tryOffensiveSpell(Player* player, const Position& currentPosition)
@@ -312,7 +313,7 @@ bool PlayerBotController::tryOffensiveSpell(Player* player, const Position& curr
 	const auto traversalTarget = huntCoordinator.traversalTarget();
 	Creature* target = traversalTarget ? g_game.getCreatureByID(traversalTarget->id) : nullptr;
 	return dispatchSpellCommand(*player, currentPosition,
-	    survivalRuntime.decideOffensiveSpell(survivalSnapshot(*player, target), std::chrono::steady_clock::now()));
+	    survivalRuntime.decideOffensiveSpell(survivalSnapshot(*player, target), GameClock::now()));
 }
 
 uint32_t PlayerBotController::potionStockTarget(const Player& player, uint32_t returnReserve) const
@@ -543,10 +544,10 @@ std::string PlayerBotController::trainerDecisionFacts(Player& player, const Posi
 		}
 	}
 	for (const auto& [offer, until] : unavailableTravelOffers) {
-		if (until > std::chrono::steady_clock::now()) key << ";unavailable:" << offer.first << ':' << offer.second;
+		if (until > GameClock::now()) key << ";unavailable:" << offer.first << ':' << offer.second;
 	}
 	return playerBotNavigationBlockedIdentity(key.str(),
-	    navigationRuntime.activeBlockedPositions(std::chrono::steady_clock::now()));
+	    navigationRuntime.activeBlockedPositions(GameClock::now()));
 }
 
 void PlayerBotController::interruptTrainerRouteWork()
@@ -599,7 +600,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceTrainerR
     std::shared_ptr<PlayerBotHuntTravelEvidence>& evidence)
 {
 	const Position source = player.getPosition();
-	const auto blocked = navigationRuntime.activeBlockedPositions(std::chrono::steady_clock::now());
+	const auto blocked = navigationRuntime.activeBlockedPositions(GameClock::now());
 	if (!trainerRouteSearch || trainerRouteSearch->origin != source ||
 	    trainerRouteSearch->destination != destinations.front() || trainerRouteSearch->reserve != reserve ||
 	    trainerRouteSearch->blockedPositions != blocked) {
@@ -711,13 +712,13 @@ bool PlayerBotController::findSpellTraining(Player& player, const Position& posi
 	    trainerDiscovery->money != totalMoney || trainerDiscovery->reserve != reserve ||
 	    trainerDiscovery->healingReserve != healingReserve || trainerDiscovery->potionCount != potionCount);
 	auto progress = trainerDiscovery ? trainerDiscovery->progress : PlayerBotTrainerScanProgress{};
-	if (!trainerDiscovery) progress.deadline = std::chrono::steady_clock::now() + std::chrono::minutes(10);
+	if (!trainerDiscovery) progress.deadline = GameClock::now() + std::chrono::minutes(10);
 	if (factsChanged) {
 		++progress.restarts;
 		trainerDiscovery.reset();
 		trainerRouteSearch.reset();
 	}
-	const char* exhaustion = progress.exhaustion(std::chrono::steady_clock::now(), PlayerBotApproachLimits::providerMoves);
+	const char* exhaustion = progress.exhaustion(GameClock::now(), PlayerBotApproachLimits::providerMoves);
 	if (exhaustion) {
 		emit("trainer_route", position, "\"phase\":\"discovery\",\"result\":\"proof_exhausted\",\"reason\":" +
 		    jsonString(exhaustion) + ",\"scan_continuations\":" + std::to_string(progress.continuations) +
@@ -945,7 +946,7 @@ void PlayerBotController::beginSpellTraining(Player& player, const Position& pos
 	trainerJourneyRestarts = 0;
 	trainerJourneyNeedsRoute = !trainerJourney.has_value();
 	trainerTravelReceiptFailed = false;
-	trainerJourneyDeadline = std::chrono::steady_clock::now() + std::chrono::minutes(15);
+	trainerJourneyDeadline = GameClock::now() + std::chrono::minutes(15);
 	progressionRuntime.beginSpellTraining(std::move(plan));
 	const auto& training = progressionRuntime.spellTraining().plan();
 	resetNavigation();
@@ -1019,7 +1020,7 @@ void PlayerBotController::processSpellTraining(Player* player, const Position& c
 		return;
 	}
 	if (trainerTravelReceiptFailed || trainerJourneyRestarts > PlayerBotApproachLimits::rejectedTiles ||
-	    (!verifying && std::chrono::steady_clock::now() >= trainerJourneyDeadline)) {
+	    (!verifying && GameClock::now() >= trainerJourneyDeadline)) {
 		finishSpellTraining(player, currentPosition, "failed",
 		    trainerTravelReceiptFailed ? "travel_payment_or_landing_mismatch" :
 		    trainerJourneyRestarts > PlayerBotApproachLimits::rejectedTiles ? "trainer_route_retry_limit" : "trainer_journey_deadline");

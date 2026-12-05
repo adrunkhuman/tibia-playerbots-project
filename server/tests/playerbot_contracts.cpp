@@ -261,7 +261,7 @@ RuntimeHuntPlan planRuntimeHunts(const std::vector<PlayerBotHuntRegion>& candida
 	input.start->scan.revision = 1;
 	input.start->scan.candidateCount = candidates.size();
 	for (size_t i = 0; i < candidates.size(); ++i) input.start->scan.candidateIndices.push_back(i);
-	const auto now = std::chrono::steady_clock::time_point{};
+	const auto now = GameClock::time_point{};
 	assert(runtime.advancePlanning(input, now).command == PlayerBotHuntRuntimeCommand::PlanningStarted);
 	assert(runtime.advancePlanning(input, now).scoreWork.size() == candidates.size());
 	std::vector<PlayerBotHuntRuntimeScoreObservation> observations;
@@ -321,7 +321,7 @@ void huntCandidateTelemetryDeltas()
 		return observations;
 	};
 
-	const auto now = std::chrono::steady_clock::time_point{};
+	const auto now = GameClock::time_point{};
 	PlayerBotHuntRuntime runtime({});
 	auto input = inputFor(11, 300);
 	const auto started = runtime.advancePlanning(input, now);
@@ -1731,7 +1731,7 @@ void routeDurationRefreshContracts()
 	input.start->scan.revision = 1;
 	input.start->scan.candidateCount = 1;
 	input.start->scan.candidateIndices = {0};
-	const auto now = std::chrono::steady_clock::time_point{};
+	const auto now = GameClock::time_point{};
 	const auto started = runtime.advancePlanning(input, now);
 	assert(runtime.advancePlanning(input, now).scoreWork.size() == 1);
 	auto region = routeFixture(1, 60);
@@ -1778,7 +1778,7 @@ void routeRuntimeContracts()
 	input.start->scan.revision = 1;
 	input.start->scan.candidateIndices = {0, 1};
 	input.start->scan.candidateCount = 2;
-	const auto now = std::chrono::steady_clock::time_point{};
+	const auto now = GameClock::time_point{};
 	auto begin = [&]() {
 		const auto started = runtime.advancePlanning(input, now);
 		assert(started.command == PlayerBotHuntRuntimeCommand::PlanningStarted);
@@ -2008,7 +2008,7 @@ void incrementalHuntValidationPipeline()
 	input.start->scan.revision = 1;
 	input.start->scan.candidateCount = 300;
 	for (size_t index = 0; index < 300; ++index) input.start->scan.candidateIndices.push_back(index);
-	const auto now = std::chrono::steady_clock::time_point{};
+	const auto now = GameClock::time_point{};
 	assert(runtime.advancePlanning(input, now).command == PlayerBotHuntRuntimeCommand::PlanningStarted);
 	const auto firstTurn = runtime.advancePlanning(input, now);
 	assert(firstTurn.scoreWork.size() == 256);
@@ -2102,7 +2102,7 @@ void modeledPatrolFailure()
 {
 	const std::vector<Position> points = {
 	    Position(100, 100, 7), Position(130, 100, 7), Position(130, 130, 7), Position(100, 130, 7)};
-	const auto now = std::chrono::steady_clock::time_point{};
+	const auto now = GameClock::time_point{};
 	PlayerBotHuntRuntimePlayerObservation player;
 	player.maximumHealth = player.health = 100;
 	PlayerBotNavigationRuntimeOutcome failure;
@@ -2177,7 +2177,7 @@ void incompletePatrolPreflight()
 	region.viability.reachableSpawns = 4;
 	PlayerBotHuntRuntimePlayerObservation player;
 	player.maximumHealth = player.health = 100;
-	const auto now = std::chrono::steady_clock::time_point{};
+	const auto now = GameClock::time_point{};
 	PlayerBotNavigationPlanMetrics metrics;
 	metrics.result = PlayerBotNavigationResult::NodeLimit;
 	metrics.expandedNodes = 100000;
@@ -2258,7 +2258,7 @@ void floorChangeLandingOffset()
 {
 	// A ladder that lands one tile from the predicted tile replans from the
 	// actual landing without counting a step failure or blocking the ladder.
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	const auto timeout = std::chrono::seconds(2);
 	PlayerBotNavigationStep ladder;
 	ladder.action = PlayerBotNavigationAction::Use;
@@ -2351,7 +2351,7 @@ void transitCombat()
 	{
 		using namespace std::chrono_literals;
 		PlayerBotTransitProgress progress;
-		const auto t0 = std::chrono::steady_clock::time_point{} + 1h;
+		const auto t0 = GameClock::time_point{} + 1h;
 		assert(progress.stalledFor(t0) == 0ms);
 		progress.observe(Position(100, 100, 7), t0);
 		// Blocked in place: retries accrue stall time.
@@ -2871,7 +2871,7 @@ void supplyCalibration()
 	region.expectedDamagePerSecond = 1;
 	player.health = player.maximumHealth = player.mana = 100;
 	player.supplyCapability = capability(11);
-	const auto start = std::chrono::steady_clock::time_point{};
+	const auto start = GameClock::time_point{};
 	runtime.selectPlanningRegion(region, player, start);
 	runtime.enterHuntArea(player, region.supplyProfile, start);
 	runtime.sampleCombat({true, start + std::chrono::seconds(1), 100, 100, 100, 100, 1});
@@ -3846,7 +3846,7 @@ void remoteHuntTravelGuards()
 	    coveredPosition, nextPosition, incrementalNpcApproach));
 
 	playerbot::PlayerBotRecordThrottle throttle;
-	const auto throttleStart = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+	const auto throttleStart = GameClock::time_point{} + std::chrono::hours(1);
 	assert(throttle.admit(throttleStart) == 0u);
 	assert(!throttle.admit(throttleStart + std::chrono::seconds(1)));
 	assert(!throttle.admit(throttleStart + std::chrono::seconds(4)));
@@ -3973,7 +3973,7 @@ void throwingWeaponDemand()
 		player.health = player.maximumHealth = 100;
 		player.supplyInterrupted = true;
 		player.supplies = {{playerBotThrowingWeaponRule(2389, 8), 3}};
-		const auto start = std::chrono::steady_clock::time_point{} + std::chrono::seconds(1);
+		const auto start = GameClock::time_point{} + std::chrono::seconds(1);
 		runtime.selectPlanningRegion(region, player, start);
 		runtime.enterHuntArea(player, region.supplyProfile, start);
 		runtime.sampleCombat({true, start, 100, 100, 100, 100, 1});
@@ -4049,7 +4049,7 @@ void recoverySupplyReserves()
 		PlayerBotHuntRuntimePlanningInput input;
 		input.start.emplace();
 		input.start->scan.revision = input.cacheRevision = 1;
-		auto now = std::chrono::steady_clock::time_point{};
+		auto now = GameClock::time_point{};
 		for (unsigned attempt = 1; attempt <= 3; ++attempt) {
 			PlayerBotHuntRuntimeOutcome outcome;
 			for (unsigned turn = 0; turn < 8; ++turn) {
@@ -4459,7 +4459,7 @@ void encounterResourceRecheckContracts()
 	hunt.reconcileEncounterSafety(2);
 	assert(hunt.predictedLethal && hunt.encounterSurvivalForecast);
 	using namespace std::chrono;
-	const auto start = steady_clock::time_point{} + seconds(1);
+	const auto start = GameClock::time_point{} + seconds(1);
 	PlayerBotHuntRuntimePlayerObservation actor;
 	actor.health = actor.maximumHealth = 100;
 	actor.mana = 50;
@@ -5395,7 +5395,7 @@ void recoveryAlternativeContracts()
 	PlayerBotHuntRuntime runtime({});
 	PlayerBotHuntRuntimePlayerObservation actor;
 	actor.health = actor.maximumHealth = 215;
-	const auto now = steady_clock::time_point{} + seconds(1);
+	const auto now = GameClock::time_point{} + seconds(1);
 	runtime.selectPlanningRegion(fallback, actor, now);
 	auto liveDeparture = fallback;
 	liveDeparture.recoveryRouteHealthLoss = 92;
@@ -5466,7 +5466,7 @@ void fractionalHuntEconomicsContracts()
 	hunt.estimatedTravelSeconds = 30;
 	assert(!hunt.recoverySustainable()); // Future outbound and return still cost money.
 	using namespace std::chrono;
-	const auto start = steady_clock::time_point{} + seconds(1);
+	const auto start = GameClock::time_point{} + seconds(1);
 	PlayerBotHuntRuntimePlayerObservation actor;
 	actor.health = actor.maximumHealth = 215;
 	PlayerBotHuntRuntime runtime({});
@@ -5484,7 +5484,7 @@ void fractionalHuntEconomicsContracts()
 void productiveHuntTripContracts()
 {
 	using namespace std::chrono;
-	const auto start = steady_clock::time_point{} + seconds(1);
+	const auto start = GameClock::time_point{} + seconds(1);
 	PlayerBotHuntRuntimePlayerObservation player;
 	player.health = player.maximumHealth = 100;
 	player.potions = 100;
@@ -5749,7 +5749,7 @@ void frozenHuntEconomicRankingContracts()
 		assert(selected.selectedRouteRegion->availableHuntSeconds == 30);
 
 		using namespace std::chrono;
-		const auto start = steady_clock::time_point{} + seconds(1);
+		const auto start = GameClock::time_point{} + seconds(1);
 		PlayerBotHuntRuntimePlayerObservation player;
 		player.health = player.maximumHealth = 100;
 		player.funds = 10000;

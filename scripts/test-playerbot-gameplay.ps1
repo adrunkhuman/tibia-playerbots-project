@@ -22,6 +22,10 @@ Runs the named scenarios and their required controls. Names must match the gamep
 .PARAMETER ContinueOnFailure
 Captures diagnostics and continues with the next selected scenario after a failure.
 
+.PARAMETER SimulationSpeed
+Game time per wall time for the server: 1 is real time, N runs N times faster,
+and 0 runs as fast as the CPU allows. -TimeoutSeconds stays in wall time.
+
 .PARAMETER Verbose
 Shows suppressed Docker Compose command output while the suite runs.
 #>
@@ -67,7 +71,9 @@ param(
 	[string]$FailureArtifactsPath,
 	[switch]$Focused,
 	[switch]$SkipBuild,
-	[switch]$KeepStack
+	[switch]$KeepStack,
+	[ValidateRange(0, 1000)]
+	[int]$SimulationSpeed = 1
 )
 
 $ErrorActionPreference = "Stop"
@@ -140,6 +146,8 @@ $previousMaximumDeaths = $env:PLAYERBOT_MAX_CONSECUTIVE_DEATHS
 $previousDepotRestartPhase = $env:PLAYERBOT_DEPOT_RESTART_PHASE
 $previousDepotVerifierPhase = $env:PLAYERBOT_DEPOT_VERIFIER_PHASE
 $previousDepotMoveCase = $env:PLAYERBOT_DEPOT_MOVE_CASE
+$previousSimulationSpeed = $env:SIMULATION_SPEED
+$env:SIMULATION_SPEED = "$SimulationSpeed"
 $timeoutOverridden = $PSBoundParameters.ContainsKey("TimeoutSeconds")
 $timings = [ordered]@{}
 $currentWaitTimeoutSeconds = $TimeoutSeconds
@@ -258,6 +266,7 @@ finally {
 		$env:PLAYERBOT_DEPOT_RESTART_PHASE = $previousDepotRestartPhase
 		$env:PLAYERBOT_DEPOT_VERIFIER_PHASE = $previousDepotVerifierPhase
 		$env:PLAYERBOT_DEPOT_MOVE_CASE = $previousDepotMoveCase
+		$env:SIMULATION_SPEED = $previousSimulationSpeed
 		foreach ($timing in $timings.GetEnumerator()) {
 			"PLAYERBOT_GAMEPLAY_TIMING $($timing.Key)=$([Math]::Round($timing.Value.TotalSeconds, 2))s"
 		}

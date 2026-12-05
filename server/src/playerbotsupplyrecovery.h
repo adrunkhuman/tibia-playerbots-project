@@ -8,6 +8,8 @@
 #include <limits>
 #include <vector>
 
+#include "gameclock.h"
+
 // Shared departure prerequisite. Round up so integer health cannot fall below
 // the planner's required fraction; ordinary emergency healing is independent.
 inline uint32_t playerBotSupplyRecoveryRequiredHealth(uint32_t maximumHealth)
@@ -32,7 +34,7 @@ class PlayerBotDepartureHealthPreparation
 		bool active() const { return started.has_value(); }
 		uint32_t target() const { return requiredHealth; }
 		PlayerBotDepartureHealthResult advance(int32_t health, int32_t maximumHealth, uint32_t targetHealth,
-		                                      std::chrono::steady_clock::time_point now)
+		                                      GameClock::time_point now)
 		{
 			requiredHealth = std::min<uint32_t>(std::max(0, maximumHealth), targetHealth);
 			if (health >= static_cast<int64_t>(requiredHealth) || requiredHealth == 0) {
@@ -45,7 +47,7 @@ class PlayerBotDepartureHealthPreparation
 		}
 	private:
 		uint32_t requiredHealth = 0;
-		std::optional<std::chrono::steady_clock::time_point> started;
+		std::optional<GameClock::time_point> started;
 };
 
 /** Degraded operation while a supply restock is unaffordable. The bot keeps

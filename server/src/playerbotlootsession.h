@@ -11,6 +11,7 @@
 #include <set>
 #include <vector>
 
+#include "gameclock.h"
 #include "playerbottargetingsession.h"
 
 class PlayerBotLootWorkflow;
@@ -109,12 +110,12 @@ class PlayerBotLootSession
 		uint32_t openAttempts() const { return openAttemptCount; }
 		bool lootedCurrentCorpse() const { return looted; }
 
-		bool timedOut(std::chrono::steady_clock::time_point now, std::chrono::steady_clock::duration timeout) const;
-		int64_t elapsedMilliseconds(std::chrono::steady_clock::time_point now) const;
+		bool timedOut(GameClock::time_point now, GameClock::duration timeout) const;
+		int64_t elapsedMilliseconds(GameClock::time_point now) const;
 		bool navigationSuspended() const { return navigationPaused; }
 		uint32_t navigationFailures() const { return navigationFailureCount; }
 		uint32_t navigationSuspensions() const { return navigationSuspensionCount; }
-		std::chrono::steady_clock::time_point navigationRetryAt() const { return retryAt; }
+		GameClock::time_point navigationRetryAt() const { return retryAt; }
 
 		bool hasPendingLootMove() const { return pendingLoot.has_value(); }
 		const std::optional<PlayerBotLootMove>& pendingLootMove() const { return pendingLoot; }
@@ -134,16 +135,16 @@ class PlayerBotLootSession
 		friend class PlayerBotLootWorkflow;
 
 		void begin(uint32_t targetId, const Position& deathPosition, PlayerBotExpectedCorpse expectedCorpse,
-		           const Position& currentPosition, std::chrono::steady_clock::time_point now);
+		           const Position& currentPosition, GameClock::time_point now);
 		void reset();
 		void observeCorpse(uint16_t itemId, uint32_t ownerId, const Position& position);
 		uint32_t incrementSearchAttempts() { return ++searchAttemptCount; }
 		uint32_t incrementOpenAttempts() { return ++openAttemptCount; }
 		void markLooted() { looted = true; }
 		PlayerBotLootNavigationTransition resumeNavigation(const Position& currentPosition,
-		                                                  std::chrono::steady_clock::time_point now);
+		                                                  GameClock::time_point now);
 		PlayerBotLootNavigationTransition observeNavigationFailure(const Position& currentPosition,
-		                                                          std::chrono::steady_clock::time_point now,
+		                                                          GameClock::time_point now,
 		                                                          uint32_t maximumFailures,
 		                                                          uint32_t suspendThreshold,
 		                                                          std::chrono::milliseconds retryInterval);
@@ -175,8 +176,8 @@ class PlayerBotLootSession
 		uint32_t navigationFailureCount = 0;
 		uint32_t consecutiveNavigationFailures = 0;
 		uint32_t navigationSuspensionCount = 0;
-		std::chrono::steady_clock::time_point started;
-		std::chrono::steady_clock::time_point retryAt;
+		GameClock::time_point started;
+		GameClock::time_point retryAt;
 		std::optional<PlayerBotLootMove> pendingLoot;
 		std::optional<PlayerBotLootDiscardMove> pendingDiscard;
 		std::optional<PlayerBotLootRecoveryMove> pendingRecovery;

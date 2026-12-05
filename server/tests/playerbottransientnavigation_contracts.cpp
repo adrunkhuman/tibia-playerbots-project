@@ -11,7 +11,7 @@ namespace {
 using namespace std::chrono_literals;
 using Result = PlayerBotNavigationResult;
 const Position source(100, 100, 7), prefix(101, 100, 7), crossing(102, 100, 7), depot(103, 100, 7);
-const auto epoch = std::chrono::steady_clock::time_point{} + 100s;
+const auto epoch = GameClock::time_point{} + 100s;
 
 PlayerBotNavigationStep move(Position target)
 {

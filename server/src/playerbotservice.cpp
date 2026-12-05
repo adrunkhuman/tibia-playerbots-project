@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "gameclock.h"
 #include "playerbotnpccapabilities.h"
 #include "playerbottopology.h"
 #include "playerbotselllootfilter.h"
@@ -81,9 +82,10 @@ bool PlayerBotController::sellLootManifestFits(Player& player, const Container& 
 }
 
 bool PlayerBotController::planSellLootTrip(Player& player, uint16_t currentDepotId, const Position& position,
-                                           std::chrono::steady_clock::duration* retryAfter)
+                                           GameClock::duration* retryAfter)
 {
 	const auto began = std::chrono::steady_clock::now();
+	const auto gameBegan = GameClock::now();
 	auto& budget = playerBotHuntPlanningBudget();
 	const auto admission = budget.request(playerId, began);
 	if (!admission.admitted) {
@@ -91,7 +93,7 @@ bool PlayerBotController::planSellLootTrip(Player& player, uint16_t currentDepot
 		// Round up so the head does not retry before it has earned credit.
 		if (retryAfter) *retryAfter = std::chrono::duration_cast<std::chrono::milliseconds>(
 		    admission.wait + std::chrono::microseconds(999));
-		if (const auto suppressed = sellLootBudgetRecords.admit(began)) {
+		if (const auto suppressed = sellLootBudgetRecords.admit(gameBegan)) {
 			emit("sell_loot_plan", position, "\"action\":\"sell_loot_plan\",\"result\":\"deferred\",\"reason\":\"planning_budget\",\"suppressed_denials\":" +
 			     std::to_string(*suppressed) + ",\"budget_wait_us\":" + std::to_string(admission.wait.count()) +
 			     ",\"budget_debt_us\":" + std::to_string(admission.debtUs));
@@ -336,7 +338,7 @@ bool PlayerBotController::planSellLootTrip(Player& player, uint16_t currentDepot
 	// reject a route that the engine could return.
 	if (!search.travelOffers) {
 		search.travelOffers.emplace();
-		const auto now = std::chrono::steady_clock::now();
+		const auto now = GameClock::now();
 		for (const auto& entry : g_game.getNpcs()) {
 			Npc* npc = entry.second;
 			if (player.isPzLocked() || !npc || npc->isRemoved() ||
@@ -562,7 +564,7 @@ bool PlayerBotController::planSellLootTrip(Player& player, uint16_t currentDepot
 				       << ':' << offer.hasOpaqueCondition << ':' << offer.hasOpaqueAction;
 				for (const auto& word : offer.dialogue) offers << ':' << word.size() << ':' << word;
 				const auto unavailable = unavailableTravelOffers.find({npc->getID(), offer.destination});
-				offers << ':' << (unavailable != unavailableTravelOffers.end() && unavailable->second > began);
+				offers << ':' << (unavailable != unavailableTravelOffers.end() && unavailable->second > gameBegan);
 			}
 			travelFacts.emplace(npc->getID(), offers.str());
 			travelPositions.emplace(npc->getID(), npc->getPosition());
@@ -753,10 +755,11 @@ bool PlayerBotController::planSellLootTrip(Player& player, uint16_t currentDepot
 	// A candidate's route search runs one slice per turn. Merge those pending
 	// calls until the scan reaches another candidate, finishes, or ages out.
 	if (rebuilt) sellLootPlanReport.reset();
-	const auto now = std::chrono::steady_clock::now();
-	const int64_t elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(now - began).count();
+	const auto now = GameClock::now();
+	const int64_t elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(
+	    std::chrono::steady_clock::now() - began).count();
 	SellLootPlanReport& report = sellLootPlanReport ? *sellLootPlanReport :
-	    sellLootPlanReport.emplace(SellLootPlanReport{candidateIndex, began});
+	    sellLootPlanReport.emplace(SellLootPlanReport{candidateIndex, gameBegan});
 	++report.slices;
 	report.elapsedUs += elapsedUs;
 	report.maxElapsedUs = std::max(report.maxElapsedUs, elapsedUs);
@@ -1169,7 +1172,7 @@ void PlayerBotController::finishHuntAndReturn(Player* player, const Position& po
 	const bool failedArrival = huntCoordinator.huntActive() && !huntCoordinator.huntArrived();
 	if (failedArrival && std::strcmp(reason, "hunt_deadline") == 0) reason = "hunt_arrival_timeout";
 	if (std::strcmp(reason, "hunt_arrival_timeout") == 0)
-		huntCoordinator.observeHuntArrivalTimeout(std::chrono::steady_clock::now());
+		huntCoordinator.observeHuntArrivalTimeout(GameClock::now());
 	finishHuntRegion(*player, position, reason);
 	emit("goal_result", position,
 	     "\"decision_id\":" + std::to_string(progressionRuntime.decisionId()) +
@@ -1436,7 +1439,7 @@ void PlayerBotController::processService(Player* player, const Position& current
 			observation.bankers.push_back(std::move(provider));
 		}
 	}
-	observation.now = std::chrono::steady_clock::now();
+	observation.now = GameClock::now();
 	if (sellingLocalLoot) for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST; ++slot) {
 		Item* item = player->getInventoryItem(static_cast<slots_t>(slot));
 		if (item && inventoryPolicy.isActionableSlottedItem(*player, *item, static_cast<slots_t>(slot), 0)) {
@@ -1477,12 +1480,13 @@ void PlayerBotController::processService(Player* player, const Position& current
 		routeObservation.approachRoute.providerId = routeProviderId;
 		routeObservation.approachRoute.destination = command.destination;
 		const auto startedAt = std::chrono::steady_clock::now();
+		const auto gameStartedAt = GameClock::now();
 		std::optional<PlayerBotPlanningBudget::Charge> routeCharge;
 		PlayerBotNavigationRoutePlan routePlan;
 		bool validatedNpcTravel = false;
 		// Failed steps mark their tile blocked for a while, usually a wandering
 		// NPC or animal. The planner ignores creatures, so route around them here.
-		const std::set<Position> blockedPositions = navigationRuntime.activeBlockedPositions(startedAt);
+		const std::set<Position> blockedPositions = navigationRuntime.activeBlockedPositions(gameStartedAt);
 		if (command.destination == currentPosition && serviceRouteSearch) {
 			serviceRouteSearch.reset();
 			playerBotHuntPlanningBudget().cancel(playerId, startedAt);
@@ -2091,7 +2095,7 @@ void PlayerBotController::emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry:
 {
 	if (telemetry.terminalLogged()) return;
 	depotDiscoveryTelemetry.observe(depotWorkflow.snapshot());
-	const auto record = depotDiscoveryTelemetry.report(std::chrono::steady_clock::now(), result);
+	const auto record = depotDiscoveryTelemetry.report(GameClock::now(), result);
 	if (!record) return;
 	using Result = playerbot::PlayerBotDepotTelemetry::Result;
 	using Intent = playerbot::PlayerBotDepotTelemetry::Intent;
@@ -2158,7 +2162,7 @@ void PlayerBotController::emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry:
 
 bool PlayerBotController::discoverDepot(Player& player, const Position& currentPosition)
 {
-	const auto now = std::chrono::steady_clock::now();
+	const auto now = GameClock::now();
 	using DepotTelemetry = playerbot::PlayerBotDepotTelemetry;
 	if (travelDeferred && now < travelRetryAt) {
 		schedule(blockedRouteRetryInterval);
@@ -2304,8 +2308,8 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 	while (command.type == PlayerBotDepotCommandType::ValidateRoute && command.snapshot.hasRouteCandidate &&
 	       routeValidations < depotRouteValidationsPerDecision) {
 		auto& budget = playerBotHuntPlanningBudget();
-		const auto requestedAt = std::chrono::steady_clock::now();
-		const auto admission = budget.request(playerId, requestedAt);
+		const auto requestedAt = GameClock::now();
+		const auto admission = budget.request(playerId, std::chrono::steady_clock::now());
 		if (!admission.admitted) {
 			const auto retry = std::chrono::milliseconds(std::clamp<int64_t>(
 			    std::chrono::duration_cast<std::chrono::milliseconds>(admission.wait).count(),
@@ -2326,6 +2330,7 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 			(findDepotLocker(candidate.lockerPosition, candidate.depotId, lockerItemId) && lockerItemId == candidate.lockerItemId &&
 			 playerBotStableApproachTile(tile, player));
 		const auto startedAt = std::chrono::steady_clock::now();
+		const auto gameStartedAt = GameClock::now();
 		PlayerBotNavigationRoutePlan routePlan;
 		const bool remoteLiquidation = valid && candidate.approachPosition != currentPosition &&
 		    sellLootPlan && candidate.depotId == sellLootPlan->sourceDepotId;
@@ -2399,7 +2404,7 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 		} else if (valid && candidate.approachPosition != currentPosition) {
 			// Coarse topology orders candidates; detailed planning judges danger.
 			routePlan = planHuntTravelRoute(player, currentPosition, candidate.approachPosition,
-			    navigationRuntime.activeBlockedPositions(startedAt), false, nullptr,
+			    navigationRuntime.activeBlockedPositions(gameStartedAt), false, nullptr,
 			    huntTravelBudgetPhase == HuntTravelBudgetPhase::ReturnToDepot ?
 			        PlayerBotRouteIntent::ForcedReturn : PlayerBotRouteIntent::Optional);
 		}
@@ -2486,8 +2491,8 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 			failure.metrics = routePlan.metrics;
 			const PlayerBotNavigationRuntimeOutcome fed = navigationRuntime.observePlan(
 			    {PlayerBotNavigationGoal::exact(candidate.approachPosition), std::move(failure),
-			     false, false, startedAt});
-			if (handleFixedTargetRouteExhausted(&player, currentPosition, fed, startedAt, false)) {
+			     false, false, gameStartedAt});
+			if (handleFixedTargetRouteExhausted(&player, currentPosition, fed, gameStartedAt, false)) {
 				schedule(blockedRouteRetryInterval);
 				return false;
 			}
@@ -2603,7 +2608,7 @@ bool PlayerBotController::depotApproachStalled(Player& player, const Position& c
 	depotDiscoveryTelemetry.approachFailed();
 	PlayerBotDepotObservation observation;
 	observation.currentPosition = currentPosition;
-	observation.now = std::chrono::steady_clock::now();
+	observation.now = GameClock::now();
 	observation.routeResult = PlayerBotDepotRouteResult::Unreachable;
 	depotWorkflow.advance(observation, depotRouteValidationsPerDecision, maximumDepotDiscoveryAttempts,
 	                      depotApproachSuppression);
@@ -2791,7 +2796,7 @@ void PlayerBotController::processDeposit(Player* player, const Position& current
 	}
 	auto advance = [&](PlayerBotDepotObservation observation) {
 		observation.currentPosition = currentPosition;
-		observation.now = std::chrono::steady_clock::now();
+		observation.now = GameClock::now();
 		observation.fixtureSynthetic = fixtureDepot.synthetic;
 		return depotWorkflow.advance(observation, depotRouteValidationsPerDecision, maximumDepotAttempts, depotApproachSuppression);
 	};
@@ -2966,12 +2971,12 @@ void PlayerBotController::processDeposit(Player* player, const Position& current
 		Container* chest = player->getContainerByID(depotChestContainerId);
 		bool selectedAfterDeposit = false;
 		if (!fixtureDepot.synthetic && chest) {
-			const bool saleCoolingDown = progressionRuntime.isCoolingDown(TopLevelGoal::SellLoot, std::chrono::steady_clock::now());
+			const bool saleCoolingDown = progressionRuntime.isCoolingDown(TopLevelGoal::SellLoot, GameClock::now());
 			if (sellLootPlan && sellLootPlan->sourceDepotId == command.snapshot.selected.depotId) {
 				processSellLootWithdrawal(*player, currentPosition);
 				return;
 			}
-			std::chrono::steady_clock::duration saleRetryAfter{};
+			GameClock::duration saleRetryAfter{};
 			if (!saleCoolingDown && !sellLootPlan &&
 			    planSellLootTrip(*player, command.snapshot.selected.depotId, currentPosition, &saleRetryAfter)) {
 				if (sellLootPlan->sourceDepotId == command.snapshot.selected.depotId) {

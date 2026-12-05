@@ -4,6 +4,7 @@
  */
 
 #include "playerbothuntpolicy.h"
+#include "gameclock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -114,7 +115,7 @@ void PlayerBotHuntPolicy::observeDeath()
 	evidence.deathObserved = true;
 }
 
-bool PlayerBotHuntPolicy::observeDanger(int32_t maximumHealth, std::chrono::steady_clock::duration huntAge)
+bool PlayerBotHuntPolicy::observeDanger(int32_t maximumHealth, GameClock::duration huntAge)
 {
 	if (maximumHealth > 0 && evidence.damageTaken >= static_cast<uint32_t>(maximumHealth) &&
 	    huntAge < dangerObservationWindow) {

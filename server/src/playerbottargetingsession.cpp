@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbottargetingsession.h"
+#include "gameclock.h"
 
 namespace {
 	uint32_t targetDistance(const Position& from, const Position& target)
@@ -20,7 +21,7 @@ namespace {
 }
 
 std::optional<PlayerBotTarget> PlayerBotTargetingSession::selectVisibleTarget(
-	std::vector<PlayerBotTarget> candidates, const Position& currentPosition, std::chrono::steady_clock::time_point now)
+	std::vector<PlayerBotTarget> candidates, const Position& currentPosition, GameClock::time_point now)
 {
 	for (auto suppressed = suppressedTraversalTargets.begin(); suppressed != suppressedTraversalTargets.end();) {
 		if (suppressed->second <= now) {
@@ -53,7 +54,7 @@ std::optional<PlayerBotDefensiveTarget> PlayerBotTargetingSession::selectDefensi
 }
 
 void PlayerBotTargetingSession::beginTraversalCombat(PlayerBotTarget target, PlayerBotExpectedCorpse expectedCorpse,
-	                                                  std::chrono::steady_clock::time_point now)
+	                                                  GameClock::time_point now)
 {
 	PlayerBotTraversalTarget traversalTarget;
 	traversalTarget.id = target.id;
@@ -71,8 +72,8 @@ void PlayerBotTargetingSession::updateTraversalTargetPosition(const Position& po
 	}
 }
 
-bool PlayerBotTargetingSession::traversalCombatTimedOut(std::chrono::steady_clock::time_point now,
-	                                                       std::chrono::steady_clock::duration timeout) const
+bool PlayerBotTargetingSession::traversalCombatTimedOut(GameClock::time_point now,
+	                                                       GameClock::duration timeout) const
 {
 	return activeTraversalTarget && now - traversalCombatStarted >= timeout;
 }
@@ -89,14 +90,14 @@ std::optional<PlayerBotTraversalTarget> PlayerBotTargetingSession::clearTraversa
 	return takeDefeatedTraversalTarget();
 }
 
-void PlayerBotTargetingSession::suppressTraversalTarget(uint32_t id, std::chrono::steady_clock::time_point expires)
+void PlayerBotTargetingSession::suppressTraversalTarget(uint32_t id, GameClock::time_point expires)
 {
 	if (id != 0) {
 		suppressedTraversalTargets[id] = expires;
 	}
 }
 
-void PlayerBotTargetingSession::beginDefensiveCombat(PlayerBotDefensiveTarget target, std::chrono::steady_clock::time_point now)
+void PlayerBotTargetingSession::beginDefensiveCombat(PlayerBotDefensiveTarget target, GameClock::time_point now)
 {
 	activeDefensiveTarget = std::move(target);
 	defensiveCombatStarted = now;
@@ -109,8 +110,8 @@ void PlayerBotTargetingSession::updateDefensiveTargetPosition(const Position& po
 	}
 }
 
-bool PlayerBotTargetingSession::defensiveCombatTimedOut(std::chrono::steady_clock::time_point now,
-	                                                       std::chrono::steady_clock::duration timeout) const
+bool PlayerBotTargetingSession::defensiveCombatTimedOut(GameClock::time_point now,
+	                                                       GameClock::duration timeout) const
 {
 	return activeDefensiveTarget && now - defensiveCombatStarted >= timeout;
 }

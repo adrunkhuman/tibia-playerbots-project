@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 
+#include "gameclock.h"
 #include "playerbotsupplystock.h"
 #include "position.h"
 
@@ -29,11 +30,11 @@ namespace playerbot {
 	class PlayerBotRecordThrottle
 	{
 		public:
-			explicit PlayerBotRecordThrottle(std::chrono::steady_clock::duration interval = progressRecordInterval) :
+			explicit PlayerBotRecordThrottle(GameClock::duration interval = progressRecordInterval) :
 				interval(interval) {}
 			// Returns the number of calls suppressed since the last admitted one,
 			// or nullopt when this call is suppressed too.
-			std::optional<uint32_t> admit(std::chrono::steady_clock::time_point now)
+			std::optional<uint32_t> admit(GameClock::time_point now)
 			{
 				if (admitted && now - last < interval) {
 					++suppressed;
@@ -47,8 +48,8 @@ namespace playerbot {
 			}
 
 		private:
-			std::chrono::steady_clock::duration interval;
-			std::chrono::steady_clock::time_point last;
+			GameClock::duration interval;
+			GameClock::time_point last;
 			uint32_t suppressed = 0;
 			bool admitted = false;
 	};
@@ -127,11 +128,11 @@ namespace playerbot {
 			uint64_t actionsFailed = 0;
 			uint64_t stuckEvents = 0;
 			std::map<std::string, uint64_t> huntAborts; // Patrol failures that ended a hunt, by cause.
-			const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
-			std::chrono::steady_clock::time_point lastSummary = started;
+			const GameClock::time_point started = GameClock::now();
+			GameClock::time_point lastSummary = started;
 			// Standing still is expected while planning or fighting; idle time
 			// counts only turns with none of movement, planning, or a target.
-			std::chrono::steady_clock::time_point lastProgress = started;
+			GameClock::time_point lastProgress = started;
 			std::optional<Position> lastPosition;
 			std::chrono::steady_clock::time_point decisionStarted;
 			bool decisionActive = false;

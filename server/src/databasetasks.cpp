@@ -56,6 +56,9 @@ void DatabaseTasks::addTask(std::string query, std::function<void(DBResult_ptr, 
 	taskLock.lock();
 	if (getState() == THREAD_STATE_RUNNING) {
 		signal = tasks.empty();
+		if (callback) {
+			g_dispatcher.beginExternalWork();
+		}
 		tasks.emplace_back(std::move(query), std::move(callback), store);
 	}
 	taskLock.unlock();
@@ -79,6 +82,7 @@ void DatabaseTasks::runTask(const DatabaseTask& task)
 
 	if (task.callback) {
 		g_dispatcher.addTask(createTask(std::bind(task.callback, result, success)));
+		g_dispatcher.endExternalWork();
 	}
 }
 

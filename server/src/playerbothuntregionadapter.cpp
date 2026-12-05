@@ -2,6 +2,7 @@
 #include "otpch.h"
 
 #include "playerbothuntregionadapter.h"
+#include "gameclock.h"
 #include "playerbothuntapproach.h"
 #include "playerbothunttriptiming.h"
 #include "playerbotphysicaldamage.h"

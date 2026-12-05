@@ -10,9 +10,11 @@ $ErrorActionPreference = "Stop"
 function ConvertTo-FixtureLogs {
     param([hashtable[]]$Events)
 
+    $sequence = 0
     return ($Events | ForEach-Object {
         $_.component = "playerbot"
         $_.bot = "Bot One"
+        $_.sequence = ++$sequence
         $_ | ConvertTo-Json -Compress -Depth 5
     }) -join "`n"
 }
@@ -99,6 +101,9 @@ function New-InaccessibleCorpseFixture {
     )
 }
 Assert-InaccessibleCorpseEvents -Logs (ConvertTo-FixtureLogs (New-InaccessibleCorpseFixture))
+# Accelerated runs log past the bounded failure; later hunting is not judged.
+Assert-InaccessibleCorpseEvents -Logs (ConvertTo-FixtureLogs (
+    @(New-InaccessibleCorpseFixture) + @(@{ event = "action_result"; action = "defensive_combat"; result = "started" })))
 foreach ($case in @("timeout_deadline", "combat_timeout", "wrong_failure_bound", "wrong_suspension_bound", "duplicate_loot", "terminal")) {
     $events = @(New-InaccessibleCorpseFixture)
     switch ($case) {
@@ -112,7 +117,7 @@ foreach ($case in @("timeout_deadline", "combat_timeout", "wrong_failure_bound",
         "wrong_failure_bound" { $events[0].navigation_failures = 5 }
         "wrong_suspension_bound" { $events[0].navigation_suspensions = 0 }
         "duplicate_loot" { $events += $events[0] }
-        "terminal" { $events += @{ event = "terminal"; reason = "controlled_player_dead" } }
+        "terminal" { $events = @(@{ event = "terminal"; reason = "controlled_player_dead" }) + $events }
     }
     Assert-Rejected "Inaccessible corpse $case" {
         Assert-InaccessibleCorpseEvents -Logs (ConvertTo-FixtureLogs $events)
@@ -134,14 +139,17 @@ $detourLogs = "PLAYERBOT_GAMEPLAY_TEST CORPSE_INACCESSIBLE_DISPLACED`n" +
     (ConvertTo-FixtureLogs (New-CorpseDetourFixture))
 # The current controller does not emit the removed hostile_detour telemetry.
 Assert-CorpseDetourEvents -Logs $detourLogs
+# Accelerated runs log past the loot; later hunting does not judge the approach.
+Assert-CorpseDetourEvents -Logs ("PLAYERBOT_GAMEPLAY_TEST CORPSE_INACCESSIBLE_DISPLACED`n" + (ConvertTo-FixtureLogs (
+    @(New-CorpseDetourFixture) + @(@{ event = "action_result"; action = "defensive_combat"; result = "started" }))))
 foreach ($case in @("missing_displacement", "no_route", "defensive_combat", "terminal")) {
     $events = @(New-CorpseDetourFixture)
     $logs = $detourLogs
     switch ($case) {
         "missing_displacement" { $logs = ConvertTo-FixtureLogs $events }
         "no_route" { $events = @($events | Where-Object action -ne "plan"); $logs = "PLAYERBOT_GAMEPLAY_TEST CORPSE_INACCESSIBLE_DISPLACED`n" + (ConvertTo-FixtureLogs $events) }
-        "defensive_combat" { $events += @{ event = "action_result"; action = "defensive_combat"; result = "started" }; $logs = "PLAYERBOT_GAMEPLAY_TEST CORPSE_INACCESSIBLE_DISPLACED`n" + (ConvertTo-FixtureLogs $events) }
-        "terminal" { $events += @{ event = "terminal"; reason = "controlled_player_dead" }; $logs = "PLAYERBOT_GAMEPLAY_TEST CORPSE_INACCESSIBLE_DISPLACED`n" + (ConvertTo-FixtureLogs $events) }
+        "defensive_combat" { $events = @($events[0], @{ event = "action_result"; action = "defensive_combat"; result = "started" }, $events[1]); $logs = "PLAYERBOT_GAMEPLAY_TEST CORPSE_INACCESSIBLE_DISPLACED`n" + (ConvertTo-FixtureLogs $events) }
+        "terminal" { $events = @($events[0], @{ event = "terminal"; reason = "controlled_player_dead" }, $events[1]); $logs = "PLAYERBOT_GAMEPLAY_TEST CORPSE_INACCESSIBLE_DISPLACED`n" + (ConvertTo-FixtureLogs $events) }
     }
     Assert-Rejected "Corpse detour $case" {
         Assert-CorpseDetourEvents -Logs $logs

@@ -13,6 +13,7 @@
 
 // Internal controller contract shared by the responsibility-specific playerbot implementation units.
 
+#include "gameclock.h"
 #include "playerbotapproach.h"
 #include "playerbottrainerroute.h"
 #include "playerbotrangedposition.h"
@@ -180,7 +181,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 
 	public:
 		explicit PlayerBotController(const Player& player, std::string controllerId,
-		                            std::map<uint64_t, std::chrono::steady_clock::time_point>& sharedHuntRegionCooldowns,
+		                            std::map<uint64_t, GameClock::time_point>& sharedHuntRegionCooldowns,
 		                            PlayerBotTravelSafetyMemory& travelSafety);
 
 		void start(const Position& position, bool recovered, uint32_t recoveryCount);
@@ -389,7 +390,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 
 		uint32_t saleableItemCount(const Player& player) const;
 		bool planSellLootTrip(Player& player, uint16_t currentDepotId, const Position& position,
-		                      std::chrono::steady_clock::duration* retryAfter = nullptr);
+		                      GameClock::duration* retryAfter = nullptr);
 		bool processSellLootWithdrawal(Player& player, const Position& position);
 		void deferSellLoot(Player& player, const Position& position, const char* reason);
 
@@ -431,7 +432,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		// widens combat eligibility after repeated planning failures.
 		bool handleFixedTargetRouteExhausted(Player* player, const Position& currentPosition,
 		                                     const PlayerBotNavigationRuntimeOutcome& outcome,
-		                                     std::chrono::steady_clock::time_point now, bool allowStop);
+		                                     GameClock::time_point now, bool allowStop);
 
 		void finishHuntAndReturn(Player* player, const Position& position, const char* reason);
 
@@ -572,7 +573,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 			PlayerBotHuntSliceAttribution attribution;
 			std::optional<uint32_t> scheduleDelayMs;
 			Position position;
-			std::chrono::steady_clock::time_point started;
+			GameClock::time_point started;
 			PlayerBotHuntSliceCounters counters;
 		};
 		void recordHuntPlanningSlice(HuntPlanningSliceRecord record);
@@ -582,7 +583,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		void finishHuntRegion(const Player& player, const Position& position, const char* reason);
 
 		bool selectHuntRegion(Player& player, const Position& position, const char* reason,
-		                      std::chrono::steady_clock::duration* retryAfter = nullptr);
+		                      GameClock::duration* retryAfter = nullptr);
 		void beginHuntCycle(Player* player, const Position& position, const char* reason);
 
 		void startHunt(Player* player, const Position& position, const char* reason);
@@ -620,8 +621,8 @@ PlayerBotTravelRouteExposure travelRouteExposure(const Player& player, const Pos
 		std::string playerName;
 		PlayerBotTurnRouter turnRouter;
 		PlayerBotTravelSafetyMemory& travelSafety;
-		std::chrono::steady_clock::time_point travelObservedAt{}, travelRetryAt{}, travelSafetyLoggedAt{};
-		std::chrono::steady_clock::time_point healSkipLoggedAt{};
+		GameClock::time_point travelObservedAt{}, travelRetryAt{}, travelSafetyLoggedAt{};
+		GameClock::time_point healSkipLoggedAt{};
 		std::string healSkipLoggedContext;
 		Position travelObservedPosition;
 		uint64_t travelObservedRaidRevision = 0;
@@ -634,10 +635,10 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		bool travelDeferred = false, travelWithdrawing = false, travelEscapeDispatch = false;
 		std::optional<Position> travelEscapeExpected;
 		Position travelEscapeFrom;
-		std::chrono::steady_clock::time_point travelEscapeStarted{};
+		GameClock::time_point travelEscapeStarted{};
 		uint32_t scheduledTurnEvent = 0;
 		uint64_t scheduledTurnGeneration = 0;
-		std::chrono::steady_clock::time_point scheduledTurnDeadline;
+		GameClock::time_point scheduledTurnDeadline;
 		std::optional<uint32_t> executingTurnDelayMs;
 		int64_t executingTurnLateUs = 0;
 		std::optional<HuntPlanningSliceRecord> huntPlanningSliceBacklog;
@@ -698,7 +699,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		std::optional<Position> preparationRest;
 		uint16_t preparationFoodItem = 0;
 		uint32_t preparationFoodProvider = 0;
-		std::chrono::steady_clock::time_point preparationDeadline;
+		GameClock::time_point preparationDeadline;
 		PlayerBotDepotWorkflow depotWorkflow;
 		playerbot::PlayerBotDepotTelemetry depotDiscoveryTelemetry;
 		int32_t lastDepotDiscoveryHealth = 0;
@@ -844,7 +845,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		uint64_t trainerFareRemaining = 0;
 		uint32_t trainerJourneyRestarts = 0;
 		bool trainerJourneyNeedsRoute = false, trainerTravelReceiptFailed = false;
-		std::chrono::steady_clock::time_point trainerJourneyDeadline;
+		GameClock::time_point trainerJourneyDeadline;
 		struct DepotSourceRouteSearch {
 			Position origin, destination, locker;
 			uint16_t depotId = 0, lockerItemId = 0;
@@ -859,7 +860,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		// Pending sell_loot_plan calls merged into one record; counters are sums.
 		struct SellLootPlanReport {
 			size_t candidateIndex = 0;
-			std::chrono::steady_clock::time_point started;
+			GameClock::time_point started;
 			uint32_t slices = 0;
 			int64_t elapsedUs = 0, maxElapsedUs = 0, snapshotUs = 0;
 			bool rebuilt = false;
@@ -954,10 +955,10 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 			size_t replans = 0;
 			bool local = false;
 		} npcApproach;
-		mutable std::map<std::pair<uint32_t, Position>, std::chrono::steady_clock::time_point> unavailableTravelOffers;
+		mutable std::map<std::pair<uint32_t, Position>, GameClock::time_point> unavailableTravelOffers;
 		bool deathObserved = false;
 		mutable std::string lastAnnouncement;
-		mutable std::chrono::steady_clock::time_point lastAnnouncementAt;
+		mutable GameClock::time_point lastAnnouncementAt;
 };
 
 #endif

@@ -6,6 +6,7 @@
 #include "otpch.h"
 
 #include "playerbotsurvivalruntime.h"
+#include "gameclock.h"
 
 #include "playerbotinventorypolicy.h"
 #include "playerbothealingpolicy.h"
@@ -159,7 +160,7 @@ bool PlayerBotSurvivalRuntime::healthPreparationSatisfied(const PlayerBotSurviva
 }
 
 PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideHealing(const PlayerBotSurvivalSnapshot& snapshot,
-	std::chrono::steady_clock::time_point now)
+	GameClock::time_point now)
 {
 	PlayerBotSurvivalCommand command;
 	PlayerBotSurvivalCommand spellAttempt;
@@ -221,7 +222,7 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideHealing(const PlayerBot
 }
 
 PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideHealingTopUp(const PlayerBotSurvivalSnapshot& snapshot,
-	std::chrono::steady_clock::time_point now)
+	GameClock::time_point now)
 {
 	if (snapshot.combatActive || snapshot.health >= snapshot.healthMaximum) return {};
 	const auto* healing = preferredHealingSpell(snapshot, true, true);
@@ -244,7 +245,7 @@ void PlayerBotSurvivalRuntime::beginPotion(const PlayerBotSurvivalSnapshot& snap
 }
 
 PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideFood(const PlayerBotSurvivalSnapshot& snapshot,
-	std::chrono::steady_clock::time_point now)
+	GameClock::time_point now)
 {
 	PlayerBotSurvivalCommand command;
 	if (snapshot.lootMovePending) return command;
@@ -266,7 +267,7 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideFood(const PlayerBotSur
 }
 
 PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideSpell(const PlayerBotSurvivalSnapshot& snapshot,
-	const char* spellName, const char* need, std::chrono::steady_clock::time_point now)
+	const char* spellName, const char* need, GameClock::time_point now)
 {
 	PlayerBotSurvivalCommand command;
 	command.need = need;
@@ -313,14 +314,14 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideSpell(const PlayerBotSu
 }
 
 PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideSupportSpell(const PlayerBotSurvivalSnapshot& snapshot,
-	std::chrono::steady_clock::time_point now)
+	GameClock::time_point now)
 {
 	if (snapshot.recoveryOuting || snapshot.hasteActive || snapshot.routeSteps < minimumHasteRouteSteps || needsHealing(snapshot)) return {};
 	return decideSpell(snapshot, "Haste", "safe_route", now);
 }
 
 PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideOffensiveSpell(const PlayerBotSurvivalSnapshot& snapshot,
-	std::chrono::steady_clock::time_point now)
+	GameClock::time_point now)
 {
 	if (snapshot.recoveryOuting || needsHealing(snapshot)) return {};
 	// The default is the highest-level castable spell. A confidently calibrated
@@ -381,13 +382,13 @@ void PlayerBotSurvivalRuntime::observeHasteAfterCast(int32_t ticks, int64_t endT
 void PlayerBotSurvivalRuntime::observeHealthDrain(bool controlledPlayer) { spells.observeHealthDrain(controlledPlayer); }
 void PlayerBotSurvivalRuntime::observeCombatDamage(uint32_t attackerId, uint32_t targetId, uint32_t playerId, uint32_t damage) { spells.observeCombatDamage(attackerId, targetId, playerId, damage); }
 void PlayerBotSurvivalRuntime::observeHealthGain(bool controlledHealer, bool controlledTarget, uint32_t gain) { spells.observeHealthGain(controlledHealer, controlledTarget, gain); }
-bool PlayerBotSurvivalRuntime::canRetrySpell(std::chrono::steady_clock::time_point now) const { return spells.canRetry(now); }
+bool PlayerBotSurvivalRuntime::canRetrySpell(GameClock::time_point now) const { return spells.canRetry(now); }
 std::optional<PlayerBotSpellPendingCast> PlayerBotSurvivalRuntime::pendingSpell() const
 {
 	if (const PlayerBotSpellPendingCast* pending = spells.pending()) return *pending;
 	return std::nullopt;
 }
-void PlayerBotSurvivalRuntime::deferSpellRetry(std::chrono::steady_clock::time_point now) { spells.deferRetry(now, retryDelay); }
+void PlayerBotSurvivalRuntime::deferSpellRetry(GameClock::time_point now) { spells.deferRetry(now, retryDelay); }
 std::optional<PlayerBotSpellProfile> PlayerBotSurvivalRuntime::calibrationProfile(const PlayerBotSpellPendingCast& pending) const
 {
 	if (const PlayerBotSpellProfile* profile = calibration.find(pending.name, pending.targetClass, pending.envelope)) return *profile;
