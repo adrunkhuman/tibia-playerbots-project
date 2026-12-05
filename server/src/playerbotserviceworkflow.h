@@ -142,6 +142,8 @@ struct PlayerBotServiceLiquidationPlan {
 	uint32_t maximumRouteSteps = 0;
 	uint64_t maximumFare = 0;
 	bool allowNpcTravel = false;
+	// Validated approach tile carried from sell_loot planning, tried first if still in range.
+	std::optional<Position> preferredApproach;
 };
 
 enum class PlayerBotServiceProviderWait : uint8_t { Wait, Released, Rejected };
@@ -175,6 +177,9 @@ class PlayerBotServiceWorkflow
 		void setProviderUtilityProfile(PlayerBotProviderUtilityProfile profile) { providerUtilityProfile = profile; }
 		bool reportNpcReply(uint32_t playerId, uint32_t replyingPlayerId, uint32_t npcId, uint8_t type);
 		std::optional<Position> rejectSelectedApproach();
+		// Reject an approach tile whose route stayed incomplete only while another
+		// offered tile remains, so incomplete evidence never blacklists the provider.
+		bool rejectIncompleteApproach(const Position& tile);
 		// At the selected tile while the provider has wandered out of range.
 		// Release the tile for a live reselection, waiting first when no other
 		// reachable tile is in range; reject it only after repeated releases.

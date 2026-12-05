@@ -741,6 +741,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 			uint32_t providerId = 0;
 			std::vector<SellLootBatch> batches;
 			Position sourceApproach;
+			Position providerApproach;
 			size_t withdrawalBatch = 0;
 			uint32_t routeSteps = 0;
 			uint32_t routeDanger = 0;

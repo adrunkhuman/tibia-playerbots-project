@@ -546,5 +546,35 @@ int main()
 		assert(command.type == PlayerBotServiceCommandType::Complete);
 		assert(food.inventoryCounts[7618] == 2 && food.money == 11);
 	}
+
+	// Liquidation carries sell_loot's validated approach tile into service so
+	// remote NPCs try the customer-side tile first instead of restarting at index 0.
+	{
+		const Position behindCounter(33254, 31842, 5);
+		const Position customerSide(33256, 31842, 5);
+		PlayerBotServiceWorkflow workflow;
+		workflow.reset(PlayerBotServiceIntent::ResupplyWithLocalSale);
+		workflow.setLiquidationPlan({1, {{10609, 21, 10, 0}}, 0, 0, 40, true, customerSide});
+		PlayerBotServiceObservation observation;
+		observation.currentPosition = Position(32915, 32069, 7);
+		observation.shops.push_back({1, Position(33255, 31842, 5), {{10609, 0, 10, 0}}});
+		observation.inventoryCounts[10609] = 21;
+		observation.backpackSaleCounts[10609] = 21;
+		observation.providers[1] = {true, false, false, true, {{behindCounter, 1, false}, {customerSide, 2, false}}};
+		observation.maximumAttempts = 3;
+		const PlayerBotEconomyCatalog catalog;
+		const PlayerBotDispositionPolicy disposition;
+		auto command = workflow.advance(observation, catalog, disposition);
+		assert(command.type == PlayerBotServiceCommandType::ValidateProviderRoute && command.destination == customerSide);
+
+		// Occupied preferred tiles still yield to free live approaches.
+		PlayerBotServiceWorkflow occupied;
+		occupied.reset(PlayerBotServiceIntent::ResupplyWithLocalSale);
+		occupied.setLiquidationPlan({1, {{10609, 21, 10, 0}}, 0, 0, 40, true, customerSide});
+		auto occupiedObs = observation;
+		occupiedObs.providers[1].approaches = {{behindCounter, 1, false}, {customerSide, 2, true}};
+		command = occupied.advance(occupiedObs, catalog, disposition);
+		assert(command.type == PlayerBotServiceCommandType::ValidateProviderRoute && command.destination == behindCounter);
+	}
 	std::cout << "service workflow regression tests passed\n";
 }

@@ -57,6 +57,14 @@ std::optional<Position> PlayerBotServiceWorkflow::rejectSelectedApproach()
 	return rejected;
 }
 
+bool PlayerBotServiceWorkflow::rejectIncompleteApproach(const Position& tile)
+{
+	if (!providerApproach.hasAlternative(tile)) return false;
+	providerApproach.reject(tile, "route_incomplete");
+	if (pendingApproachRoute == tile) pendingApproachRoute.reset();
+	return true;
+}
+
 PlayerBotServiceProviderWait PlayerBotServiceWorkflow::awaitProviderAtApproach(bool alternativeInRange)
 {
 	// A provider wanders every few seconds within its spawn radius. Move to a
@@ -174,9 +182,15 @@ PlayerBotServiceCommand PlayerBotServiceWorkflow::approachProvider(const PlayerB
 		if (!provider.approachesObserved) {
 			return {PlayerBotServiceCommandType::Wait, PlayerBotServiceOutcome::Pending};
 		}
+		const Position* preferred =
+		    liquidationPlan && liquidationPlan->providerId == npcSession.targetId() &&
+		    liquidationPlan->preferredApproach ? &*liquidationPlan->preferredApproach : nullptr;
 		std::vector<PlayerBotApproachTile> tiles;
-		uint32_t rank = 0;
-		for (const auto& approach : provider.approaches) tiles.push_back({approach.position, rank++, approach.occupied});
+		uint32_t rank = 1;
+		for (const auto& approach : provider.approaches) {
+			const uint32_t cost = preferred && approach.position == *preferred ? 0 : rank++;
+			tiles.push_back({approach.position, cost, approach.occupied});
+		}
 		providerApproach.offer(std::move(tiles));
 	}
 	if (pendingApproachRoute) {

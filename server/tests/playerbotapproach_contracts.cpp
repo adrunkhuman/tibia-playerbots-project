@@ -65,6 +65,21 @@ void partlyUnreachableTiles()
 	refreshed.reject(north, "route_unavailable");
 	refreshed.offer({{north, 0}, {south, 9}});
 	assert(refreshed.next() == south);
+
+	// Alternative check respects both remaining tiles and the rejection bound.
+	Approach bounded;
+	bounded.offer({{north, 1}, {east, 2}, {south, 3}, {west, 4}, {far, 5}});
+	assert(bounded.hasAlternative(north));
+	bounded.reject(north, "route_incomplete");
+	assert(bounded.hasAlternative(east));
+	bounded.reject(east, "route_incomplete");
+	assert(bounded.hasAlternative(south));
+	bounded.reject(south, "route_incomplete");
+	assert(!bounded.hasAlternative(west)); // Rejecting a 4th tile spends the bound.
+
+	Approach single;
+	single.offer({{north, 1}});
+	assert(!single.hasAlternative(north));
 }
 
 void creatureOnThePath()
