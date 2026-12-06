@@ -3537,17 +3537,24 @@ void typedSupplyStock()
 	assert(playerBotSupplyStockKey(stocks) != key);
 	assert(playerBotSupplyStockKey({{health, 7}}) == 7); // health-only key equals the potion count
 
-	// Paladins stock mana only with a usable consumer. Vocation alone and all
-	// other vocations retain no floor, return threshold or shopping target.
+	// Mages stock mana unconditionally (wands consume mana); Paladins stock
+	// mana only with a usable consumer. Knights and others stay inactive.
 	for (uint16_t vocation : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}) {
+		const bool mage = vocation == 1 || vocation == 2 || vocation == 5 || vocation == 6;
+		const bool paladin = vocation == 3 || vocation == 7;
 		const PlayerBotSupplyRule rule = playerBotSupplyRule(PlayerBotSupplyKind::ManaPotion, vocation, true);
 		const PlayerBotSupplyRule withoutConsumer = playerBotSupplyRule(PlayerBotSupplyKind::ManaPotion, vocation);
-		assert(!withoutConsumer.active() && withoutConsumer.target == 0 && withoutConsumer.safetyFloor == 0 &&
-		       withoutConsumer.returnThreshold == 0 && withoutConsumer.preferredStock == 0);
-		const PlayerBotSupplyStocks inactive{{health, 20}, {withoutConsumer, 0}};
-		assert(!playerBotMandatorySupplyDeficit(inactive, false).first && !playerBotExhaustedSupply(inactive));
+		if (mage) {
+			assert(withoutConsumer.active() && withoutConsumer.target == 20 && withoutConsumer.safetyFloor == 2 &&
+			       withoutConsumer.returnThreshold == 1 && withoutConsumer.preferredStock == 10);
+		} else {
+			assert(!withoutConsumer.active() && withoutConsumer.target == 0 && withoutConsumer.safetyFloor == 0 &&
+			       withoutConsumer.returnThreshold == 0 && withoutConsumer.preferredStock == 0);
+			const PlayerBotSupplyStocks inactive{{health, 20}, {withoutConsumer, 0}};
+			assert(!playerBotMandatorySupplyDeficit(inactive, false).first && !playerBotExhaustedSupply(inactive));
+		}
 		assert(rule.kind == PlayerBotSupplyKind::ManaPotion && rule.itemId == playerBotManaPotionItemId && rule.itemId == 7620);
-		if (vocation == 3 || vocation == 7) {
+		if (mage || paladin) {
 			assert(rule.active() && rule.target == 20 && rule.safetyFloor == 2 && rule.returnThreshold == 1);
 		} else {
 			assert(!rule.active() && rule.target == 0 && rule.safetyFloor == 0 && rule.returnThreshold == 0);
@@ -5042,6 +5049,14 @@ static void mageWandManaAndElementalContracts()
 	assert(playerBotRecoveryCombatMatches(a, b));
 	b.magicCombatType = 4;
 	assert(!playerBotRecoveryCombatMatches(a, b));
+
+	// Sorcerer/Druid stock mana potions even before learning spells (wands consume mana).
+	for (uint16_t mageVoc : {uint16_t{1}, uint16_t{2}, uint16_t{5}, uint16_t{6}}) {
+		const auto rule = playerBotSupplyRule(PlayerBotSupplyKind::ManaPotion, mageVoc, false);
+		assert(rule.active() && rule.safetyFloor == 2 && rule.returnThreshold == 1 && rule.target == 20);
+	}
+	assert(!playerBotSupplyRule(PlayerBotSupplyKind::ManaPotion, 3, false).active());
+	assert(!playerBotSupplyRule(PlayerBotSupplyKind::ManaPotion, 4, true).active());
 }
 
 static void mageLoadouts()

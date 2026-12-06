@@ -734,12 +734,65 @@ void recoveryOutingSurvival()
 	PlayerBotSurvivalRuntime wounded;
 	expectHealingSpell(wounded, wounded.decideHealing(state, now));
 }
+void mageManaAndElementalStrikes()
+{
+	// Wand mana cost triggers mana potion top-up even before healing spells are learned.
+	auto state = snapshot();
+	state.spells.clear();
+	state.health = state.healthMaximum;
+	state.hunting = true;
+	state.mana = 1;
+	state.weaponManaCost = 2;
+	PlayerBotSurvivalRuntime wandRuntime;
+	expectPotion(wandRuntime.decideHealing(state, now), manaPotion);
+	state.mana = 2;
+	assert(wandRuntime.decideHealing(state, now).type == Command::None);
+
+	// Ranged elemental strikes cast while kiting (target.valid && !target.adjacent),
+	// skip immune strikes, and prefer elemental weakness over neutral or resisted hits.
+	auto strikeState = snapshot();
+	strikeState.level = 16;
+	strikeState.health = strikeState.healthMaximum;
+	strikeState.mana = 120;
+	strikeState.target = {42, 100, "monster:slime", true, false};
+	strikeState.spells.push_back({"Energy Strike", true, true, true, false, true, true, 12, 20, {18, 28, 0}, true, 0});
+	strikeState.spells.push_back({"Terra Strike", true, true, true, false, true, true, 13, 20, {18, 28, 0}, false, 100});
+	strikeState.spells.push_back({"Flame Strike", true, true, true, false, true, true, 14, 20, {18, 28, 0}, true, -20});
+	strikeState.spells.push_back({"Berserk", true, true, true, false, true, true, 35, 115, {30, 50, 0}, true, 0});
+
+	PlayerBotSurvivalRuntime mageRuntime;
+	auto cmd = mageRuntime.decideOffensiveSpell(strikeState, now);
+	assert(cmd.type == Command::CastSpell && cmd.spell && cmd.spell->name == "Flame Strike");
+
+	// MeleeOffense still requires target.adjacent.
+	auto meleeState = snapshot();
+	meleeState.level = 35;
+	meleeState.health = meleeState.healthMaximum;
+	meleeState.mana = 200;
+	meleeState.target = {42, 100, "monster:slime", true, false};
+	meleeState.spells.push_back({"Berserk", true, true, true, false, true, true, 35, 115, {30, 50, 0}, true, 0});
+	PlayerBotSurvivalRuntime meleeRuntime;
+	auto meleeCmd = meleeRuntime.decideOffensiveSpell(meleeState, now);
+	assert(meleeCmd.type == Command::None && meleeCmd.reason == "lost_target");
+
+	// If every learned strike is immune, report target_immune rather than wasting mana.
+	auto immuneState = snapshot();
+	immuneState.level = 13;
+	immuneState.health = immuneState.healthMaximum;
+	immuneState.mana = 120;
+	immuneState.target = {43, 100, "monster:slime", true, false};
+	immuneState.spells.push_back({"Terra Strike", true, true, true, false, true, true, 13, 20, {18, 28, 0}, false, 100});
+	PlayerBotSurvivalRuntime druidRuntime;
+	auto immuneCmd = druidRuntime.decideOffensiveSpell(immuneState, now);
+	assert(immuneCmd.type == Command::None && immuneCmd.reason == "target_immune");
+}
 } // namespace
 
 int main()
 {
 	foodDurationBounds();
 	recoveryOutingSurvival();
+	mageManaAndElementalStrikes();
 	spellFirstAndCriticalOverride();
 	percentageBoundaries();
 	typedHealthPreparation();

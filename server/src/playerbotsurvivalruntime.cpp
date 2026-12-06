@@ -105,8 +105,9 @@ PlayerBotPotionAttempt PlayerBotSurvivalRuntime::potionObservation(const PlayerB
 // regeneration refills the pool. Health recovery always comes first.
 bool PlayerBotSurvivalRuntime::needsManaPotion(const PlayerBotSurvivalSnapshot& snapshot) const
 {
-	return !snapshot.recoveryOuting && snapshot.manaPotionItemId != 0 && snapshot.manaPotionCount != 0 && (snapshot.hunting || snapshot.combatActive) &&
-	       snapshot.mana < healingManaReserve(snapshot);
+	const uint32_t manaFloor = std::max(healingManaReserve(snapshot), snapshot.weaponManaCost);
+	return !snapshot.recoveryOuting && snapshot.manaPotionItemId != 0 && snapshot.manaPotionCount != 0 &&
+	       (snapshot.hunting || snapshot.combatActive) && snapshot.mana < manaFloor;
 }
 
 PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::manaPotion(PlayerBotSurvivalCommand command,
@@ -288,9 +289,16 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideSpell(const PlayerBotSu
 	if (!snapshot.canDoAction || spells.hasPending() || !spells.canRetry(now)) return command;
 	const bool healingGroup = descriptor->role == PlayerBotSpellRole::Healing || descriptor->role == PlayerBotSpellRole::Support;
 	if (healingGroup ? snapshot.healingExhausted : snapshot.combatExhausted) { command.reason = "cooldown"; return command; }
-	if ((descriptor->role == PlayerBotSpellRole::MeleeOffense || descriptor->role == PlayerBotSpellRole::RangedOffense) &&
-	    !snapshot.target.valid) { command.reason = "lost_target"; return command; }
+	if (descriptor->role == PlayerBotSpellRole::MeleeOffense && (!snapshot.target.valid || !snapshot.target.adjacent)) {
+		command.reason = "lost_target";
+		return command;
+	}
+	if (descriptor->role == PlayerBotSpellRole::RangedOffense && !snapshot.target.valid) {
+		command.reason = "lost_target";
+		return command;
+	}
 	if (!spell->targetReachable) { command.reason = "target_unreachable"; return command; }
+	if (!spell->targetEffective) { command.reason = "target_immune"; return command; }
 	const uint32_t manaCost = spell->manaCost;
 	// Healing may spend the whole pool; everything else spends only mana above the healing reserve.
 	const uint32_t reserve = descriptor->role == PlayerBotSpellRole::Healing ? 0 : healingManaReserve(snapshot);
@@ -339,7 +347,11 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideOffensiveSpell(const Pl
 	const PlayerBotSpellDescriptor* preferred = nullptr;
 	const PlayerBotSurvivalSpellObservation* preferredSpell = nullptr;
 	auto castable = [&snapshot](const PlayerBotSurvivalSpellObservation& spell) {
-		return spell.learned && snapshot.level >= spell.level;
+		return spell.learned && snapshot.level >= spell.level && spell.requirementsMet &&
+		       spell.targetReachable && spell.targetEffective;
+	};
+	auto effectiveness = [](const PlayerBotSurvivalSpellObservation& spell) {
+		return 100 - spell.targetElementMod;
 	};
 	for (const PlayerBotSpellDescriptor& descriptor : playerBotSpellDescriptors()) {
 		const PlayerBotSurvivalSpellObservation* spell = spellObservation(snapshot, descriptor.name);
@@ -348,7 +360,9 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideOffensiveSpell(const Pl
 			fallback = &descriptor;
 			fallbackSpell = spell;
 		}
-		if (castable(*spell) && (!preferredSpell || spell->level > preferredSpell->level)) {
+		if (castable(*spell) && (!preferredSpell ||
+		    effectiveness(*spell) > effectiveness(*preferredSpell) ||
+		    (effectiveness(*spell) == effectiveness(*preferredSpell) && spell->level > preferredSpell->level))) {
 			preferred = &descriptor;
 			preferredSpell = spell;
 		}
@@ -356,14 +370,19 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideOffensiveSpell(const Pl
 	if (!preferred) return fallback ? decideSpell(snapshot, fallback->name, "offense", now) : PlayerBotSurvivalCommand{};
 	const std::string& kind = snapshot.target.targetClass;
 	const PlayerBotSpellDescriptor* selected = preferred;
-	double selectedRanking = calibration.ranking(preferred->name, kind, preferredSpell->envelope);
+	const PlayerBotSurvivalSpellObservation* selectedSpell = preferredSpell;
+	double selectedRanking = calibration.ranking(preferred->name, kind, preferredSpell->envelope) *
+	                         std::max(0, effectiveness(*preferredSpell)) / 100.0;
 	for (const PlayerBotSpellDescriptor& descriptor : playerBotSpellDescriptors()) {
 		const PlayerBotSurvivalSpellObservation* spell = spellObservation(snapshot, descriptor.name);
 		if (&descriptor == preferred || !offensive(descriptor.role) || !spell || !spell->vocationAllowed || !castable(*spell)) continue;
 		const PlayerBotSpellProfile* profile = calibration.find(descriptor.name, kind, spell->envelope);
-		const double ranking = calibration.ranking(descriptor.name, kind, spell->envelope);
-		if (profile && profile->confidence >= 1.0 && ranking > selectedRanking) {
+		const double ranking = calibration.ranking(descriptor.name, kind, spell->envelope) *
+		                       std::max(0, effectiveness(*spell)) / 100.0;
+		if (profile && profile->confidence >= 1.0 && ranking > selectedRanking &&
+		    effectiveness(*spell) >= effectiveness(*selectedSpell)) {
 			selected = &descriptor;
+			selectedSpell = spell;
 			selectedRanking = ranking;
 		}
 	}
