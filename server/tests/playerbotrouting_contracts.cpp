@@ -8,6 +8,7 @@
 #include "playerbotroutecache.h"
 #include "playerbotrouteitemchange.h"
 #include "playerbottransportsearch.h"
+#include "playerbottransportsegmentcache.h"
 
 #include <cassert>
 #include <iostream>
@@ -1207,6 +1208,100 @@ void invalidationAndCancellation()
 	PlayerBotRouteChanges::read(read);
 	PlayerBotRouteChanges::changed(read);
 }
+
+void transportSegmentCacheContracts()
+{
+	const Position from(32679, 32777, 7), a(33090, 32882, 6), b(33091, 32882, 6);
+	const Position watched(32700, 32800, 7), unrelated(32000, 32000, 7);
+	PlayerBotNavigationRiskProfile risk;
+	const std::string base = playerBotTransportSegmentContextPrefix("actor-v1", {}, risk, 5, 3, 220, 1, 1);
+	// Canonical target order/deduplication share one key; context changes separate keys.
+	const std::string key = playerBotTransportSegmentKey(base, from, {b, a, b});
+	assert(key == playerBotTransportSegmentKey(base, from, {a, b}));
+	assert(key != playerBotTransportSegmentKey(
+	    playerBotTransportSegmentContextPrefix("actor-v2", {}, risk, 5, 3, 220, 1, 1), from, {a, b}));
+	assert(key != playerBotTransportSegmentKey(
+	    playerBotTransportSegmentContextPrefix("actor-v1", {watched}, risk, 5, 3, 220, 1, 1), from, {a, b}));
+	auto stricter = risk; stricter.maximumRouteHealthLoss = 0.05;
+	assert(key != playerBotTransportSegmentKey(
+	    playerBotTransportSegmentContextPrefix("actor-v1", {}, stricter, 5, 3, 220, 1, 1), from, {a, b}));
+	assert(key != playerBotTransportSegmentKey(
+	    playerBotTransportSegmentContextPrefix("actor-v1", {}, risk, 6, 3, 220, 1, 1), from, {a, b}));
+	assert(key != playerBotTransportSegmentKey(
+	    playerBotTransportSegmentContextPrefix("actor-v1", {}, risk, 5, 4, 220, 1, 1), from, {a, b}));
+	assert(key != playerBotTransportSegmentKey(
+	    playerBotTransportSegmentContextPrefix("actor-v1", {}, risk, 5, 3, 240, 1, 1), from, {a, b}));
+	assert(key != playerBotTransportSegmentKey(
+	    playerBotTransportSegmentContextPrefix("actor-v1", {}, risk, 5, 3, 220, 2, 1), from, {a, b}));
+	assert(key != playerBotTransportSegmentKey(
+	    playerBotTransportSegmentContextPrefix("actor-v1", {}, risk, 5, 3, 220, 1, 2), from, {a, b}));
+
+	PlayerBotTransportDefinitiveCache definitive;
+	PlayerBotRouteChanges::Watch watch;
+	{ PlayerBotRouteChanges::Scope scope(watch); PlayerBotRouteChanges::read(watched); }
+	assert(!definitive.store(key, Segment{Result::NodeLimit, 0, 0, 0, 0}, false, watch));
+	assert(!definitive.store(key, Segment{Result::RiskRejected, 0, 0, 0, 0.5}, false, watch));
+	assert(definitive.size() == 0);
+
+	PlayerBotNavigationStep step;
+	step.action = PlayerBotNavigationAction::Move;
+	step.expectedPosition = a;
+	Segment reached{Result::Reached, 12.5, 1, 5, 0.01};
+	reached.path.push_back(step);
+	assert(definitive.store(key, reached, false, watch));
+	const auto metaOnly = definitive.lookup(key, false);
+	assert(metaOnly && metaOnly->result == Result::Reached && metaOnly->seconds == 12.5 && metaOnly->path.empty());
+	assert(!definitive.lookup(key, true)); // Entry stored without path cannot satisfy first-leg lookup.
+
+	assert(definitive.store(key, reached, true, watch));
+	PlayerBotRouteChanges::Watch absorbed;
+	{
+		PlayerBotRouteChanges::Scope scope(absorbed);
+		const auto withPath = definitive.lookup(key, true);
+		assert(withPath && withPath->result == Result::Reached && withPath->path.size() == 1);
+		const auto stripped = definitive.lookup(key, false);
+		assert(stripped && stripped->result == Result::Reached && stripped->path.empty());
+	}
+	PlayerBotRouteChanges::changed(unrelated);
+	assert(absorbed.valid() && definitive.lookup(key, true).has_value());
+	PlayerBotRouteChanges::changed(watched);
+	assert(!absorbed.valid()); // Hit absorbed tile dependencies into caller scope.
+	assert(!definitive.lookup(key, false).has_value());
+
+	PlayerBotRouteChanges::Watch unreachableWatch;
+	{ PlayerBotRouteChanges::Scope scope(unreachableWatch); PlayerBotRouteChanges::read(watched); }
+	assert(definitive.store(key, Segment{Result::Unreachable}, false, unreachableWatch));
+	const auto unreachable = definitive.lookup(key, true);
+	assert(unreachable && unreachable->result == Result::Unreachable);
+
+	// Pass-scoped NodeLimit cache: bounded to one pass/revision and allowance.
+	PlayerBotTransportPassIncompleteCache incomplete;
+	const std::string pass30 = playerBotTransportSegmentPassKey(key, 5, Position(32683, 31685, 8), 30, 1);
+	const std::string pass31 = playerBotTransportSegmentPassKey(key, 5, Position(32683, 31685, 8), 31, 1);
+	PlayerBotRouteChanges::Watch incompleteWatch;
+	{ PlayerBotRouteChanges::Scope scope(incompleteWatch); PlayerBotRouteChanges::read(watched); }
+	assert(!incomplete.store(0, 1, pass30, Segment{Result::NodeLimit}, 30000, incompleteWatch));
+	assert(!incomplete.store(30, 1, pass30, Segment{Result::Reached}, 30000, incompleteWatch));
+	// A budget-starved NodeLimit cannot satisfy a full-allowance query.
+	assert(incomplete.store(30, 1, pass30, Segment{Result::NodeLimit}, 500, incompleteWatch));
+	assert(incomplete.lookup(30, 1, pass30, 500).has_value());
+	assert(!incomplete.lookup(30, 1, pass30, playerBotTransportSegmentMaxConnectionNodes).has_value());
+	assert(incomplete.store(30, 1, pass30, Segment{Result::NodeLimit}, playerBotTransportSegmentMaxConnectionNodes, incompleteWatch));
+	PlayerBotRouteChanges::Watch incompleteAbsorbed;
+	{
+		PlayerBotRouteChanges::Scope scope(incompleteAbsorbed);
+		const auto hit = incomplete.lookup(30, 1, pass30, playerBotTransportSegmentMaxConnectionNodes);
+		assert(hit && hit->result == Result::NodeLimit);
+	}
+	// Advancing to the next planning pass immediately clears prior NodeLimit entries.
+	assert(!incomplete.lookup(31, 1, pass31, playerBotTransportSegmentMaxConnectionNodes).has_value());
+	assert(incomplete.size() == 0);
+	// Live tile mutations also invalidate pass-scoped entries and absorbed watches.
+	assert(incomplete.store(31, 1, pass31, Segment{Result::NodeLimit}, playerBotTransportSegmentMaxConnectionNodes, incompleteWatch));
+	PlayerBotRouteChanges::changed(watched);
+	assert(!incompleteAbsorbed.valid());
+	assert(!incomplete.lookup(31, 1, pass31, playerBotTransportSegmentMaxConnectionNodes).has_value());
+}
 }
 
 int main()
@@ -1232,5 +1327,6 @@ int main()
 	providerMovementPolicy();
 	itemUpdateDependencies();
 	invalidationAndCancellation();
+	transportSegmentCacheContracts();
 	std::cout << "playerbot routing contracts passed\n";
 }

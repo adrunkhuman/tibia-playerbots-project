@@ -593,6 +593,7 @@ void PlayerBotController::clearTrainerWork()
 	selectedTrainerRoute.reset();
 	trainerJourney.reset();
 	trainerRouteSearch.reset();
+	huntTransportIncompleteCache.reset();
 	trainerGoalSelectionPending = false;
 	trainerJourneyNeedsRoute = false;
 	trainerTravelReceiptFailed = false;
@@ -615,7 +616,10 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceTrainerR
 		search.destination = destinations.front();
 		search.reserve = reserve;
 		search.blockedPositions = blocked;
-		search.pass = (uint64_t(1) << 61) | (uint64_t(playerId) << 24) | ++trainerRouteSerial;
+		search.pass = trainerDiscovery && trainerDiscovery->pass != 0 ?
+		    trainerDiscovery->pass :
+		    ((uint64_t(1) << 61) | (uint64_t(playerId) << 24) | ++trainerRouteSerial);
+		search.sequence = trainerDiscovery ? ++trainerDiscovery->sequence : 1;
 	}
 	auto& budget = playerBotHuntPlanningBudget();
 	const auto admission = budget.request(playerId, std::chrono::steady_clock::now());
@@ -629,6 +633,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceTrainerR
 	auto& search = *trainerRouteSearch;
 	PlayerBotHuntRouteRequest request;
 	request.planningPass = search.pass;
+	request.sequence = search.sequence;
 	request.from = source;
 	request.to = destinations.front();
 	request.destinations = destinations;
@@ -722,6 +727,7 @@ bool PlayerBotController::findSpellTraining(Player& player, const Position& posi
 		++progress.restarts;
 		trainerDiscovery.reset();
 		trainerRouteSearch.reset();
+		huntTransportIncompleteCache.reset();
 	}
 	const char* exhaustion = progress.exhaustion(GameClock::now(), PlayerBotApproachLimits::providerMoves);
 	if (exhaustion) {
@@ -744,6 +750,7 @@ bool PlayerBotController::findSpellTraining(Player& player, const Position& posi
 		auto& scan = *trainerDiscovery;
 		scan.origin = position; scan.money = totalMoney;
 		scan.reserve = reserve; scan.healingReserve = healingReserve; scan.potionCount = potionCount;
+		scan.pass = (uint64_t(1) << 61) | (uint64_t(playerId) << 24) | ++trainerRouteSerial;
 		scan.progress = progress;
 		std::vector<Npc*> trainers = playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::SpellTrainer, position);
 		auto bestOfferPriority = [&](const Npc* trainer) -> uint8_t {
@@ -858,12 +865,19 @@ bool PlayerBotController::findSpellTraining(Player& player, const Position& posi
 		if (destinations.empty()) {
 			offer.routeRejection = "trainer_approach_unavailable";
 		} else {
-			if (route.destinations != destinations) {
+			if (!trainerRouteSearch) {
+				route.destinations = destinations;
+			} else if (!playerBotTrainerApproachesOverlap(route.destinations, destinations)) {
+				// Keep an in-flight search anchored while a pacing trainer still
+				// shares talking tiles; only restart and charge a move when it leaves.
 				route.destinations = destinations;
 				trainerRouteSearch.reset();
+				++scan.progress.restarts;
+				schedule(routeSearchContinuationInterval);
+				return false;
 			}
 			// Affordability above makes this addition safe.
-			auto planned = advanceTrainerRoute(player, destinations, *offer.reserve + offer.price, route.evidence);
+			auto planned = advanceTrainerRoute(player, route.destinations, *offer.reserve + offer.price, route.evidence);
 			if (!planned) return false; // Pending is not a rejection or a completed arbitration.
 			route.plan = std::move(*planned);
 			offer.fare = route.plan.metrics.fare;
@@ -948,6 +962,7 @@ bool PlayerBotController::findSpellTraining(Player& player, const Position& posi
 	}
 	trainerRouteSearch.reset();
 	trainerDiscovery.reset();
+	huntTransportIncompleteCache.reset();
 	if (exhaustion && !decision.selected) progressionRuntime.completeSpellTraining(false, spellTrainingFailureCooldown);
 	return decision.selected.has_value();
 }
@@ -1092,10 +1107,18 @@ void PlayerBotController::processSpellTraining(Player* player, const Position& c
 		}
 		if (trainerJourneyNeedsRoute) {
 			if (!trainerJourney) trainerJourney.emplace();
-			trainerJourney->destinations = destinations;
+			if (!trainerRouteSearch || trainerJourney->destinations.empty()) {
+				trainerJourney->destinations = destinations;
+			} else if (!playerBotTrainerApproachesOverlap(trainerJourney->destinations, destinations)) {
+				trainerJourney->destinations = destinations;
+				trainerRouteSearch.reset();
+				++trainerJourneyRestarts;
+				schedule(routeSearchContinuationInterval);
+				return;
+			}
 			// Preserve the quoted allowance for all remaining legs; never borrow
 			// spell/supply money, even if the actor gains cash during the journey.
-			auto planned = advanceTrainerRoute(*player, destinations, reserve + training.price, trainerJourney->evidence);
+			auto planned = advanceTrainerRoute(*player, trainerJourney->destinations, reserve + training.price, trainerJourney->evidence);
 			if (!planned) return;
 			const char* failure = planned->metrics.result == PlayerBotNavigationResult::NodeLimit ? "route_proof_exhausted" :
 			    planned->metrics.result == PlayerBotNavigationResult::RiskRejected ? "route_risk_rejected" :
@@ -1111,7 +1134,7 @@ void PlayerBotController::processSpellTraining(Player* player, const Position& c
 				return;
 			}
 			trainerJourney->plan = *planned;
-			observeNavigationPlan(*player, PlayerBotNavigationGoal::anyOf(destinations), std::move(*planned));
+			observeNavigationPlan(*player, PlayerBotNavigationGoal::anyOf(trainerJourney->destinations), std::move(*planned));
 			trainerJourneyNeedsRoute = false;
 		}
 		PlayerBotNavigationRuntimeOutcome navigation;

@@ -7,6 +7,7 @@
 #include <iomanip>
 #include "playerbotroutechanges.h"
 #include "playerbottransportsearch.h"
+#include "playerbottransportsegmentcache.h"
 #include "playerbothunttravelpolicy.h"
 #include "playerbothunttravelevidence.h"
 #include "groups.h"
@@ -59,6 +60,11 @@ namespace {
 	double cost(const PlayerBotNavigationRoutePlan& p, bool sellEconomy) {
 		return playerBotTransportRouteCost(p.metrics.estimatedTravelSeconds, p.metrics.fare, p.metrics.dangerCost, sellEconomy);
 	}
+
+	PlayerBotTransportDefinitiveCache& definitiveTransportSegments() {
+		static PlayerBotTransportDefinitiveCache shared;
+		return shared;
+	}
 }
 
 // One pending selector request, including all walking/transport frontiers.
@@ -76,7 +82,11 @@ struct PlayerBotHuntTravelWork {
 	std::string travelSafetyIdentity;
 	PlayerBotNavigationRoutePlan walking;
 	std::unique_ptr<PlayerBotHuntWalkSearch> local;
-	std::string profile;
+	PlayerBotRouteChanges::Watch localWatch;
+	std::string localDefinitiveKey, localPassKey;
+	uint64_t localAllowance = 0;
+	bool localNeedsPath = false;
+	std::string profile, transportCachePrefix;
 	std::chrono::steady_clock::duration connectionTime{};
 	// Connections that expanded no tiles, by fallback reason. The first of each
 	// is logged; slice counters cover the rest.
@@ -103,8 +113,17 @@ struct PlayerBotHuntTravelWork {
 		       riskProfile.maximumHealthLossPerSecond == risk.maximumHealthLossPerSecond;
 	}
 
-	void beginTransport(uint64_t money) {
+	void resetLocal() {
 		local.reset();
+		localWatch = {};
+		localDefinitiveKey.clear();
+		localPassKey.clear();
+		localAllowance = 0;
+		localNeedsPath = false;
+	}
+
+	void beginTransport(uint64_t money) {
+		resetLocal();
 		providers.clear();
 		std::map<uint32_t, Position> live;
 		for (const auto& offer : offers) live[std::get<0>(offer)] = std::get<1>(offer);
@@ -282,6 +301,10 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		w.policy = navigationCostPolicy(player, request.combat ? &*request.combat : nullptr);
 		w.policy.risk = riskProfile;
 		w.riskProfile = riskProfile;
+		w.transportCachePrefix = playerBotTransportSegmentContextPrefix(
+		    w.profile, w.blockedPositions, w.riskProfile, player.getGUID(),
+		    player.getVocationId(), static_cast<const Creature&>(player).getStepSpeed(),
+		    w.topologyGeneration, w.riskRevision);
 		w.walking.metrics.attempted = true;
 		w.walking.metrics.result = PlayerBotNavigationResult::Reached;
 		w.walking.metrics.waypoint = request.to;
@@ -491,6 +514,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 	auto query = [&](size_t state, size_t connection, bool /*detailed*/) -> std::optional<PlayerBotTransportSegment> {
 		const bool final = connection == SIZE_MAX;
 		const auto from = w.states[state];
+		const bool needPath = state == 0 && !final;
 		std::vector<Position> targets;
 		if (final) targets = w.destinations;
 		else {
@@ -515,23 +539,61 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 			targets.erase(std::remove_if(targets.begin(), targets.end(), [&](Position target) {
 				return target != from && !playerBotNavigationPeakAccepts(riskProfile.maximumHealthLossPerSecond, policy.dangerAt(target));
 			}), targets.end());
+			const std::string definitiveKey = playerBotTransportSegmentKey(w.transportCachePrefix, from, targets);
+			if (auto cached = definitiveTransportSegments().lookup(definitiveKey, needPath)) {
+				++timing.sharedCacheHits;
+				return cached;
+			}
 			if (w.npcNodes >= playerBotNavigationMaximumExpandedNodes)
 				return PlayerBotTransportSegment{PlayerBotNavigationResult::NodeLimit};
-			w.local = std::make_unique<PlayerBotHuntWalkSearch>(from, targets,
-			    std::min<uint64_t>(30000, playerBotNavigationMaximumExpandedNodes - w.npcNodes), w.blockedPositions);
+			const uint64_t connectionAllowance = std::min<uint64_t>(
+			    playerBotTransportSegmentMaxConnectionNodes, playerBotNavigationMaximumExpandedNodes - w.npcNodes);
+			std::string passKey;
+			if (w.pass != 0) {
+				passKey = playerBotTransportSegmentPassKey(definitiveKey, player.getID(), player.getPosition(), w.pass, w.revision);
+				if (huntTransportIncompleteCache) {
+					if (auto cached = huntTransportIncompleteCache->lookup(w.pass, w.revision, passKey, connectionAllowance)) {
+						++timing.sharedCacheHits;
+						++timing.incompleteCacheHits;
+						return cached;
+					}
+				}
+			}
+			w.localWatch = {};
+			w.localDefinitiveKey = definitiveKey;
+			w.localPassKey = std::move(passKey);
+			w.localAllowance = connectionAllowance;
+			w.localNeedsPath = needPath;
+			w.local = std::make_unique<PlayerBotHuntWalkSearch>(from, targets, connectionAllowance, w.blockedPositions);
 		}
 		if (localBudget == 0) return pending();
 		const auto connectionBegan = std::chrono::steady_clock::now();
 		const auto before = w.local->expanded;
-		const auto result = w.local->advance(player, policy, rope, shovel, w.profile, riskRevision, timing, localBudget, w.pass);
+		std::optional<PlayerBotNavigationResult> result;
+		{
+			PlayerBotRouteChanges::Scope segmentDependencies(w.localWatch);
+			result = w.local->advance(player, policy, rope, shovel, w.profile, riskRevision, timing, localBudget, w.pass);
+		}
 		w.npcNodes += w.local->expanded - before;
 		w.connectionTime += std::chrono::steady_clock::now() - connectionBegan;
 		if (!result) return pending();
 		connectionEvent(final ? "transport_destination" : "npc_approach", *result);
 		PlayerBotTransportSegment segment{*result, w.local->seconds, static_cast<uint32_t>(w.local->steps.size()),
 		    w.local->summary.dangerCost, w.local->summary.maximumHealthLossPerSecond};
-		if (state == 0 && !final) segment.path = std::move(w.local->steps);
-		w.local.reset();
+		if (w.localNeedsPath && *result == PlayerBotNavigationResult::Reached) segment.path = std::move(w.local->steps);
+		if (*result == PlayerBotNavigationResult::Reached || *result == PlayerBotNavigationResult::Unreachable) {
+			definitiveTransportSegments().store(w.localDefinitiveKey, segment,
+			    w.localNeedsPath && *result == PlayerBotNavigationResult::Reached, std::move(w.localWatch));
+		} else if (*result == PlayerBotNavigationResult::NodeLimit && w.pass != 0) {
+			if (!huntTransportIncompleteCache) {
+				huntTransportIncompleteCache = std::make_shared<PlayerBotTransportPassIncompleteCache>();
+			}
+			const uint64_t effectiveAllowance = std::strcmp(w.local->fallbackReason, "unsafe_itinerary") == 0 ?
+			    playerBotTransportSegmentMaxConnectionNodes : w.localAllowance;
+			huntTransportIncompleteCache->store(w.pass, w.revision, w.localPassKey, segment, effectiveAllowance,
+			    std::move(w.localWatch));
+		}
+		w.resetLocal();
 		return segment;
 	};
 	bool done = false;
