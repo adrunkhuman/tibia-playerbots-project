@@ -44,6 +44,16 @@ int main() {
 	different = combat; different.attackFactor = -0.0f;
 	combat.attackFactor = 0.0f;
 	assert(!(Key(3, sample, combat) == Key(3, sample, different)));
+	different = combat; different.magicWeapon = true;
+	assert(!shared.lookup(Key(3, sample, different)));
+	different = combat; different.magicMinDamage = 8;
+	assert(!shared.lookup(Key(3, sample, different)));
+	different = combat; different.magicMaxDamage = 18;
+	assert(!shared.lookup(Key(3, sample, different)));
+	different = combat; different.magicManaCost = 2;
+	assert(!shared.lookup(Key(3, sample, different)));
+	different = combat; different.magicCombatType = 4;
+	assert(!shared.lookup(Key(3, sample, different)));
 
 	PlayerBotRouteChanges::Watch outer;
 	{

@@ -1392,7 +1392,7 @@ void selectedRouteEvidence()
 	evidence.topologyGeneration = 7;
 	evidence.riskRevision = 8;
 	evidence.actor = Evidence::Actor{10, 150, 20, 20, 20, 20, 1.0f, 500, true, false, true, true,
-	    100, 150, false, 0, 1, 1, evidence.source, 100, true};
+	    100, 150, false, 0, 1, 1, evidence.source, 100, true, false, 0, 0, 0, 0};
 	auto valid = [&](Evidence& snapshot) {
 		return snapshot.validContext(evidence.source, evidence.destination, evidence.actor, 7, 8, evidence.risk);
 	};
@@ -1497,7 +1497,7 @@ void selectedRouteLegProofs()
 	const Position rejectedDepot(201, 100, 7), rejectedSupplier(301, 100, 7);
 	const Position outboundTile(110, 100, 7), abandonedTile(111, 100, 7), rejectedTile(210, 100, 7);
 	const Evidence::Actor actor{10, 150, 20, 20, 20, 20, 1.0f, 500, true, false, true, true,
-	    100, 150, false, 0, 1, 1, origin, 100, true};
+	    100, 150, false, 0, 1, 1, origin, 100, true, false, 0, 0, 0, 0};
 	const PlayerBotNavigationRiskProfile risk;
 	std::map<uint32_t, std::vector<Evidence::Offer>> liveOffers;
 	auto proof = [&](Position from, Position to, uint32_t provider, Position tile) {
@@ -5013,6 +5013,37 @@ static void combatStyles()
 	assert(evaluation.rejection == "unsupported_weapon_type");
 }
 
+static void mageWandManaAndElementalContracts()
+{
+	// Wand of Vortex (2 MP / 2000ms) -> 1 MP/s -> 1/75 mana pots/combat-s.
+	const double vortexRate = playerBotWandManaDemand(2, 2000);
+	assert(std::abs(vortexRate - (1.0 / 75.0)) < 1e-12);
+	const double decayRate = playerBotWandManaDemand(5, 2000);
+	assert(std::abs(decayRate - (2.5 / 75.0)) < 1e-12);
+	assert(playerBotWandManaDemand(0, 2000) == 0.0);
+
+	// Current mana credits wand-shot demand even before healing spells are learned.
+	PlayerBotSupplyProfile supply;
+	supply.mana = 75;
+	supply.maximumMana = 90;
+	supply.spellLegal = false;
+	assert(playerBotSupplyManaCredit(supply) == 0.0);
+	supply.wandManaConsumer = true;
+	assert(std::abs(playerBotSupplyManaCredit(supply) - 1.0) < 1e-12);
+
+	// Zero mana potions + zero mana fails wand recovery budget; 75 mana funds 75s of Vortex shots.
+	PlayerBotSupplyKindProfile manaKind{PlayerBotSupplyKind::ManaPotion, playerBotManaPotionItemId, 0, 0, {}, vortexRate};
+	assert(!playerBotSupplyKindBudget(manaKind, 60.0, true, 0.0).fits);
+	assert(playerBotSupplyKindBudget(manaKind, 60.0, true, playerBotSupplyManaCredit(supply)).fits);
+
+	// Recovery combat matching distinguishes wand elements and stats.
+	PlayerBotCombatProfile a{8, 185, 10, 20, 13, 10, 1.0f, 100, false, 3, 20, 2000, 1.0, true, 8, 18, 2, 2};
+	PlayerBotCombatProfile b = a;
+	assert(playerBotRecoveryCombatMatches(a, b));
+	b.magicCombatType = 4;
+	assert(!playerBotRecoveryCombatMatches(a, b));
+}
+
 static void mageLoadouts()
 {
 	auto makeWand = [](uint16_t id, uint16_t minLevel, int32_t minDmg, int32_t maxDmg, uint32_t mana,
@@ -6308,6 +6339,7 @@ int main()
 	carriedShieldUpgrade();
 	combatStyles();
 	mageLoadouts();
+	mageWandManaAndElementalContracts();
 	toolReplenishmentPlannerGuards();
 	readinessGapPlannerReserve();
 	loggingContracts();

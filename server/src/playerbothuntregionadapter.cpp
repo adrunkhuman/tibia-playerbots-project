@@ -118,13 +118,24 @@ namespace {
 
 	double expectedPlayerDamagePerSecond(const PlayerBotCombatProfile& profile, const MonsterType& monsterType)
 	{
+		const double attacksPerSecond = 1000.0 / std::max<uint32_t>(1, profile.attackIntervalMs);
+		if (profile.magicWeapon) {
+			const auto combatType = static_cast<CombatType_t>(profile.magicCombatType);
+			const bool immune = combatType != COMBAT_NONE && (monsterType.info.damageImmunities & combatType) != 0;
+			int32_t elementMod = 0;
+			if (combatType != COMBAT_NONE) {
+				const auto it = monsterType.info.elementMap.find(combatType);
+				if (it != monsterType.info.elementMap.end()) elementMod = it->second;
+			}
+			return playerBotExpectedMagicHit(profile.magicMinDamage, profile.magicMaxDamage, immune, elementMod) *
+			       attacksPerSecond;
+		}
 		const int32_t maximumDamage = static_cast<int32_t>(Weapons::getMaxWeaponDamage(profile.level,
 		    profile.attackSkill, profile.attack, profile.attackFactor) * profile.damageMultiplier);
 		const int32_t minimumDamage = profile.blockedByShield ? 0 : static_cast<int32_t>(std::ceil(profile.level * 0.2));
 		const double shielded = physicalHit(minimumDamage, maximumDamage, monsterType.info.armor,
 		    profile.blockedByShield ? monsterType.info.defense : 0);
 		const double unshielded = physicalHit(minimumDamage, maximumDamage, monsterType.info.armor, 0);
-		const double attacksPerSecond = 1000.0 / std::max<uint32_t>(1, profile.attackIntervalMs);
 		const double hitChance = std::clamp(profile.hitChance, 0, 100) / 100.0;
 		const double blockShare = std::min(1.0, 1 / attacksPerSecond);
 		return (shielded * blockShare + unshielded * (1 - blockShare)) * hitChance * attacksPerSecond;

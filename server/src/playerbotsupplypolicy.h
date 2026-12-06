@@ -32,6 +32,7 @@ struct PlayerBotSupplyProfile {
 	uint32_t spellHealing = 0;
 	double spellInterval = 0;
 	bool spellLegal = false;
+	bool wandManaConsumer = false;
 	// Only the currently active food condition; no future eating or loot credit.
 	double regenerationSeconds = 0;
 	uint32_t healthGain = 0;
@@ -44,7 +45,7 @@ struct PlayerBotSupplyProfile {
 
 inline double playerBotSupplyManaCredit(const PlayerBotSupplyProfile& profile)
 {
-	return profile.spellLegal ? std::min(profile.mana, profile.maximumMana) /
+	return (profile.spellLegal || profile.wandManaConsumer) ? std::min(profile.mana, profile.maximumMana) /
 	    static_cast<double>(playerBotManaPotionMinimumMana) : 0;
 }
 

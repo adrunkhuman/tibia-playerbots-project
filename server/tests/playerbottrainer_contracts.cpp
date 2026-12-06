@@ -383,7 +383,7 @@ void executionLegValidity()
 	evidence.source = source; evidence.destination = trainerTile;
 	evidence.topologyGeneration = 1; evidence.riskRevision = 2;
 	evidence.actor = {14, 245, 13, 20, 25, 40, 1.0f, 250, true, false, true, true,
-	                  200, 600, false, 0, 0, 0, source, 76, true};
+	                  200, 600, false, 0, 0, 0, source, 76, true, false, 0, 0, 0, 0};
 	evidence.paid = true;
 	evidence.offers = {{9, approach, landing, 70, 0, false, {"destination", "yes"}},
 	                   {10, alternativeTile, Position(600, 600, 7), 40, 0, false, {"elsewhere", "yes"}}};
