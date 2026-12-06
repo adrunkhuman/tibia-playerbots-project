@@ -166,6 +166,11 @@ class PlayerBotServiceWorkflow
 			return serviceStage == PlayerBotServiceStage::BuySupplies &&
 			       serviceIntent != PlayerBotServiceIntent::PreparationPurchase;
 		}
+		uint16_t pendingPurchaseItemId() const {
+			if (!buyingPotions()) return 0;
+			const auto* tx = serviceSession.shopTransaction();
+			return tx ? tx->itemId : 0;
+		}
 		const PlayerBotServiceTransaction* pendingPreparationPurchase() const {
 			return serviceIntent == PlayerBotServiceIntent::PreparationPurchase ? serviceSession.shopTransaction() : nullptr;
 		}

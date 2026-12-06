@@ -412,15 +412,42 @@ void actionAndRetryDelays()
 
 void buyingPotionsAndHealthyTopups()
 {
+	// During BuySupplies, health potions and service re-interrupts stay suppressed,
+	// while healing spells and mana potions remain available (except during an
+	// active mana-potion purchase that mutates carried mana-potion counts).
 	for (int32_t health : {30, 50, 100}) {
 		PlayerBotSurvivalRuntime runtime;
 		auto state = snapshot();
 		state.health = health;
 		state.mana = 0;
+		state.manaPotionCount = 0;
 		state.hunting = true;
 		state.buyingPotions = true;
 		assert(runtime.decideHealing(state, now).type == Command::None);
 		assert(!runtime.pendingSpell());
+	}
+	{
+		// Healing spell stays available during BuySupplies even with 0 health potions.
+		PlayerBotSurvivalRuntime runtime;
+		auto state = snapshot();
+		state.health = 50;
+		state.mana = healingCost;
+		state.potionCount = 0;
+		state.buyingPotions = true;
+		const auto command = runtime.decideHealing(state, now);
+		assert(command.type == Command::CastSpell && command.spell && command.spell->name == "Light Healing");
+	}
+	{
+		// Mana potion assists healing during BuySupplies unless a mana-potion purchase is in flight.
+		PlayerBotSurvivalRuntime runtime;
+		auto state = snapshot();
+		state.health = 50;
+		state.mana = 0;
+		state.potionCount = 0;
+		state.buyingPotions = true;
+		expectPotion(runtime.decideHealing(state, now), manaPotion);
+		state.purchasingItemId = manaPotion;
+		assert(runtime.decideHealing(state, now).type == Command::None);
 	}
 	for (bool hunting : {false, true}) {
 		for (bool combat : {false, true}) {
