@@ -4,12 +4,20 @@ on:
   pull_request:
     paths:
       - "server/**"
+      - "scripts/run-contracts.sh"
+      - "scripts/test-*.ps1"
+      - "scripts/test-*.lua"
+      - "scripts/playerbot-gameplay/**"
       - ".github/workflows/server-ci.yml"
   push:
     branches:
       - master
     paths:
       - "server/**"
+      - "scripts/run-contracts.sh"
+      - "scripts/test-*.ps1"
+      - "scripts/test-*.lua"
+      - "scripts/playerbot-gameplay/**"
       - ".github/workflows/server-ci.yml"
 
 permissions:
@@ -20,6 +28,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build contract toolchain image (cached)
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          target: toolchain
+          load: true
+          tags: angelion-toolchain:ci
+          cache-from: type=gha,scope=server-toolchain
+          cache-to: type=gha,scope=server-toolchain,mode=max
+
+      - name: Run C++ and Lua contract suites
+        run: |
+          docker run --rm -v "$PWD:/work:ro" angelion-toolchain:ci \
+            sh /work/scripts/run-contracts.sh
+
+      - name: Run PowerShell assertion suites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dockerSuites = @(
+            'test-playerbot-gameplay.ps1',
+            'test-playerbot-multibot.ps1',
+            'test-playerbot-provisioning.ps1'
+          )
+          $scripts = Get-ChildItem -Path scripts -Filter 'test-*.ps1' |
+            Where-Object { $_.Name -notin $dockerSuites } |
+            Sort-Object Name
+          foreach ($script in $scripts) {
+            Write-Host "Running $($script.Name)..."
+            & pwsh -NoProfile -File $script.FullName
+            if ($LASTEXITCODE -ne 0) {
+              throw "$($script.Name) failed with exit code $LASTEXITCODE"
+            }
+          }
+
   server-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -29,6 +82,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
       - name: Validate Compose configuration
         run: docker compose config --quiet
@@ -45,6 +101,17 @@ jobs:
             fi
             sleep "$((attempt * 10))"
           done
+
+      - name: Build server image (cached)
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          load: true
+          tags: angelion-server:latest
+          cache-from: |
+            type=gha,scope=server-runtime
+            type=gha,scope=server-toolchain
+          cache-to: type=gha,scope=server-runtime,mode=max
 
       - name: Start database and provision normal roster
         run: |
@@ -86,8 +153,8 @@ jobs:
           assert len({int(row[2]) for row in rows}) == 4, rows
           PY
 
-      - name: Build and start fresh server stack
-        run: docker compose up --build --detach
+      - name: Start fresh server stack
+        run: docker compose up --no-build --detach
 
       - name: Wait for server startup
         run: |
