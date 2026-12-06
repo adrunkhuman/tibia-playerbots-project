@@ -251,6 +251,7 @@ struct PlayerBotNavigationRuntimeOutcome {
 	PlayerBotNavigationPlanMetrics plan;
 	bool routeUnavailable = false;
 	bool routeUnsafe = false;
+	bool localCreatureWait = false;
 	uint32_t fixedTargetRouteFailures = 0;
 	bool fixedTargetRouteExhausted = false;
 	PlayerBotNavigationRuntimeCommand command = PlayerBotNavigationRuntimeCommand::None;
@@ -314,6 +315,8 @@ class PlayerBotNavigationRuntime
 		void deferPlan() { session.clear(); }
 		void resetPatrolRecovery() { session.clearBlockedPositions(); session.resetStepFailures(); }
 		void clearBlockedPositions() { session.clearBlockedPositions(); }
+		void suppressPosition(const Position& position, GameClock::time_point expires) { session.suppress(position, expires); }
+		void clearFixedTargetFailures() { fixedTargetFailures.reset(); }
 
 		size_t routeSize() const { return session.routeSize(); }
 		bool hasPendingWork() const { return session.hasPendingWork(); }

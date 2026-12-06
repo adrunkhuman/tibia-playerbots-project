@@ -940,8 +940,13 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 		adjacentAttackers.push_back(creature);
 	}
 
+	const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelDeferred &&
+	                     !adjacentAttackers.empty() && !hasFreeWalkableNeighbor(*player, currentPosition);
+	if (boxedIn && !movementFallback) {
+		huntCoordinator.observeTransitMovementFailure(currentPosition);
+	}
 	std::vector<PlayerBotDefensiveTarget> candidates;
-	if (movementFallback) {
+	if (movementFallback || boxedIn) {
 		for (Creature* creature : adjacentAttackers) {
 			const auto risk = manageablePassageFight(*player, adjacentAttackers, *creature,
 			    passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse));
@@ -954,6 +959,19 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 			candidate.intendedStep = intendedStep && creature->getPosition() == *intendedStep;
 			candidate.predictedFightDamage = risk->first;
 			candidate.predictedFightSeconds = risk->second;
+			candidates.push_back(std::move(candidate));
+		}
+		// When literally boxed in with zero walkable exits (for example, a Paladin
+		// down to 0 spears), fighting the lowest-HP attacker beats freezing in place.
+		if (boxedIn && candidates.empty()) {
+			Creature* weakest = *std::min_element(adjacentAttackers.begin(), adjacentAttackers.end(),
+			    [](const Creature* a, const Creature* b) { return a->getHealth() < b->getHealth(); });
+			PlayerBotDefensiveTarget candidate;
+			candidate.id = weakest->getID();
+			candidate.position = weakest->getPosition();
+			candidate.name = weakest->getName();
+			candidate.routeCritical = true;
+			candidate.intendedStep = intendedStep && weakest->getPosition() == *intendedStep;
 			candidates.push_back(std::move(candidate));
 		}
 	} else if (!huntCoordinator.inTransit() || planningDefense) {
@@ -1077,8 +1095,10 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 			}
 		}
 		const bool targetAdjacent = Position::areInRange<1, 1, 0>(currentPosition, target->getPosition());
-		const bool safe = targetAdjacent && manageablePassageFight(*player, adjacentAttackers, *target,
-		    passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse)).has_value();
+		const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelDeferred &&
+		                     !hasFreeWalkableNeighbor(*player, currentPosition);
+		const bool safe = targetAdjacent && (boxedIn || manageablePassageFight(*player, adjacentAttackers, *target,
+		    passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse)).has_value());
 		if (!huntCoordinator.retainTransitDefense(defensive->id, currentPosition, target->getPosition(), safe)) {
 			const char* reason = !targetAdjacent ? "transit_blocker_moved" :
 			                     !safe ? "transit_passage_unsafe" : "transit_passage_open";

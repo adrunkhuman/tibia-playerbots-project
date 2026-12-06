@@ -1,0 +1,137 @@
+/**
+ * The Forgotten Server - a free and open-source MMORPG server emulator
+ * Copyright (C) 2019 Mark Samman <mark.samman@gmail.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ */
+
+#ifndef FS_PLAYERBOTLOCALBLOCKER_H
+#define FS_PLAYERBOTLOCALBLOCKER_H
+
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <ostream>
+
+#include "position.h"
+
+namespace playerbot {
+	// Moving creatures clear corridors quickly; keep their tile suppression
+	// brief so a passing creature does not leave a 10 s ghost wall behind.
+	inline constexpr std::chrono::seconds creatureBlockSuppression(2);
+	inline constexpr uint32_t localBlockerYieldTicks = 2;
+	inline constexpr uint32_t localBlockerMaxPullBacks = 2;
+
+	inline bool isCreatureBlockCause(const char* cause)
+	{
+		return cause && (!std::strcmp(cause, "monster") || !std::strcmp(cause, "player") ||
+		                 !std::strcmp(cause, "npc") || !std::strcmp(cause, "creature"));
+	}
+
+	// A local creature obstruction far from a depot locker must not reject that
+	// distant locker or trigger a full-world depot_discovery rescan.
+	inline bool depotFailureIsLocalCreatureBlock(const char* reason, const char* stepFailureCause,
+	                                             bool nearApproach, bool boxedIn, bool localCreatureWait)
+	{
+		if (localCreatureWait || boxedIn) {
+			return true;
+		}
+		if (nearApproach || !reason || !isCreatureBlockCause(stepFailureCause)) {
+			return false;
+		}
+		return std::strcmp(reason, "route_unavailable") == 0 ||
+		       std::strcmp(reason, "navigation_stalled") == 0;
+	}
+}
+
+enum class PlayerBotLocalBlockerAction : uint8_t {
+	Yield,    // Pause briefly (1-2 ticks) without bumping or dropping the route.
+	PullBack, // Step into wider safe space to lure a chaser out of a 1-tile choke.
+	Detour,   // Suppress the blocked tile briefly (2 s) and replan / fall back to combat.
+	Breakout, // Boxed in (zero free adjacent tiles): trigger immediate combat breakout.
+};
+
+struct PlayerBotLocalBlockerObservation {
+	Position currentPosition;
+	Position blockedTarget;
+	bool hostileAttacker = false;
+	bool hasFreeNeighbor = true;
+	bool hasPullBackTile = false;
+	uint32_t goalDistance = 0;
+};
+
+// Pure local creature-blocker policy for organic corridor movement (#298).
+class PlayerBotLocalBlockerPolicy
+{
+	public:
+		void reset()
+		{
+			tracked = false;
+			yieldCount = 0;
+			pullBackCount = 0;
+			bestGoalDistance = std::numeric_limits<uint32_t>::max();
+		}
+
+		void observeProgress(uint32_t goalDistance)
+		{
+			yieldCount = 0;
+			tracked = false;
+			if (goalDistance < bestGoalDistance) {
+				bestGoalDistance = goalDistance;
+				pullBackCount = 0;
+			}
+		}
+
+		PlayerBotLocalBlockerAction decide(const PlayerBotLocalBlockerObservation& observation)
+		{
+			if (observation.goalDistance < bestGoalDistance) {
+				bestGoalDistance = observation.goalDistance;
+				pullBackCount = 0;
+			}
+			if (!observation.hasFreeNeighbor) {
+				yieldCount = 0;
+				tracked = false;
+				return PlayerBotLocalBlockerAction::Breakout;
+			}
+			const bool sameBlock = tracked &&
+			                       trackedPosition == observation.currentPosition &&
+			                       trackedTarget == observation.blockedTarget;
+			if (!sameBlock) {
+				tracked = true;
+				trackedPosition = observation.currentPosition;
+				trackedTarget = observation.blockedTarget;
+				yieldCount = 1;
+				return PlayerBotLocalBlockerAction::Yield;
+			}
+			if (yieldCount < playerbot::localBlockerYieldTicks) {
+				++yieldCount;
+				return PlayerBotLocalBlockerAction::Yield;
+			}
+			yieldCount = 0;
+			tracked = false;
+			if (observation.hostileAttacker && observation.hasPullBackTile &&
+			    pullBackCount < playerbot::localBlockerMaxPullBacks) {
+				++pullBackCount;
+				return PlayerBotLocalBlockerAction::PullBack;
+			}
+			return PlayerBotLocalBlockerAction::Detour;
+		}
+
+		uint32_t currentYieldCount() const { return yieldCount; }
+		uint32_t currentPullBackCount() const { return pullBackCount; }
+
+	private:
+		bool tracked = false;
+		Position trackedPosition;
+		Position trackedTarget;
+		uint32_t yieldCount = 0;
+		uint32_t pullBackCount = 0;
+		uint32_t bestGoalDistance = std::numeric_limits<uint32_t>::max();
+};
+
+#endif
