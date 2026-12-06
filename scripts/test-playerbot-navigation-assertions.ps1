@@ -426,4 +426,24 @@ Assert-Rejected "Duplicate condition damage contract" {
     Assert-DoorPassageEvents -Logs (ConvertTo-FixtureLogs @($doorContract, $stableContract, $decayContract, $conditionContract, $conditionContract))
 } "Condition damage fixture emitted 2 contract events."
 
+$passiveMarker = "PLAYERBOT_GAMEPLAY_TEST PASSIVE_BLOCKER_START 9001`n"
+$passivePush = @{ event = "navigation_progress"; result = "push_blocker"; blocker = "Cat";
+    blocked_target = @{ x = 32338; y = 31798; z = 7 }; push_to = @{ x = 32339; y = 31799; z = 7 }; pushes = 1 }
+$passiveReached = @{ event = "objective_transition"; to = "deposit_loot";
+    position = @{ x = 32332; y = 31782; z = 7 } }
+Assert-PassiveBlockerEvents -Logs ($passiveMarker + (ConvertTo-FixtureLogs @($passivePush, $passiveReached)))
+Assert-Rejected "Passive blocker missing marker" {
+    Assert-PassiveBlockerEvents -Logs (ConvertTo-FixtureLogs @($passivePush, $passiveReached))
+} "Passive blocker failed: missing doorway fixture marker."
+Assert-Rejected "Passive blocker without push" {
+    Assert-PassiveBlockerEvents -Logs ($passiveMarker + (ConvertTo-FixtureLogs @($passiveReached)))
+} "Passive blocker failed. pushes=0"
+Assert-Rejected "Passive blocker without arrival" {
+    Assert-PassiveBlockerEvents -Logs ($passiveMarker + (ConvertTo-FixtureLogs @($passivePush)))
+} "Passive blocker failed. pushes=1, reached=0"
+Assert-Rejected "Passive blocker terminal event" {
+    Assert-PassiveBlockerEvents -Logs ($passiveMarker + (ConvertTo-FixtureLogs @($passivePush,
+        @{ event = "terminal"; reason = "navigation_route_unavailable" }, $passiveReached)))
+} "Passive blocker failed. pushes=1, reached=1, terminal=1"
+
 "Playerbot navigation assertion regression PASS"
