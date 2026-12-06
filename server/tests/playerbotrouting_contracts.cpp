@@ -1093,8 +1093,22 @@ void itemUpdateDependencies()
 	present.blockPath = true;
 	assert(playerBotRouteItemPresenceAffectsNavigation(present));
 	present = harmless;
-	present.passageId = 1386; // Ladders, teleports, holes, doors, ground.
+	present.passageId = 1386; // Ladders, teleports, holes, doors.
 	assert(playerBotRouteItemPresenceAffectsNavigation(present));
+	PlayerBotRouteItemSignature snowGround;
+	snowGround.ground = true;
+	snowGround.groundSpeed = 150;
+	assert(playerBotRouteItemPresenceAffectsNavigation(snowGround));
+	// Cosmetic ground swaps (e.g. snow -> footprint) preserve route semantics.
+	assert(!playerBotRouteItemUpdateAffectsNavigation(snowGround, snowGround));
+	auto fasterGround = snowGround;
+	fasterGround.groundSpeed = 120;
+	assert(playerBotRouteItemUpdateAffectsNavigation(snowGround, fasterGround));
+	auto shovelClosed = snowGround;
+	shovelClosed.passageId = 468;
+	auto shovelOpen = snowGround;
+	shovelOpen.passageId = 469;
+	assert(playerBotRouteItemUpdateAffectsNavigation(shovelClosed, shovelOpen));
 	const Position location(100, 200, 7);
 	PlayerBotRouteChanges::Watch watch;
 	{ PlayerBotRouteChanges::Scope scope(watch); PlayerBotRouteChanges::read(location); }

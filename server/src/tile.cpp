@@ -41,7 +41,7 @@ namespace {
 	bool playerBotRoutePassageIdentity(uint16_t id)
 	{
 		// Explicit item-use transitions in PlayerBotNavigator; doors and
-		// grounds are handled by their ItemType below.
+		// non-cosmetic ground properties are handled by ItemType below.
 		switch (id) {
 			case 1386: case 3678: case 5543: case 430: // ladders, down-use
 			case 384: case 418: case 8278: case 8592: // rope spots
@@ -59,7 +59,11 @@ namespace {
 		s.door = type.isDoor();
 		s.magicField = type.isMagicField();
 		s.teleport = type.isTeleport();
-		s.passageId = s.ground || s.door || s.teleport || type.floorChange != 0 || type.useable || type.forceUse ||
+		// Ordinary ground tiles carry their navigation semantics in ground,
+		// groundSpeed, floorChange, actionId/uniqueId, and blocking flags;
+		// omitting plain ground IDs prevents cosmetic transforms (e.g. snow
+		// footprints) from invalidating routes.
+		s.passageId = s.door || s.teleport || type.floorChange != 0 || type.useable || type.forceUse ||
 		    playerBotRoutePassageIdentity(type.id) ? type.id : 0;
 		s.groundSpeed = s.ground ? type.speed : 0;
 		s.actionId = item ? item->getActionId() : 0;
