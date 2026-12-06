@@ -1812,6 +1812,55 @@ bool PlayerBotController::originBlockedByCreatures(Player& player, const Positio
 	return sawWalkable && sawCreatureOrBlock;
 }
 
+std::optional<Position> PlayerBotController::selectPushDestination(
+	const Player& player, const Creature& blocker, const Position& currentPosition,
+	const std::optional<Position>& nextStep) const
+{
+	if (!blocker.getMonster() || !blocker.isPushable() || blocker.isMovementBlocked()) {
+		return std::nullopt;
+	}
+	const Position& blockerPos = blocker.getPosition();
+	if (!Position::areInRange<1, 1, 0>(currentPosition, blockerPos)) {
+		return std::nullopt;
+	}
+	static constexpr Direction directions[] = {DIRECTION_NORTH, DIRECTION_EAST, DIRECTION_SOUTH, DIRECTION_WEST,
+	                                           DIRECTION_NORTHEAST, DIRECTION_SOUTHEAST, DIRECTION_SOUTHWEST,
+	                                           DIRECTION_NORTHWEST};
+	auto freeNeighbors = [&](const Position& origin) {
+		uint32_t count = 0;
+		for (Direction dir : directions) {
+			const Position adj = getNextPosition(dir, origin);
+			Tile* tile = g_game.map.getTile(adj);
+			if (tile && !tile->getTopCreature() && tile->queryAdd(0, player, 1, 0) == RETURNVALUE_NOERROR) {
+				++count;
+			}
+		}
+		return count;
+	};
+	std::vector<PlayerBotPushCandidate> candidates;
+	for (Direction dir : directions) {
+		const Position dest = getNextPosition(dir, blockerPos);
+		if (dest == currentPosition) continue;
+		Tile* toTile = g_game.map.getTile(dest);
+		if (!toTile || toTile->hasFlag(TILESTATE_BLOCKPATH | TILESTATE_FLOORCHANGE | TILESTATE_TELEPORT)) continue;
+		if ((blocker.getZone() == ZONE_PROTECTION && !toTile->hasFlag(TILESTATE_PROTECTIONZONE)) ||
+		    (blocker.getZone() == ZONE_NOPVP && !toTile->hasFlag(TILESTATE_NOPVPZONE))) continue;
+		bool occupied = false;
+		if (const CreatureVector* creatures = toTile->getCreatures()) {
+			for (const Creature* existing : *creatures) {
+				if (existing && !existing->isInGhostMode()) {
+					occupied = true;
+					break;
+				}
+			}
+		}
+		if (occupied) continue;
+		if (toTile->queryAdd(0, blocker, 1, 0) != RETURNVALUE_NOERROR) continue;
+		candidates.push_back({dest, freeNeighbors(dest)});
+	}
+	return playerBotChoosePushDestination(currentPosition, blockerPos, nextStep, candidates);
+}
+
 std::optional<PlayerBotNavigationStep> PlayerBotController::selectPullBackStep(
 	Player& player, const Position& currentPosition, const Position& blockedTarget,
 	const PlayerBotNavigationRiskProfile* risk) const
@@ -2276,18 +2325,28 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 				resolvedStep = *via;
 				blocker = nullptr;
 				localBlockerPolicy.observeProgress(goal.distance(currentPosition));
-			} else if (!resolvedStep->topologyPortal && resolvedStep->target == resolvedStep->expectedPosition &&
+			} else if (resolvedStep->target == resolvedStep->expectedPosition &&
+			           resolvedStep->target.z == currentPosition.z &&
 			           turnRouter.scenarioStage() != ScenarioStage::LootCorpse) {
 				const char* cause = blocker->getMonster() ? "monster" : blocker->getPlayer() ? "player" :
 				                    blocker->getNpc() ? "npc" : "creature";
 				lastStepFailure = {cause, blocker->getName()};
 				const bool hasFree = hasFreeWalkableNeighbor(*player, currentPosition);
 				const bool hostileAttacker = blocker->getMonster() && blocker->getAttackedCreature() == player;
-				const auto pullBack = (hasFree && hostileAttacker && allowRoutePlanning && huntCoordinator.inTransit()) ?
+				const PlayerBotNavigationStep* afterBlocker = navigationRuntime.followingStep();
+				const std::optional<Position> nextStepPos = afterBlocker ?
+				    std::optional<Position>(afterBlocker->expectedPosition) : std::nullopt;
+				const std::optional<Position> pushDest = !hostileAttacker ?
+				    selectPushDestination(*player, *blocker, currentPosition, nextStepPos) : std::nullopt;
+				const bool passiveCannotAttack = !hostileAttacker &&
+				    (!blocker->getMonster() || !blocker->isAttackable() ||
+				     player->getZone() == ZONE_PROTECTION || blocker->getZone() == ZONE_PROTECTION);
+				const auto pullBack = (hasFree && (hostileAttacker || (!pushDest && passiveCannotAttack)) &&
+				                       allowRoutePlanning && huntCoordinator.inTransit()) ?
 				    selectPullBackStep(*player, currentPosition, resolvedStep->target, risk) : std::nullopt;
 				const PlayerBotLocalBlockerAction action = localBlockerPolicy.decide({
 				    currentPosition, resolvedStep->target, hostileAttacker, hasFree, pullBack.has_value(),
-				    goal.distance(currentPosition),
+				    goal.distance(currentPosition), pushDest.has_value(), passiveCannotAttack,
 				});
 				if (action == PlayerBotLocalBlockerAction::Yield) {
 					telemetry.emit("navigation_progress", currentPosition,
@@ -2299,6 +2358,23 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 					outcome.localCreatureWait = true;
 					if (navigationOutcome) *navigationOutcome = outcome;
 					schedule(navigationDecisionDelay(*player));
+					return false;
+				}
+				if (action == PlayerBotLocalBlockerAction::Push && pushDest) {
+					const uint32_t delay = std::max<uint32_t>(
+					    MOVE_CREATURE_INTERVAL, player->canDoAction() ? 0 : player->getNextActionTime());
+					g_game.playerRequestMoveCreature(playerId, blocker->getID(), *pushDest);
+					telemetry.emit("navigation_progress", currentPosition,
+					    "\"result\":\"push_blocker\",\"blocked_target\":{\"x\":" + std::to_string(resolvedStep->target.x) +
+					        ",\"y\":" + std::to_string(resolvedStep->target.y) + ",\"z\":" +
+					        std::to_string(static_cast<uint16_t>(resolvedStep->target.z)) + "},\"push_to\":{\"x\":" +
+					        std::to_string(pushDest->x) + ",\"y\":" + std::to_string(pushDest->y) + ",\"z\":" +
+					        std::to_string(static_cast<uint16_t>(pushDest->z)) + "},\"blocker\":" +
+					        jsonString(blocker->getName()) + ",\"pushes\":" +
+					        std::to_string(localBlockerPolicy.currentPushCount()));
+					outcome.localCreatureWait = true;
+					if (navigationOutcome) *navigationOutcome = outcome;
+					schedule(delay + 100);
 					return false;
 				}
 				if (action == PlayerBotLocalBlockerAction::PullBack && pullBack) {

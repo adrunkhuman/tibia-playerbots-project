@@ -459,6 +459,9 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		std::optional<PlayerBotNavigationStep> selectPullBackStep(Player& player, const Position& currentPosition,
 		                                                          const Position& blockedTarget,
 		                                                          const PlayerBotNavigationRiskProfile* risk) const;
+		std::optional<Position> selectPushDestination(const Player& player, const Creature& blocker,
+		                                              const Position& currentPosition,
+		                                              const std::optional<Position>& nextStep) const;
 		PlayerBotNavigationRoutePlan planNavigationRoute(Player& player, const Position& destination,
 		                                                const std::set<Position>& blockedPositions = {},
 		                                                uint64_t maximumExpandedNodes = playerBotNavigationMaximumExpandedNodes,

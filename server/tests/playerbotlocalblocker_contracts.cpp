@@ -75,6 +75,116 @@ void boxedInImmediateBreakout()
 	assert(policy.currentYieldCount() == 0);
 }
 
+void passivePushThenDetourAndProgressReset()
+{
+	PlayerBotLocalBlockerPolicy policy;
+	const Position pos(32336, 31798, 7);
+	const Position doorwayCat(32337, 31798, 7);
+	PlayerBotLocalBlockerObservation pushable{pos, doorwayCat, false, true, false, 15, true, false};
+
+	// Two ticks of patience, then push #1.
+	assert(policy.decide(pushable) == Action::Yield);
+	assert(policy.decide(pushable) == Action::Yield);
+	assert(policy.decide(pushable) == Action::Push);
+	assert(policy.currentPushCount() == 1);
+
+	// Still blocked without forward progress -> yield twice, push #2.
+	assert(policy.decide(pushable) == Action::Yield);
+	assert(policy.decide(pushable) == Action::Yield);
+	assert(policy.decide(pushable) == Action::Push);
+	assert(policy.currentPushCount() == 2);
+
+	// Push budget exhausted -> escalate to Detour (combat/replan fallback).
+	assert(policy.decide(pushable) == Action::Yield);
+	assert(policy.decide(pushable) == Action::Yield);
+	assert(policy.decide(pushable) == Action::Detour);
+
+	// Genuine forward progress resets the push budget.
+	policy.observeProgress(10);
+	assert(policy.currentPushCount() == 0);
+	assert(policy.decide(pushable) == Action::Yield);
+	assert(policy.decide(pushable) == Action::Yield);
+	assert(policy.decide(pushable) == Action::Push);
+	assert(policy.currentPushCount() == 1);
+}
+
+void boxedInPassivePushesBeforeBreakout()
+{
+	PlayerBotLocalBlockerPolicy policy;
+	const Position pos(32336, 31798, 7);
+	const Position doorwayCat(32337, 31798, 7);
+	PlayerBotLocalBlockerObservation boxedPassive{pos, doorwayCat, false, false, false, 15, true, false};
+
+	// Boxed in behind a pushable passive creature: push immediately (no yield), bounded to 2, then Breakout.
+	assert(policy.decide(boxedPassive) == Action::Push);
+	assert(policy.decide(boxedPassive) == Action::Push);
+	assert(policy.decide(boxedPassive) == Action::Breakout);
+
+	// Hostile attacker never triggers Push even if canPushBlocker were set.
+	PlayerBotLocalBlockerPolicy hostilePolicy;
+	PlayerBotLocalBlockerObservation boxedHostile{pos, doorwayCat, true, false, false, 15, true, false};
+	assert(hostilePolicy.decide(boxedHostile) == Action::Breakout);
+}
+
+void passiveUnattackableUsesPullBackWhenAllowed()
+{
+	PlayerBotLocalBlockerPolicy policy;
+	const Position pos(32336, 31798, 7);
+	const Position npc(32337, 31798, 7);
+	PlayerBotLocalBlockerObservation obs{pos, npc, false, true, true, 20, false, true};
+
+	assert(policy.decide(obs) == Action::Yield);
+	assert(policy.decide(obs) == Action::Yield);
+	assert(policy.decide(obs) == Action::PullBack);
+	assert(policy.currentPullBackCount() == 1);
+
+	assert(policy.decide(obs) == Action::Yield);
+	assert(policy.decide(obs) == Action::Yield);
+	assert(policy.decide(obs) == Action::PullBack);
+	assert(policy.currentPullBackCount() == 2);
+
+	assert(policy.decide(obs) == Action::Yield);
+	assert(policy.decide(obs) == Action::Yield);
+	assert(policy.decide(obs) == Action::Detour);
+}
+
+void pushDestinationPreferenceRanking()
+{
+	const Position player(32336, 31798, 7);
+	const Position blocker(32337, 31798, 7);
+	const Position nextStep(32338, 31798, 7);
+
+	// Excludes player and blocker positions; prefers off-path tiles over nextStep even if nextStep has more room.
+	const std::vector<PlayerBotPushCandidate> candidates{
+	    {player, 8},
+	    {blocker, 8},
+	    {nextStep, 7},
+	    {Position(32337, 31797, 7), 3},
+	    {Position(32338, 31797, 7), 3},
+	    {Position(32338, 31799, 7), 5},
+	};
+	const auto best = playerBotChoosePushDestination(player, blocker, nextStep, candidates);
+	assert(best.has_value());
+	assert(*best == Position(32338, 31799, 7));
+
+	// Equal freeNeighbors off-path prefers further from player (Chebyshev 2 vs 1).
+	const std::vector<PlayerBotPushCandidate> tieRoom{
+	    {Position(32337, 31797, 7), 4},
+	    {Position(32338, 31797, 7), 4},
+	};
+	const auto further = playerBotChoosePushDestination(player, blocker, nextStep, tieRoom);
+	assert(further.has_value());
+	assert(*further == Position(32338, 31797, 7));
+
+	// Falls back to nextStep if it is the only valid tile.
+	const auto onlyNext = playerBotChoosePushDestination(player, blocker, nextStep, {{nextStep, 2}});
+	assert(onlyNext.has_value());
+	assert(*onlyNext == nextStep);
+
+	// Empty or invalid-only candidate list returns nullopt.
+	assert(!playerBotChoosePushDestination(player, blocker, nextStep, {{player, 5}, {blocker, 5}}).has_value());
+}
+
 void depotLocalCreatureClassification()
 {
 	// Remote-from-depot route_unavailable / navigation_stalled caused by a creature
@@ -108,6 +218,10 @@ int main()
 	yieldThenPullBackThenDetour();
 	passiveOrDeadEndSkipsPullBack();
 	boxedInImmediateBreakout();
+	passivePushThenDetourAndProgressReset();
+	boxedInPassivePushesBeforeBreakout();
+	passiveUnattackableUsesPullBackWhenAllowed();
+	pushDestinationPreferenceRanking();
 	depotLocalCreatureClassification();
 	std::cout << "playerbot local blocker contracts passed\n";
 }

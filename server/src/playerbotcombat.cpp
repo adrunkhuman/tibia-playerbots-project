@@ -934,24 +934,32 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 	                             fixtureDriver.huntObservation().selectRegion && !huntCoordinator.huntActive();
 	const std::optional<Position> intendedStep = huntCoordinator.transitIntendedStep();
 	std::vector<Creature*> adjacentAttackers;
+	Creature* passiveIntendedBlocker = nullptr;
 	for (Creature* creature : spectators) {
 		if (!creature->getMonster() || creature->isRemoved() || creature->isDead() ||
-		    creature->getAttackedCreature() != player || !player->canSeeCreature(creature) ||
+		    !player->canSeeCreature(creature) ||
 		    !Position::areInRange<1, 1, 0>(currentPosition, creature->getPosition())) continue;
-		adjacentAttackers.push_back(creature);
+		if (creature->getAttackedCreature() == player) {
+			adjacentAttackers.push_back(creature);
+		} else if (movementFallback && intendedStep && creature->getPosition() == *intendedStep &&
+		           creature->isAttackable() && !creature->getMonster()->isHostile() &&
+		           player->getZone() != ZONE_PROTECTION && creature->getZone() != ZONE_PROTECTION) {
+			passiveIntendedBlocker = creature;
+		}
 	}
 
 	const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelDeferred &&
-	                     !adjacentAttackers.empty() && !hasFreeWalkableNeighbor(*player, currentPosition);
+	                     (!adjacentAttackers.empty() || passiveIntendedBlocker) &&
+	                     !hasFreeWalkableNeighbor(*player, currentPosition);
 	if (boxedIn && !movementFallback) {
 		huntCoordinator.observeTransitMovementFailure(currentPosition);
 	}
 	std::vector<PlayerBotDefensiveTarget> candidates;
 	if (movementFallback || boxedIn) {
-		for (Creature* creature : adjacentAttackers) {
-			const auto risk = manageablePassageFight(*player, adjacentAttackers, *creature,
+		auto considerBlocker = [&](Creature* creature, const std::vector<Creature*>& activeGroup) {
+			const auto risk = manageablePassageFight(*player, activeGroup, *creature,
 			    passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse));
-			if (!risk) continue;
+			if (!risk) return;
 			PlayerBotDefensiveTarget candidate;
 			candidate.id = creature->getID();
 			candidate.position = creature->getPosition();
@@ -961,12 +969,22 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 			candidate.predictedFightDamage = risk->first;
 			candidate.predictedFightSeconds = risk->second;
 			candidates.push_back(std::move(candidate));
+		};
+		for (Creature* creature : adjacentAttackers) {
+			considerBlocker(creature, adjacentAttackers);
+		}
+		if (passiveIntendedBlocker) {
+			std::vector<Creature*> withPassive = adjacentAttackers;
+			withPassive.push_back(passiveIntendedBlocker);
+			considerBlocker(passiveIntendedBlocker, withPassive);
 		}
 		// When literally boxed in with zero walkable exits (for example, a Paladin
-		// down to 0 spears), fighting the lowest-HP attacker beats freezing in place.
+		// down to 0 spears), fighting the lowest-HP blocker beats freezing in place.
 		if (boxedIn && candidates.empty()) {
-			Creature* weakest = *std::min_element(adjacentAttackers.begin(), adjacentAttackers.end(),
-			    [](const Creature* a, const Creature* b) { return a->getHealth() < b->getHealth(); });
+			Creature* weakest = !adjacentAttackers.empty() ?
+			    *std::min_element(adjacentAttackers.begin(), adjacentAttackers.end(),
+			        [](const Creature* a, const Creature* b) { return a->getHealth() < b->getHealth(); }) :
+			    passiveIntendedBlocker;
 			PlayerBotDefensiveTarget candidate;
 			candidate.id = weakest->getID();
 			candidate.position = weakest->getPosition();
