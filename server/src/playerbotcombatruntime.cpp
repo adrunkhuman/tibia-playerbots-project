@@ -52,9 +52,9 @@ std::optional<PlayerBotCombatDecision> PlayerBotCombatRuntime::selectTraversalAt
 }
 
 std::optional<PlayerBotCombatDecision> PlayerBotCombatRuntime::selectDefensiveAttack(
-	std::vector<PlayerBotDefensiveTarget> candidates, const Position& currentPosition) const
+	std::vector<PlayerBotDefensiveTarget> candidates, const Position& currentPosition, GameClock::time_point now)
 {
-	const auto selected = session->value.selectDefensiveTarget(std::move(candidates), currentPosition);
+	const auto selected = session->value.selectDefensiveTarget(std::move(candidates), currentPosition, now);
 	if (!selected) {
 		return std::nullopt;
 	}
@@ -120,6 +120,7 @@ PlayerBotCombatDecision PlayerBotCombatRuntime::advance(const PlayerBotCombatSna
 		if (playerBotDefensiveCombatTimeoutApplies(
 		        defensive->routeCritical,
 		        session->value.defensiveCombatTimedOut(snapshot.now, config.combatTimeout))) {
+			session->value.suppressDefensiveTarget(defensive->id, snapshot.now + config.traversalSuppression);
 			return {PlayerBotCombatCommand::CompleteDefensiveCombat, {defensive->id, defensive->position, defensive->name}, {}, {},
 			        defensive->routeCritical, "failed", "combat_timeout"};
 		}

@@ -42,7 +42,9 @@ class PlayerBotHuntCoordinator
 		                                                            const Position& currentPosition,
 		                                                            GameClock::time_point now);
 		std::optional<PlayerBotCombatDecision> selectDefensiveAttack(std::vector<PlayerBotDefensiveTarget> candidates,
-		                                                           const Position& currentPosition, bool planningDefense = false) const;
+		                                                           const Position& currentPosition,
+		                                                           GameClock::time_point now,
+		                                                           bool planningDefense = false);
 		PlayerBotCombatDecision confirmCombatAttack(const PlayerBotCombatDecision& command, bool accepted,
 		                                           GameClock::time_point now);
 		PlayerBotCombatDecision advanceCombat(const PlayerBotCombatSnapshot& snapshot);

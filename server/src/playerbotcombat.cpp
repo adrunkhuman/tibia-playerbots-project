@@ -975,11 +975,18 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 			candidates.push_back(std::move(candidate));
 		}
 	} else if (!huntCoordinator.inTransit() || planningDefense) {
-		for (Creature* creature : adjacentAttackers) {
-			candidates.push_back({creature->getID(), creature->getPosition(), creature->getName()});
+		const PlayerBotSupplyStock* exhausted = playerBotExhaustedSupply(supplyStocks(*player), supplyRecovery.active());
+		const bool throwingWeaponExhausted = exhausted && exhausted->rule.kind == PlayerBotSupplyKind::ThrowingWeapon;
+		if (!playerBotDefensiveCombatShouldAbortForExhaustedSupply(
+		        false, turnRouter.cyclePhase() == CyclePhase::Hunt, recoveryEquipment.has_value(),
+		        throwingWeaponExhausted, boxedIn)) {
+			for (Creature* creature : adjacentAttackers) {
+				candidates.push_back({creature->getID(), creature->getPosition(), creature->getName()});
+			}
 		}
 	}
-	const auto command = huntCoordinator.selectDefensiveAttack(std::move(candidates), currentPosition, planningDefense);
+	const auto command = huntCoordinator.selectDefensiveAttack(
+	    std::move(candidates), currentPosition, GameClock::now(), planningDefense);
 	if (!command) return false;
 	Creature* target = g_game.getCreatureByID(command->target.id);
 	if (!target) return false;
@@ -1073,6 +1080,21 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 	}
 	const bool targetLifetimeComplete = defensive &&
 	    playerBotDefensiveLifetimeCompletion(*defensive, observed).has_value();
+	if (defensive && !defensive->routeCritical && !targetLifetimeComplete) {
+		const PlayerBotSupplyStock* exhausted = playerBotExhaustedSupply(supplyStocks(*player), supplyRecovery.active());
+		const bool throwingWeaponExhausted = exhausted && exhausted->rule.kind == PlayerBotSupplyKind::ThrowingWeapon;
+		const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelDeferred &&
+		                     !hasFreeWalkableNeighbor(*player, currentPosition);
+		if (playerBotDefensiveCombatShouldAbortForExhaustedSupply(
+		        false, turnRouter.cyclePhase() == CyclePhase::Hunt, recoveryEquipment.has_value(),
+		        throwingWeaponExhausted, boxedIn)) {
+			finishDefensiveCombat(player, currentPosition, "skipped", "throwing_weapon_exhausted");
+			if (ensureCombatReady(player, currentPosition, "readiness_continuous_check", false)) {
+				schedule(navigationInterval);
+			}
+			return;
+		}
+	}
 	if (defensive && defensive->routeCritical && target && !targetLifetimeComplete) {
 		const std::optional<Position> intendedStep = huntCoordinator.transitIntendedStep();
 		if (intendedStep) {

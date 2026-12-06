@@ -2394,6 +2394,14 @@ void transitCombat()
 	assert(episode.retainsDefense(42, stalled, intended, true));
 	assert(!playerBotDefensiveCombatTimeoutApplies(true, true));
 	assert(playerBotDefensiveCombatTimeoutApplies(false, true));
+	// Non-route-critical hunt defense yields immediately when throwing weapons
+	// are exhausted (unless boxed in or intentionally running a recovery loadout).
+	assert(playerBotDefensiveCombatShouldAbortForExhaustedSupply(false, true, false, true, false));
+	assert(!playerBotDefensiveCombatShouldAbortForExhaustedSupply(true, true, false, true, false));
+	assert(!playerBotDefensiveCombatShouldAbortForExhaustedSupply(false, false, false, true, false));
+	assert(!playerBotDefensiveCombatShouldAbortForExhaustedSupply(false, true, true, true, false));
+	assert(!playerBotDefensiveCombatShouldAbortForExhaustedSupply(false, true, false, false, false));
+	assert(!playerBotDefensiveCombatShouldAbortForExhaustedSupply(false, true, false, true, true));
 	PlayerBotDefensiveTarget runtimeTarget;
 	runtimeTarget.id = 42;
 	runtimeTarget.position = intended;

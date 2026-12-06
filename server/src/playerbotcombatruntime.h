@@ -79,6 +79,12 @@ inline bool playerBotDefensiveCombatTimeoutApplies(bool movementFallback, bool t
 	return !movementFallback && timedOut;
 }
 
+inline bool playerBotDefensiveCombatShouldAbortForExhaustedSupply(
+    bool routeCritical, bool inHuntPhase, bool recoveryLoadoutActive, bool throwingWeaponExhausted, bool boxedIn)
+{
+	return !routeCritical && inHuntPhase && !recoveryLoadoutActive && throwingWeaponExhausted && !boxedIn;
+}
+
 // Owns combat transitions. The controller supplies already eligible world candidates and executes commands.
 class PlayerBotCombatRuntime
 {
@@ -90,7 +96,8 @@ class PlayerBotCombatRuntime
 		                                                              const Position& currentPosition,
 		                                                              GameClock::time_point now);
 		std::optional<PlayerBotCombatDecision> selectDefensiveAttack(std::vector<PlayerBotDefensiveTarget> candidates,
-		                                                              const Position& currentPosition) const;
+		                                                              const Position& currentPosition,
+		                                                              GameClock::time_point now);
 		PlayerBotCombatDecision confirmAttack(const PlayerBotCombatDecision& command, bool accepted,
 		                                     GameClock::time_point now);
 		PlayerBotCombatDecision advance(const PlayerBotCombatSnapshot& snapshot);

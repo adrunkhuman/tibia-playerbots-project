@@ -21,12 +21,13 @@ std::optional<PlayerBotCombatDecision> PlayerBotHuntCoordinator::selectTraversal
 }
 
 std::optional<PlayerBotCombatDecision> PlayerBotHuntCoordinator::selectDefensiveAttack(
-	std::vector<PlayerBotDefensiveTarget> candidates, const Position& currentPosition, bool planningDefense) const
+	std::vector<PlayerBotDefensiveTarget> candidates, const Position& currentPosition, GameClock::time_point now,
+	bool planningDefense)
 {
 	candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [this, planningDefense](const PlayerBotDefensiveTarget& target) {
 		return !transitCombat.allowsDefense(target.id, target.routeCritical, planningDefense);
 	}), candidates.end());
-	return combatRuntime.selectDefensiveAttack(std::move(candidates), currentPosition);
+	return combatRuntime.selectDefensiveAttack(std::move(candidates), currentPosition, now);
 }
 
 PlayerBotCombatDecision PlayerBotHuntCoordinator::confirmCombatAttack(const PlayerBotCombatDecision& command, bool accepted,
