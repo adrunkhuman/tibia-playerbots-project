@@ -4846,7 +4846,12 @@ static void backpackAcquisition()
 		acquisition = policy.standardBackpackAcquisition(knight, unchanged, true, 20, 20);
 		assert(!acquisition.eligible && std::string(acquisition.rejection) == "back_slot_not_upgradeable");
 	}
-	knight.vocationId = 2;
+	for (uint16_t mageVocation : {uint16_t{1}, uint16_t{2}}) {
+		knight.vocationId = mageVocation;
+		acquisition = policy.standardBackpackAcquisition(knight, 0, false, 0, 0);
+		assert(acquisition.eligible && !acquisition.requiresStaging && acquisition.rejection == nullptr);
+	}
+	knight.vocationId = 9;
 	acquisition = policy.standardBackpackAcquisition(knight, 0, false, 0, 0);
 	assert(!acquisition.eligible && std::string(acquisition.rejection) == "unsupported_vocation");
 
@@ -4949,10 +4954,16 @@ static void carriedShieldUpgrade()
 
 static void combatStyles()
 {
-	static_assert(playerBotCombatStyle(4).managed && playerBotCombatStyle(4).weapons == PlayerBotWeaponFamily::Melee);
-	static_assert(!playerBotCombatStyle(0).managed && playerBotCombatStyle(0).weapons == PlayerBotWeaponFamily::Melee);
+	static_assert(playerBotCombatStyle(1).managed && playerBotCombatStyle(1).weapons == PlayerBotWeaponFamily::Wand);
+	static_assert(playerBotCombatStyle(5).managed && playerBotCombatStyle(5).weapons == PlayerBotWeaponFamily::Wand);
+	static_assert(playerBotCombatStyle(2).managed && playerBotCombatStyle(2).weapons == PlayerBotWeaponFamily::Wand);
+	static_assert(playerBotCombatStyle(6).managed && playerBotCombatStyle(6).weapons == PlayerBotWeaponFamily::Wand);
 	static_assert(playerBotCombatStyle(3).managed && playerBotCombatStyle(3).weapons == PlayerBotWeaponFamily::Distance);
-	for (uint16_t unsupported : {uint16_t{1}, uint16_t{2}, uint16_t{8}}) {
+	static_assert(playerBotCombatStyle(7).managed && playerBotCombatStyle(7).weapons == PlayerBotWeaponFamily::Distance);
+	static_assert(playerBotCombatStyle(4).managed && playerBotCombatStyle(4).weapons == PlayerBotWeaponFamily::Melee);
+	static_assert(playerBotCombatStyle(8).managed && playerBotCombatStyle(8).weapons == PlayerBotWeaponFamily::Melee);
+	static_assert(!playerBotCombatStyle(0).managed && playerBotCombatStyle(0).weapons == PlayerBotWeaponFamily::Melee);
+	for (uint16_t unsupported : {uint16_t{9}, uint16_t{99}}) {
 		assert(!playerBotCombatStyle(unsupported).managed);
 		assert(playerBotCombatStyle(unsupported).weapons == PlayerBotWeaponFamily::None);
 	}
@@ -4978,10 +4989,16 @@ static void combatStyles()
 	player.vocationId = 4;
 	assert(policy.managesEquipment(player) && policy.loadoutReady(player, loadout, readiness));
 	assert(std::string(PlayerBotEquipmentPolicy::weaponRequirement(player)) == "legal_melee_weapon");
-	player.vocationId = 2;
+	player.vocationId = 9;
 	assert(!policy.managesEquipment(player) && !policy.weaponReady(player, loadout));
 	assert(policy.combatReadiness(player, {}, false, readiness).ready);
 	assert(std::string(PlayerBotEquipmentPolicy::weaponRequirement(player)) == "legal_weapon");
+	player.vocationId = 1;
+	assert(policy.managesEquipment(player) && !policy.weaponReady(player, loadout));
+	assert(std::string(PlayerBotEquipmentPolicy::weaponRequirement(player)) == "legal_wand_or_rod");
+	player.vocationId = 2;
+	assert(policy.managesEquipment(player) && !policy.weaponReady(player, loadout));
+	assert(std::string(PlayerBotEquipmentPolicy::weaponRequirement(player)) == "legal_wand_or_rod");
 	player.vocationId = 3;
 	assert(policy.managesEquipment(player) && !policy.weaponReady(player, loadout));
 	assert(std::string(PlayerBotEquipmentPolicy::weaponRequirement(player)) == "legal_distance_weapon");
@@ -4994,6 +5011,120 @@ static void combatStyles()
 	auto evaluation = policy.evaluateCandidate(player, loadout.items[6], empty, {}, {}, false, readiness, 0, true,
 	    [](const PlayerBotCombatProfile&) { return PlayerBotEquipmentHuntSummary{}; });
 	assert(evaluation.rejection == "unsupported_weapon_type");
+}
+
+static void mageLoadouts()
+{
+	auto makeWand = [](uint16_t id, uint16_t minLevel, int32_t minDmg, int32_t maxDmg, uint32_t mana,
+	                   uint32_t combatType, std::vector<uint16_t> vocations) {
+		PlayerBotEquipmentItemSnapshot item;
+		item.itemId = id;
+		item.minimumLevel = minLevel;
+		item.weaponType = PlayerBotEquipmentWeaponType::Wand;
+		item.shootRange = 3;
+		item.pickupable = item.left = item.right = true;
+		item.wandMinDamage = minDmg;
+		item.wandMaxDamage = maxDmg;
+		item.wandManaCost = mana;
+		item.wandCombatType = combatType;
+		item.vocationIds = std::move(vocations);
+		return item;
+	};
+	const auto vortex = makeWand(2190, 7, 8, 18, 2, 2, {1, 5});
+	const auto dragonbreath = makeWand(2191, 13, 13, 25, 3, 8, {1, 5});
+	const auto decay = makeWand(2188, 19, 23, 37, 5, 2048, {1, 5});
+	const auto snakebite = makeWand(2182, 7, 8, 18, 2, 4, {2, 6});
+	const auto moonlight = makeWand(2186, 13, 13, 25, 3, 512, {2, 6});
+	const auto necrotic = makeWand(2185, 19, 23, 37, 5, 2048, {2, 6});
+
+	PlayerBotEquipmentItemSnapshot shield;
+	shield.itemId = 2525;
+	shield.weaponType = PlayerBotEquipmentWeaponType::Shield;
+	shield.defense = 26;
+	shield.pickupable = shield.left = shield.right = true;
+
+	PlayerBotEquipmentItemSnapshot armor;
+	armor.itemId = 2463;
+	armor.armorSlot = armor.pickupable = true;
+	armor.armor = 10;
+
+	PlayerBotEquipmentItemSnapshot sword;
+	sword.itemId = 2376;
+	sword.weaponType = PlayerBotEquipmentWeaponType::Sword;
+	sword.attack = 14;
+	sword.pickupable = sword.left = sword.right = true;
+
+	PlayerBotEquipmentPolicy policy;
+	const PlayerBotEquipmentReadinessInput readiness{true, true, 10000, 100};
+	auto flatHunt = [](const PlayerBotCombatProfile&) { return PlayerBotEquipmentHuntSummary{1, 1000.0, 0.2, 1, false}; };
+
+	// Level 8 Sorcerer: Vortex fills readiness gap, Dragonbreath is level-gated,
+	// Druid rods are vocation-ineligible, and melee weapons are unsupported.
+	PlayerBotEquipmentPlayerSnapshot sorc{8, 1, 1, false, 185, 10, 10, 10, 10, 10, 15};
+	PlayerBotEquipmentLoadout unarmed;
+	unarmed.itemIds[4] = armor.itemId; unarmed.items[4] = armor;
+	unarmed.itemIds[5] = shield.itemId; unarmed.items[5] = shield;
+	assert(!policy.weaponReady(sorc, unarmed));
+	assert(policy.combatReadiness(sorc, unarmed, false, readiness).recovery == "acquire_weapon");
+	assert(policy.fillsReadinessGap(sorc, unarmed, vortex));
+	assert(!policy.fillsReadinessGap(sorc, unarmed, dragonbreath));
+	assert(!policy.fillsReadinessGap(sorc, unarmed, snakebite));
+	assert(!policy.fillsReadinessGap(sorc, unarmed, sword));
+
+	const auto unarmedProfile = policy.combatProfile(sorc, unarmed);
+	auto repairEval = policy.evaluateCandidate(sorc, vortex, unarmed, unarmedProfile, {}, false, readiness, 0, true, flatHunt);
+	assert(repairEval.rule == PlayerBotEquipmentDecisionRule::ReadinessRepair && repairEval.gapFilled && repairEval.slot == static_cast<slots_t>(6));
+	assert(repairEval.profile.magicWeapon && repairEval.profile.magicMinDamage == 8 && repairEval.profile.magicMaxDamage == 18 &&
+	       repairEval.profile.magicManaCost == 2 && repairEval.profile.magicCombatType == 2 &&
+	       repairEval.profile.attackRange == 3 && repairEval.profile.hitChance == 100 && !repairEval.profile.blockedByShield &&
+	       repairEval.profile.defense > 0);
+	assert(policy.evaluateCandidate(sorc, dragonbreath, unarmed, unarmedProfile, {}, false, readiness, 0, true, flatHunt).rejection == "level_ineligible");
+	assert(policy.evaluateCandidate(sorc, snakebite, unarmed, unarmedProfile, {}, false, readiness, 0, true, flatHunt).rejection == "vocation_ineligible");
+	assert(policy.evaluateCandidate(sorc, sword, unarmed, unarmedProfile, {}, false, readiness, 0, true, flatHunt).rejection == "unsupported_weapon_type");
+
+	// Level 13 Sorcerer upgrades Vortex -> Dragonbreath (both shop and carried),
+	// and level 19 upgrades Dragonbreath -> Decay.
+	sorc.level = 13;
+	PlayerBotEquipmentLoadout withVortex = unarmed;
+	withVortex.itemIds[6] = vortex.itemId; withVortex.items[6] = vortex;
+	assert(policy.loadoutReady(sorc, withVortex, readiness));
+	const auto vortexProfile = policy.combatProfile(sorc, withVortex);
+	auto dbEval = policy.evaluateCandidate(sorc, dragonbreath, withVortex, vortexProfile, flatHunt(vortexProfile), true, readiness, 0, true, flatHunt);
+	assert(dbEval.rule == PlayerBotEquipmentDecisionRule::ParetoImprovement && dbEval.profile.magicMaxDamage == 25);
+	auto carriedDb = dragonbreath; carriedDb.inContainer = true;
+	auto carriedSword = sword; carriedSword.inContainer = true;
+	auto carriedUpgrade = policy.findCarriedUpgrade(sorc, withVortex, {{carriedSword, true}, {carriedDb, true}});
+	assert(carriedUpgrade && carriedUpgrade->index == 1 && carriedUpgrade->upgrade.candidateValue == 19);
+
+	sorc.level = 19;
+	PlayerBotEquipmentLoadout withDb = unarmed;
+	withDb.itemIds[6] = dragonbreath.itemId; withDb.items[6] = dragonbreath;
+	const auto dbProfile = policy.combatProfile(sorc, withDb);
+	auto decayEval = policy.evaluateCandidate(sorc, decay, withDb, dbProfile, flatHunt(dbProfile), true, readiness, 0, true, flatHunt);
+	assert(decayEval.rule == PlayerBotEquipmentDecisionRule::ParetoImprovement && decayEval.profile.magicMaxDamage == 37);
+
+	// Druid (vocation 2 & promoted 6): Snakebite -> Moonlight -> Necrotic; rejects Sorcerer wands.
+	PlayerBotEquipmentPlayerSnapshot druid{13, 3, 2, false, 210, 10, 10, 10, 10, 10, 15};
+	PlayerBotEquipmentLoadout withSnakebite = unarmed;
+	withSnakebite.itemIds[6] = snakebite.itemId; withSnakebite.items[6] = snakebite;
+	assert(policy.loadoutReady(druid, withSnakebite, readiness));
+	const auto snakeProfile = policy.combatProfile(druid, withSnakebite);
+	auto moonEval = policy.evaluateCandidate(druid, moonlight, withSnakebite, snakeProfile, flatHunt(snakeProfile), true, readiness, 0, true, flatHunt);
+	assert(moonEval.rule == PlayerBotEquipmentDecisionRule::ParetoImprovement && moonEval.profile.magicCombatType == 512);
+	assert(policy.evaluateCandidate(druid, dragonbreath, withSnakebite, snakeProfile, flatHunt(snakeProfile), true, readiness, 0, true, flatHunt).rejection == "vocation_ineligible");
+	druid.level = 19; druid.vocationId = 6;
+	PlayerBotEquipmentLoadout withMoon = unarmed;
+	withMoon.itemIds[6] = moonlight.itemId; withMoon.items[6] = moonlight;
+	const auto moonProfile = policy.combatProfile(druid, withMoon);
+	auto necroticEval = policy.evaluateCandidate(druid, necrotic, withMoon, moonProfile, flatHunt(moonProfile), true, readiness, 0, true, flatHunt);
+	assert(necroticEval.rule == PlayerBotEquipmentDecisionRule::ParetoImprovement && necroticEval.profile.magicMaxDamage == 37);
+
+	// Shield in left hand + wand in right hand still upgrades the right hand.
+	PlayerBotEquipmentLoadout swapped = unarmed;
+	swapped.itemIds[5] = moonlight.itemId; swapped.items[5] = moonlight;
+	swapped.itemIds[6] = shield.itemId; swapped.items[6] = shield;
+	auto swappedUpgrade = policy.evaluateUpgrade(druid, swapped, necrotic);
+	assert(swappedUpgrade && swappedUpgrade->slot == static_cast<slots_t>(5) && swappedUpgrade->candidateValue == 30);
 }
 
 static PlayerBotEquipmentItemSnapshot distanceItem(uint16_t itemId, int32_t attack, int32_t maxHitChance, uint8_t breakChance,
@@ -6176,6 +6307,7 @@ int main()
 	paladinLoadouts();
 	carriedShieldUpgrade();
 	combatStyles();
+	mageLoadouts();
 	toolReplenishmentPlannerGuards();
 	readinessGapPlannerReserve();
 	loggingContracts();

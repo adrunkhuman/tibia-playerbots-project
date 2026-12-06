@@ -30,9 +30,20 @@ namespace {
 		switch (family) {
 			case PlayerBotWeaponFamily::Melee: return melee(type);
 			case PlayerBotWeaponFamily::Distance: return type == PlayerBotEquipmentWeaponType::Distance;
+			case PlayerBotWeaponFamily::Wand: return type == PlayerBotEquipmentWeaponType::Wand;
 			case PlayerBotWeaponFamily::None: break;
 		}
 		return false;
+	}
+
+	bool wandWeapon(const PlayerBotEquipmentItemSnapshot& item)
+	{
+		return item.weaponType == PlayerBotEquipmentWeaponType::Wand && item.wandMaxDamage > 0;
+	}
+
+	int32_t weaponScore(const PlayerBotEquipmentItemSnapshot& item)
+	{
+		return wandWeapon(item) ? (item.wandMinDamage + item.wandMaxDamage) / 2 : item.attack;
 	}
 
 	bool launcher(const PlayerBotEquipmentItemSnapshot& item)
@@ -126,9 +137,12 @@ namespace {
 		return static_cast<int32_t>(std::round((level / 5) + (((((skillLevel / 4.) + 1) * (attack / 3.)) * 1.03) / factor)));
 	}
 
-	// Maximum damage scaled by hit chance, in hundredths.
+	// Maximum damage scaled by hit chance, in hundredths (mean damage for wands/rods).
 	int64_t expectedDamage(const PlayerBotCombatProfile& profile)
 	{
+		if (profile.magicWeapon) {
+			return static_cast<int64_t>(profile.magicMinDamage + profile.magicMaxDamage) * 50;
+		}
 		return static_cast<int64_t>(maximumDamage(profile.level, profile.attackSkill, profile.attack, profile.attackFactor)) *
 		       profile.hitChance;
 	}
@@ -150,7 +164,7 @@ bool PlayerBotEquipmentPolicy::isLegalEquipmentItem(const PlayerBotEquipmentPlay
 bool PlayerBotEquipmentPolicy::isStyleWeapon(const PlayerBotEquipmentPlayerSnapshot& player,
 	const PlayerBotEquipmentItemSnapshot& item) const
 {
-	return isLegalEquipmentItem(player, item) && (item.attack > 0 || launcher(item)) &&
+	return isLegalEquipmentItem(player, item) && (item.attack > 0 || launcher(item) || wandWeapon(item)) &&
 	       inFamily(playerBotCombatStyle(player.vocationId).weapons, item.weaponType) && (item.left || item.right);
 }
 
@@ -225,6 +239,7 @@ const char* PlayerBotEquipmentPolicy::weaponRequirement(const PlayerBotEquipment
 	switch (playerBotCombatStyle(player.vocationId).weapons) {
 		case PlayerBotWeaponFamily::Melee: return "legal_melee_weapon";
 		case PlayerBotWeaponFamily::Distance: return "legal_distance_weapon";
+		case PlayerBotWeaponFamily::Wand: return "legal_wand_or_rod";
 		case PlayerBotWeaponFamily::None: break;
 	}
 	return "legal_weapon";
@@ -249,7 +264,8 @@ std::optional<PlayerBotEquipmentUpgrade> PlayerBotEquipmentPolicy::evaluateUpgra
 		std::string rejection;
 		if (applyOffer(player, restored, candidate, target, replaced, displacedLeft, displacedRight, rejection) &&
 		    weaponReady(player, restored)) {
-			return PlayerBotEquipmentUpgrade{target, std::max(1, candidate.attack), "attack", 0, candidate.attack};
+			const int32_t value = weaponScore(candidate);
+			return PlayerBotEquipmentUpgrade{target, std::max(1, value), "attack", 0, value};
 		}
 	}
 	slots_t target = slot(0);
@@ -267,18 +283,25 @@ std::optional<PlayerBotEquipmentUpgrade> PlayerBotEquipmentPolicy::evaluateUpgra
 		target = right; metric = "defense"; candidateValue = candidate.defense;
 	}
 	else if (!candidate.twoHanded && candidate.weaponType != PlayerBotEquipmentWeaponType::None && candidate.weaponType != PlayerBotEquipmentWeaponType::Ammo) {
-		target = left; metric = "attack"; candidateValue = candidate.attack;
+		target = loadout.items[static_cast<uint8_t>(left)].weaponType == PlayerBotEquipmentWeaponType::Shield ? right : left;
+		metric = "attack";
+		candidateValue = weaponScore(candidate);
 	}
 	if (target == slot(0) || candidateValue <= 0) return std::nullopt;
 	const PlayerBotEquipmentItemSnapshot& equipped = loadout.items[static_cast<uint8_t>(target)];
 	int32_t currentValue = 0;
 	if (equipped.itemId != 0) {
-		currentValue = std::strcmp(metric, "armor") == 0 ? equipped.armor : std::strcmp(metric, "defense") == 0 ? equipped.defense : equipped.attack;
+		currentValue = std::strcmp(metric, "armor") == 0 ? equipped.armor : std::strcmp(metric, "defense") == 0 ? equipped.defense : weaponScore(equipped);
 		if (std::strcmp(metric, "attack") == 0) {
-			const int64_t candidateDamage = static_cast<int64_t>(maximumDamage(player.level, skill(player, candidate.weaponType),
-			    candidate.attack, player.attackFactor)) * handHitChance(player, candidate);
-			const int64_t currentDamage = static_cast<int64_t>(maximumDamage(player.level, skill(player, equipped.weaponType),
-			    equipped.attack, player.attackFactor)) * handHitChance(player, equipped);
+			auto handExpectedDamage = [&player](const PlayerBotEquipmentItemSnapshot& item) -> int64_t {
+				if (wandWeapon(item)) {
+					return static_cast<int64_t>(item.wandMinDamage + item.wandMaxDamage) * 50;
+				}
+				return static_cast<int64_t>(maximumDamage(player.level, skill(player, item.weaponType),
+				    item.attack, player.attackFactor)) * handHitChance(player, item);
+			};
+			const int64_t candidateDamage = handExpectedDamage(candidate);
+			const int64_t currentDamage = handExpectedDamage(equipped);
 			// Faster breakage is a cost trade-off, not a free upgrade.
 			if (candidateDamage <= currentDamage || candidate.breakChance > equipped.breakChance) return std::nullopt;
 		}
@@ -443,6 +466,16 @@ PlayerBotCombatProfile PlayerBotEquipmentPolicy::combatProfile(const PlayerBotEq
 			profile.attack += ammunition.attack;
 			profile.hitChance = distanceHitChance(ammunition, weapon->hitChance, player.distanceSkill, engagementDistance);
 		}
+	} else if (weapon && wandWeapon(*weapon)) {
+		profile.magicWeapon = true;
+		profile.magicMinDamage = weapon->wandMinDamage;
+		profile.magicMaxDamage = weapon->wandMaxDamage;
+		profile.magicManaCost = weapon->wandManaCost;
+		profile.magicCombatType = weapon->wandCombatType;
+		profile.attack = weaponScore(*weapon);
+		profile.hitChance = 100;
+		profile.blockedByShield = false;
+		profile.attackRange = std::max<uint8_t>(1, weapon->shootRange);
 	}
 	return profile;
 }

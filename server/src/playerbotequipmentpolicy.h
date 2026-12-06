@@ -20,7 +20,7 @@ enum slots_t : uint8_t;
 inline constexpr size_t playerBotEquipmentSlotCount = 11;
 
 enum class PlayerBotEquipmentWeaponType : uint8_t {
-	None, Shield, Sword, Club, Axe, Distance, Ammo, Other,
+	None, Shield, Sword, Club, Axe, Distance, Ammo, Wand, Other,
 };
 
 // The server lets any vocation wield any weapon; only skill growth makes one
@@ -30,7 +30,7 @@ enum class PlayerBotEquipmentWeaponType : uint8_t {
 // low level equal skills favor higher-attack melee weapons, so a Paladin would
 // never train distance.
 enum class PlayerBotWeaponFamily : uint8_t {
-	None, Melee, Distance,
+	None, Melee, Distance, Wand,
 };
 
 struct PlayerBotCombatStyle {
@@ -45,8 +45,10 @@ constexpr PlayerBotCombatStyle playerBotCombatStyle(uint16_t vocationId)
 	switch (vocationId) {
 		// Rookgaard characters fight melee before the Oracle assigns a vocation.
 		case 0: return {PlayerBotWeaponFamily::Melee, false};
-		case 3: return {PlayerBotWeaponFamily::Distance, true};
-		case 4: return {PlayerBotWeaponFamily::Melee, true};
+		case 1: case 5: return {PlayerBotWeaponFamily::Wand, true};
+		case 2: case 6: return {PlayerBotWeaponFamily::Wand, true};
+		case 3: case 7: return {PlayerBotWeaponFamily::Distance, true};
+		case 4: case 8: return {PlayerBotWeaponFamily::Melee, true};
 		default: return {};
 	}
 }
@@ -89,6 +91,11 @@ struct PlayerBotEquipmentItemSnapshot {
 	bool inContainer = false;
 	bool equipped = false;
 	bool consumingCharges = false;
+	// Engine WeaponWand stats (weapons.xml); zero for non-wand weapons.
+	int32_t wandMinDamage = 0;
+	int32_t wandMaxDamage = 0;
+	uint32_t wandManaCost = 0;
+	uint32_t wandCombatType = 0;
 };
 
 struct PlayerBotEquipmentPlayerSnapshot {

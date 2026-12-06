@@ -22,6 +22,13 @@ struct PlayerBotCombatProfile {
 	int32_t sustainedDefense = -1;
 	uint32_t attackIntervalMs = 2000;
 	double damageMultiplier = 1;
+	// Fixed-range elemental wand/rod weapon metadata; zero/false for physical weapons.
+	bool magicWeapon = false;
+	int32_t magicMinDamage = 0;
+	int32_t magicMaxDamage = 0;
+	uint32_t magicManaCost = 0;
+	// CombatType_t bitmask; stored as uint32_t to keep this header standalone.
+	uint32_t magicCombatType = 0;
 };
 
 #endif
