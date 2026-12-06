@@ -317,22 +317,32 @@ PlayerBotSurvivalSnapshot PlayerBotController::survivalSnapshot(const Player& pl
 	if (Condition* condition = player.getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT, 0)) {
 		snapshot.foodTicks = condition->getTicks();
 	}
-	std::function<Item*(Item*)> findFood = [&](Item* item) -> Item* {
-		if (!item) return nullptr;
-		if (PlayerBotInventoryPolicy::isFoodItem(item->getID())) return item;
-		if (Container* container = item->getContainer()) {
-			for (Item* child : container->getItemList()) {
-				if (Item* food = findFood(child)) return food;
+	Item* carriedFood = nullptr;
+	Item* edibleFood = nullptr;
+	std::function<void(Item*)> findFood = [&](Item* item) {
+		if (!item || edibleFood) return;
+		const uint16_t id = item->getID();
+		if (PlayerBotInventoryPolicy::isFoodItem(id)) {
+			if (!carriedFood) carriedFood = item;
+			if (playerbot::canEatFood(snapshot.foodTicks, id)) {
+				edibleFood = item;
+				return;
 			}
 		}
-		return nullptr;
-	};
-	for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST && snapshot.foodClientId == 0; ++slot) {
-		if (Item* food = findFood(player.getInventoryItem(static_cast<slots_t>(slot)))) {
-			snapshot.foodItemId = food->getID();
-			snapshot.foodClientId = food->getClientID();
-			snapshot.foodCount = inventoryPolicy.inventoryItemCount(player, food->getID());
+		if (Container* container = item->getContainer()) {
+			for (Item* child : container->getItemList()) {
+				findFood(child);
+				if (edibleFood) return;
+			}
 		}
+	};
+	for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST && !edibleFood; ++slot) {
+		findFood(player.getInventoryItem(static_cast<slots_t>(slot)));
+	}
+	if (Item* food = edibleFood ? edibleFood : carriedFood) {
+		snapshot.foodItemId = food->getID();
+		snapshot.foodClientId = food->getClientID();
+		snapshot.foodCount = inventoryPolicy.inventoryItemCount(player, food->getID());
 	}
 	snapshot.canDoAction = player.canDoAction();
 	snapshot.buyingPotions = serviceWorkflow.buyingPotions();

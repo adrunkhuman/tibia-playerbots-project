@@ -89,8 +89,6 @@ namespace playerbot {
 	inline constexpr uint16_t ratCorpseItemId = 5964;
 	inline constexpr uint16_t meatItemId = 2666;
 	inline constexpr int32_t healingHealthPercent = 60;
-	inline constexpr int32_t meatFoodTicks = 108000;
-	inline constexpr int32_t maximumFoodSeconds = 1200;
 	inline constexpr uint32_t maximumEatFailures = 3;
 	inline constexpr std::chrono::minutes eatFailureCooldown(5);
 	inline constexpr uint8_t corpseContainerId = 0;
