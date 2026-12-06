@@ -164,7 +164,8 @@ function Reset-ScenarioStack {
     $script:serverLogSinceUtc = $null
     $script:minimumServerOnlineEvents = 0
 
-    if (-not $script:testStackInitialized) {
+    $firstScenario = -not $script:testStackInitialized
+    if ($firstScenario) {
         Invoke-RawCompose down --volumes --remove-orphans
         Invoke-RawCompose up --detach --wait --wait-timeout 120 database
         $script:testStackInitialized = $true
@@ -173,29 +174,45 @@ function Reset-ScenarioStack {
         Invoke-RawCompose rm --stop --force server
     }
 
-    $resetCommand = @'
+    # On the first scenario MariaDB just initialized 01-schema/02-god/03-local-characters;
+    # on subsequent scenarios truncate tables in one session instead of DROP/CREATE DDL.
+    $resetCommand = if ($firstScenario) {
+        @'
 set -eu
 export MYSQL_PWD="angelion-root"
-mariadb --host=localhost --user=root -e "DROP DATABASE IF EXISTS angelion; CREATE DATABASE angelion CHARACTER SET utf8;"
-mariadb --host=localhost --user=root angelion < /docker-entrypoint-initdb.d/01-schema.sql
-mariadb --host=localhost --user=root angelion < /docker-entrypoint-initdb.d/02-god.sql
-mariadb --host=localhost --user=root angelion < /docker-entrypoint-initdb.d/03-local-characters.sql
 mariadb --host=localhost --user=root angelion < /test-schema/04-playerbots.sql
 '@
-    & docker @composeArguments exec -T database sh -c $resetCommand
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not restore the gameplay test database baseline."
     }
-
-    $botCountQuery = @'
+    else {
+        @'
+set -eu
+export MYSQL_PWD="angelion-root"
+tables="$(mariadb --host=localhost --user=root --batch --skip-column-names -e "SELECT table_name FROM information_schema.tables WHERE table_schema = 'angelion' AND table_type = 'BASE TABLE';")"
+{
+    printf 'SET FOREIGN_KEY_CHECKS = 0;\n'
+    for table in $tables; do
+        printf 'TRUNCATE TABLE `%s`;\n' "$table"
+    done
+    printf "INSERT INTO server_config (config, value) VALUES ('db_version', '29'), ('motd_hash', ''), ('motd_num', '0'), ('players_record', '0');\n"
+    printf 'SET FOREIGN_KEY_CHECKS = 1;\n'
+    cat /docker-entrypoint-initdb.d/02-god.sql
+    printf '\n'
+    cat /docker-entrypoint-initdb.d/03-local-characters.sql
+    printf '\n'
+    cat /test-schema/04-playerbots.sql
+    printf '\n'
+} | mariadb --host=localhost --user=root angelion
+'@
+    }
+    $botCount = & docker @composeArguments exec -T database sh -c ($resetCommand + "`n" + @'
+mariadb --host=localhost --user=angelion --password=angelion --batch --skip-column-names angelion -e "
 SELECT COUNT(*) FROM player_bots
 JOIN players ON players.id = player_bots.player_id
 JOIN accounts ON accounts.id = players.account_id
-WHERE players.name = 'Bot One' AND accounts.name = 'bot-one' AND players.deletion = 0;
-'@
-    $botCount = & docker @composeArguments exec -T database mariadb --host=database --user=angelion --password=angelion --skip-column-names angelion -e $botCountQuery
-    if ($LASTEXITCODE -ne 0 -or $botCount -ne "1") {
-        throw "The gameplay baseline did not restore exactly one valid Bot One registration."
+WHERE players.name = 'Bot One' AND accounts.name = 'bot-one' AND players.deletion = 0;"
+'@)
+    if ($LASTEXITCODE -ne 0 -or "$botCount".Trim() -ne "1") {
+        throw "Could not restore the gameplay test database baseline (botCount=$botCount)."
     }
 
     if (-not (& docker @composeArguments ps --all --quiet playerbot-setup)) {

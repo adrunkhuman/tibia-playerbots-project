@@ -311,6 +311,36 @@ std::optional<ActionPassageDescriptor> Actions::getPassageDescriptor(const Item*
 	return *passage;
 }
 
+uint64_t Actions::passageFingerprint() const
+{
+	uint64_t hash = 14695981039346656037ULL;
+	constexpr uint64_t prime = 1099511628211ULL;
+	auto mix = [&](uint64_t value) {
+		hash ^= value;
+		hash *= prime;
+	};
+	auto mixMap = [&](uint64_t tag, const ActionUseMap& map) {
+		mix(tag);
+		mix(map.size());
+		for (const auto& [key, action] : map) {
+			mix(key);
+			const auto& passages = action.getPassages();
+			mix(passages.size());
+			for (const auto& [itemId, desc] : passages) {
+				mix(itemId);
+				mix((static_cast<uint64_t>(desc.closedItemId) << 32) |
+				    (static_cast<uint64_t>(desc.openItemId) << 16) |
+				    static_cast<uint64_t>(desc.access));
+				mix(desc.levelActionIdOffset);
+			}
+		}
+	};
+	mixMap(1, uniqueItemMap);
+	mixMap(2, actionItemMap);
+	mixMap(3, useItemMap);
+	return hash == 0 ? 1 : hash;
+}
+
 Action* Actions::getAction(const Item* item)
 {
 	if (item->hasAttribute(ITEM_ATTRIBUTE_UNIQUEID)) {
