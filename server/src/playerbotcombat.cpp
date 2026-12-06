@@ -2122,6 +2122,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 	                   outcome.invalidatedPlanningPass, outcome.invalidatedScoringRevision);
 	if (outcome.planningCancelled || outcome.staleRevision) {
 		huntTravelWork.reset();
+		huntTransportIncompleteCache.reset();
 		huntRouteRetention.clear();
 		selectedHuntRoute.reset();
 	}
@@ -2439,6 +2440,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 			         "\"result\":\"failed\",\"reason\":\"no_safe_route_candidate\"") + ",\"route_rejection_counts\":" +
 			         routeFailureCounts() + "," + planningAttribution(routeResult.planningPass, routeResult.scoringRevision));
 		huntCoordinator.completePlanningSelection();
+		huntTransportIncompleteCache.reset();
 		const auto facts = huntSupplyFacts(player);
 		huntSupplyHandoff.blocked(routeResult.readiness, facts);
 		bool preparationExhausted = false;
@@ -2575,6 +2577,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 	speech << ". Projected " << std::fixed << std::setprecision(0) << selected.projectedExperience << " experience after " << selected.estimatedTravelSeconds << " seconds travel.";
 	say(player, speech.str());
 	huntCoordinator.completePlanningSelection();
+	huntTransportIncompleteCache.reset();
 	sliceResult = "selected";
 	return true;
 	};

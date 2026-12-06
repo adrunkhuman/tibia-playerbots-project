@@ -583,6 +583,7 @@ void PlayerBotController::cancelHuntPlanning(const char* reason, const Position&
 	PlayerBotPlanningBudget& budget = playerBotHuntPlanningBudget();
 	if (!budget.isActive(playerId)) budget.cancel(playerId, PlayerBotPlanningBudget::Clock::now());
 	huntTravelWork.reset();
+	huntTransportIncompleteCache.reset();
 	huntRouteRetention.clear();
 	selectedHuntRoute.reset();
 	flushHuntPlanningSlice();

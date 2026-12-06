@@ -68,6 +68,7 @@
 #include <set>
 
 struct PlayerBotHuntTravelWork;
+class PlayerBotTransportPassIncompleteCache;
 
 extern Game g_game;
 extern ConfigManager g_config;
@@ -714,6 +715,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		bool depotDiscoveryUnderAttack = false;
 		PlayerBotHuntCoordinator huntCoordinator;
 		std::shared_ptr<PlayerBotHuntTravelWork> huntTravelWork;
+		std::shared_ptr<PlayerBotTransportPassIncompleteCache> huntTransportIncompleteCache;
 		PlayerBotProgressionRuntime progressionRuntime;
 		std::string pendingHuntCompletionReason;
 		PlayerBotRewardPlanner rewardPlanner;
@@ -827,6 +829,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		// Trainer discovery and execution never borrow service/hunt frontiers.
 		struct TrainerRouteSearch : ServiceRouteSearch {
 			uint64_t expandedNodes = 0;
+			uint64_t sequence = 0;
 			std::set<Position> blockedPositions;
 		};
 		std::optional<TrainerRouteSearch> trainerRouteSearch;
@@ -842,6 +845,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		struct TrainerDiscovery {
 			Position origin;
 			uint64_t money = 0, reserve = 0, healingReserve = 0;
+			uint64_t pass = 0, sequence = 0;
 			uint32_t potionCount = 0;
 			size_t next = 0;
 			PlayerBotTrainerScanProgress progress;

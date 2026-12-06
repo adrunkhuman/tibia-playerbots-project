@@ -153,8 +153,17 @@ void localTrainerProofAndRankBound()
 	PlayerBotNavigationRoutePlan local;
 	local.metrics.result = PlayerBotNavigationResult::Reached;
 	local.metrics.waypoint = source; // Zero-step proof endpoint is not the any-of representative.
+	assert(playerBotTrainerApproachesOverlap(original, wandered));
+	assert(!playerBotTrainerApproachesOverlap(original, {remote}));
+	assert(!playerBotTrainerApproachesOverlap({}, original));
 	assert(playerBotTrainerDiscoveryDestinationRetained(local, original, wandered));
 	assert(!playerBotTrainerDiscoveryDestinationRetained(local, original, {remote}));
+	PlayerBotNavigationRoutePlan paid = local;
+	paid.metrics.firstNpcTravelOffer = PlayerBotNpcTravelOfferIdentity{9, remote, 70, 0, false, {"svargrond", "yes"}};
+	// A pacing remote trainer that still overlaps quoted talking tiles retains
+	// its paid discovery proof; leaving all quoted tiles invalidates it.
+	assert(playerBotTrainerDiscoveryDestinationRetained(paid, original, wandered));
+	assert(!playerBotTrainerDiscoveryDestinationRetained(paid, original, {remote}));
 	PlayerBotHuntTravelEvidence evidence;
 	evidence.source = source; evidence.destination = representative;
 	evidence.topologyGeneration = 1; evidence.riskRevision = 2;

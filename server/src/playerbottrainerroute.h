@@ -22,15 +22,21 @@ inline std::optional<Position> playerBotTrainerBoardingApproach(const PlayerBotN
 	return std::nullopt;
 }
 
+inline bool playerBotTrainerApproachesOverlap(const std::vector<Position>& anchored,
+    const std::vector<Position>& live)
+{
+	return !anchored.empty() && std::any_of(anchored.begin(), anchored.end(), [&](Position p) {
+		return std::find(live.begin(), live.end(), p) != live.end();
+	});
+}
+
 inline bool playerBotTrainerDestinationRetained(const PlayerBotNavigationRoutePlan& route,
     const std::vector<Position>& quoted, const std::vector<Position>& live)
 {
 	if (route.metrics.firstNpcTravelOffer) {
 		// This leg ends at boarding. Common trainer goals remain destinations;
 		// the next leg obtains a fresh goal/itinerary proof after landing.
-		return std::any_of(quoted.begin(), quoted.end(), [&](Position p) {
-			return std::find(live.begin(), live.end(), p) != live.end();
-		});
+		return playerBotTrainerApproachesOverlap(quoted, live);
 	}
 	const Position endpoint = route.steps.empty() ? route.metrics.waypoint : route.steps.back().expectedPosition;
 	return std::find(live.begin(), live.end(), endpoint) != live.end();
@@ -39,9 +45,10 @@ inline bool playerBotTrainerDestinationRetained(const PlayerBotNavigationRoutePl
 inline bool playerBotTrainerDiscoveryDestinationRetained(const PlayerBotNavigationRoutePlan& route,
     const std::vector<Position>& quoted, const std::vector<Position>& live)
 {
-	// Paid discovery retains a whole-trip quote but not the final walking
-	// endpoint. Keep its destination-set validation conservative until landing.
-	return route.metrics.firstNpcTravelOffer ? quoted == live : playerBotTrainerDestinationRetained(route, quoted, live);
+	// Paid discovery only commits to the boarding leg; landing always replans
+	// the final walk to the trainer's live tiles. Requiring exact set equality
+	// caused pacing remote trainers to invalidate every in-flight proof.
+	return playerBotTrainerDestinationRetained(route, quoted, live);
 }
 
 inline uint32_t playerBotTrainerMinimumSteps(Position source, const std::vector<Position>& liveApproaches)
