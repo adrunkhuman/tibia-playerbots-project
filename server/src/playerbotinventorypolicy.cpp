@@ -205,7 +205,8 @@ bool PlayerBotInventoryPolicy::isProtectedInventoryItem(const Item& item) const
 	const ItemType& type = Item::items[item.getID()];
 	return (heldEquipment && heldEquipment(item.getID())) || type.isContainer() || item.getID() == ropeItemId || item.getID() == 2554 ||
 	       ((type.slotPosition & SLOTP_TWO_HAND) != 0 && type.weaponType != WEAPON_NONE) ||
-	       isFoodItem(item.getID()) || item.getID() == smallHealthPotionItemId || item.getID() == healthPotionItemId || item.getWorth() != 0 ||
+	       isFoodItem(item.getID()) || item.getID() == smallHealthPotionItemId || item.getID() == healthPotionItemId ||
+	       item.getID() == playerBotManaPotionItemId || item.getWorth() != 0 ||
 	       sellValues.find(item.getID()) == sellValues.end();
 }
 
@@ -282,8 +283,17 @@ bool PlayerBotInventoryPolicy::isItemValidForSlot(const Item& item, slots_t slot
 		case CONST_SLOT_NECKLACE: slotPosition = SLOTP_NECKLACE; break;
 		case CONST_SLOT_BACKPACK: slotPosition = SLOTP_BACKPACK; break;
 		case CONST_SLOT_ARMOR: slotPosition = SLOTP_ARMOR; break;
-		case CONST_SLOT_RIGHT: slotPosition = SLOTP_RIGHT; break;
-		case CONST_SLOT_LEFT: slotPosition = SLOTP_LEFT; break;
+		case CONST_SLOT_RIGHT:
+		case CONST_SLOT_LEFT: {
+			// TFS defaults every ItemType::slotPosition to SLOTP_HAND, so non-weapon
+			// items (such as empty potion flasks) in a hand slot must be actionable.
+			const WeaponType_t weaponType = item.getWeaponType();
+			if (weaponType == WEAPON_NONE || weaponType == WEAPON_AMMO) {
+				return false;
+			}
+			slotPosition = slot == CONST_SLOT_RIGHT ? SLOTP_RIGHT : SLOTP_LEFT;
+			break;
+		}
 		case CONST_SLOT_LEGS: slotPosition = SLOTP_LEGS; break;
 		case CONST_SLOT_FEET: slotPosition = SLOTP_FEET; break;
 		case CONST_SLOT_RING: slotPosition = SLOTP_RING; break;

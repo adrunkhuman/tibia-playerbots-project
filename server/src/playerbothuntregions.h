@@ -314,9 +314,12 @@ struct PlayerBotHuntRegion {
 		// repay it cumulatively; admission must evaluate only future expenses.
 		double cost = static_cast<double>(outboundCompleted ? 0 : outboundFare) + exitFare + supplyFare;
 		if (!std::isfinite(supplyBudget.potionEquivalentDemand) || supplyBudget.potionEquivalentDemand < 0 ||
-		    (supplyBudget.potionEquivalentDemand > 0 && healthPotionUnitPrice == 0))
+		    (supplyBudget.expectedPotions > 0 && healthPotionUnitPrice == 0))
 			return -std::numeric_limits<double>::infinity();
-		cost += supplyBudget.potionEquivalentDemand * healthPotionUnitPrice;
+		// Charge health-potion replacement cost only when actual potions are
+		// required; damage absorbed by free HP above the 80% floor costs 0 gp.
+		if (supplyBudget.expectedPotions > 0)
+			cost += supplyBudget.potionEquivalentDemand * healthPotionUnitPrice;
 		for (const auto& budget : supplyKindBudgets) {
 			const auto kind = std::find_if(supplyProfile.kinds.begin(), supplyProfile.kinds.end(),
 			    [&](const auto& value) { return value.kind == budget.kind; });
