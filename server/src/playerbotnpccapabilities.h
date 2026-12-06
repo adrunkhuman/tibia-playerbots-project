@@ -27,7 +27,7 @@ inline bool playerBotNpcHasCapability(const Npc& npc, PlayerBotNpcCapability cap
 {
 	if (npc.isRemoved() || playerBotNpcDisabled(npc)) return false;
 	switch (capability) {
-		case PlayerBotNpcCapability::Shop: return !npc.getShopOffers().empty();
+		case PlayerBotNpcCapability::Shop: return !npc.getShopOffers().empty() && !npc.hasOpaqueShopCondition();
 		case PlayerBotNpcCapability::SpellTrainer: return !npc.getSpellOffers().empty();
 		case PlayerBotNpcCapability::Travel: return !npc.getTravelOffers().empty();
 		case PlayerBotNpcCapability::Banker: return npc.isBanker();

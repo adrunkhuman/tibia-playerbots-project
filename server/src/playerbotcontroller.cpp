@@ -349,6 +349,7 @@ void PlayerBotController::start(const Position& position, bool recovered, uint32
 	}
 	std::ostringstream lifecycle;
 	size_t shopProviderCount = 0;
+	size_t opaqueShopProviderCount = 0;
 	size_t spellTrainerCount = 0;
 	size_t travelOfferCount = 0;
 	size_t opaqueTravelOfferCount = 0;
@@ -362,6 +363,9 @@ void PlayerBotController::start(const Position& position, bool recovered, uint32
 		const bool travel = playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Travel);
 		const bool banker = playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Banker);
 		shopProviderCount += shop;
+		if (!playerBotNpcDisabled(*npc) && !npc->getShopOffers().empty() && npc->hasOpaqueShopCondition()) {
+			++opaqueShopProviderCount;
+		}
 		spellTrainerCount += trainer;
 		if (travel) travelOfferCount += npc->getTravelOffers().size();
 		if (travel) opaqueTravelOfferCount += std::count_if(npc->getTravelOffers().begin(), npc->getTravelOffers().end(),
@@ -399,6 +403,7 @@ void PlayerBotController::start(const Position& position, bool recovered, uint32
 	          << ",\"step_speed\":" << (g_game.getPlayerByID(playerId) ? g_game.getPlayerByID(playerId)->getSpeed() : 0)
 		          << ",\"spell_calibration_profiles\":" << survivalRuntime.calibrationSize()
 		          << ",\"shop_providers\":" << shopProviderCount
+		          << ",\"opaque_shop_providers\":" << opaqueShopProviderCount
 		          << ",\"spell_trainers\":" << spellTrainerCount
 		          << ",\"travel_offers\":" << travelOfferCount
 		          << ",\"opaque_travel_offers\":" << opaqueTravelOfferCount

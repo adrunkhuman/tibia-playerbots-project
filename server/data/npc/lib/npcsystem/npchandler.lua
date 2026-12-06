@@ -238,6 +238,12 @@ if not NpcHandler then
 		if self.callbackFunctions then
 			self.callbackFunctions[id] = callback
 		end
+		if id == CALLBACK_ONTRADEREQUEST then
+			local npc = Npc()
+			if npc then
+				npc:setShopOpaqueCondition(callback ~= nil)
+			end
+		end
 	end
 
 	-- Adds a module to this npchandler and inits it.

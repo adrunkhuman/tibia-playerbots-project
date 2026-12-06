@@ -92,6 +92,8 @@ struct PlayerBotServiceSupply {
 	uint32_t safetyFloor = 0;
 	// Optional stock preference, never a departure or recovery floor.
 	uint32_t preferredStock = 0;
+	// Stack/slot capacity available in current inventory before freeing coin slots.
+	uint32_t availableSlotUnits = UINT32_MAX;
 };
 
 // This is deliberately a value snapshot. It contains no Item, Container, Npc,
@@ -107,6 +109,7 @@ struct PlayerBotServiceObservation {
 	bool backpackAvailable = false;
 	bool backpackOpen = false;
 	uint32_t freeCapacity = 0;
+	uint32_t freeBagSlots = 0;
 	uint32_t supplyCapacityReserve = 0;
 	uint64_t money = 0;
 	uint64_t bankBalance = 0;
@@ -237,6 +240,7 @@ class PlayerBotServiceWorkflow
 		std::set<uint32_t> providersRequiringNpcTravel;
 		std::optional<PlayerBotServiceLiquidationPlan> liquidationPlan;
 		bool survivalRestock = false;
+		bool bankingForSpace = false;
 };
 
 #endif

@@ -576,5 +576,67 @@ int main()
 		command = occupied.advance(occupiedObs, catalog, disposition);
 		assert(command.type == PlayerBotServiceCommandType::ValidateProviderRoute && command.destination == behindCounter);
 	}
+
+	// #317: When BuySupplies needs a new container slot while carried coins fill the
+	// bag, deposit gold at the banker first and resume BuySupplies instead of failing.
+	{
+		auto obs = supplyShop({{7618, 20}, {2389, 0}}, 415, {{2389, 10, 0, 0}});
+		obs.bankBalance = 33;
+		obs.freeBagSlots = 0;
+		obs.supplies = {
+			{PlayerBotSupplyKind::HealthPotion, 7618, 270, 1, 20, 2, 0, 80},
+			{PlayerBotSupplyKind::ThrowingWeapon, 2389, 2000, 1, 7, 3, 0, 0},
+		};
+		obs.bankers.push_back({2, Position(101, 100, 7), {}});
+		obs.providers[2] = {true, true, false, false};
+
+		PlayerBotServiceWorkflow workflow;
+		const PlayerBotEconomyCatalog catalog;
+		const PlayerBotDispositionPolicy disposition;
+
+		auto command = workflow.advance(obs, catalog, disposition);
+		assert(command.type == PlayerBotServiceCommandType::Speak && command.providerId == 2 &&
+		       std::strcmp(command.speech, "hi") == 0);
+		assert(workflow.stage() == PlayerBotServiceStage::Bank);
+		assert(workflow.reportNpcReply(1, 1, 2, TALKTYPE_PRIVATE_NP));
+		command = workflow.advance(obs, catalog, disposition); // Wait (step -> Ready)
+		command = workflow.advance(obs, catalog, disposition);
+		assert(command.type == PlayerBotServiceCommandType::DepositAll && command.providerId == 2);
+		command = workflow.advance(obs, catalog, disposition);
+		assert(command.type == PlayerBotServiceCommandType::Speak && std::strcmp(command.speech, "yes") == 0);
+
+		obs.money = 0;
+		obs.bankBalance = 448;
+		obs.freeBagSlots = 5;
+		obs.supplies[1].availableSlotUnits = 500;
+		command = workflow.advance(obs, catalog, disposition);
+		assert(command.type == PlayerBotServiceCommandType::Wait && command.outcome == PlayerBotServiceOutcome::Success);
+		assert(workflow.stage() == PlayerBotServiceStage::BuySupplies);
+
+		command = workflow.advance(obs, catalog, disposition);
+		assert(command.type == PlayerBotServiceCommandType::Buy && command.providerId == 1 &&
+		       command.itemId == 2389 && command.amount == 7);
+
+		// Failed purchase verification preserves transaction & verification metadata
+		// so the controller distinguishes shop_transaction_failed from missing offers.
+		auto failingWorkflow = workflow;
+		for (uint32_t retry = 0; retry < obs.maximumAttempts - 1; ++retry) {
+			auto retryCmd = failingWorkflow.advance(obs, catalog, disposition);
+			assert(retryCmd.type == PlayerBotServiceCommandType::Wait && retryCmd.outcome == PlayerBotServiceOutcome::Retry);
+		}
+		auto failCmd = failingWorkflow.advance(obs, catalog, disposition);
+		assert(failCmd.type == PlayerBotServiceCommandType::Fail && failCmd.outcome == PlayerBotServiceOutcome::Unavailable);
+		assert(failCmd.transaction && failCmd.transaction->itemId == 2389 && failCmd.transaction->amount == 7);
+		assert(failCmd.verification && failCmd.verification->result == PlayerBotServiceVerificationResult::Rejected);
+
+		// Completing the purchase paid from bank skips re-depositing at the banker.
+		obs.inventoryCounts[2389] = 7;
+		obs.bankBalance = 378;
+		command = workflow.advance(obs, catalog, disposition);
+		assert(command.verification && command.verification->result == PlayerBotServiceVerificationResult::Success);
+		command = workflow.advance(obs, catalog, disposition);
+		assert(workflow.stage() == PlayerBotServiceStage::Bank);
+		assert(command.type == PlayerBotServiceCommandType::Speak && command.providerId == 2);
+	}
 	std::cout << "service workflow regression tests passed\n";
 }

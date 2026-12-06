@@ -56,5 +56,9 @@ function creatureSayCallback(cid, type, msg)
 end
 
 npcHandler:setCallback(CALLBACK_GREET, greetCallback)
+-- Atrad only greets burning players (CONDITION_FIRE); mark shop as gated.
+if Npc() then
+	Npc():setShopOpaqueCondition(true)
+end
 npcHandler:setCallback(CALLBACK_MESSAGE_DEFAULT, creatureSayCallback)
 npcHandler:addModule(FocusModule:new())

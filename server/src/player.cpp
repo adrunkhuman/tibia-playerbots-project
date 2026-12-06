@@ -2498,8 +2498,9 @@ ReturnValue Player::queryMaxCount(int32_t index, const Thing& thing, uint32_t co
 					}
 				} else if (inventoryItem->isStackable() && item->equals(inventoryItem) && inventoryItem->getItemCount() < 100) {
 					uint32_t remainder = (100 - inventoryItem->getItemCount());
+					uint32_t checkCount = std::min<uint32_t>(remainder, count);
 
-					if (queryAdd(slotIndex, *item, remainder, flags) == RETURNVALUE_NOERROR) {
+					if (queryAdd(slotIndex, *item, checkCount, flags) == RETURNVALUE_NOERROR) {
 						n += remainder;
 					}
 				}
