@@ -346,6 +346,7 @@ PlayerBotSurvivalSnapshot PlayerBotController::survivalSnapshot(const Player& pl
 	}
 	snapshot.canDoAction = player.canDoAction();
 	snapshot.buyingPotions = serviceWorkflow.buyingPotions();
+	snapshot.purchasingItemId = serviceWorkflow.pendingPurchaseItemId();
 	snapshot.lootMovePending = huntCoordinator.hasPendingLootMove() ||
 	    preparationOption == PlayerBotPreparationOption::BuyFood; // Do not consume a receipt before trade verification.
 	snapshot.progressionActive = progressionRuntime.session().active() != PlayerBotProgressionProcedure::None;

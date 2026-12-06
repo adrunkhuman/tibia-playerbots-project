@@ -166,19 +166,21 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideHealing(const PlayerBot
 	if (const auto verification = recovery.verifyPotion(potionObservation(snapshot, pending ? pending->itemId : 0), now, retryDelay)) {
 		command.potionVerification = verification;
 	}
-	if (snapshot.buyingPotions) return command;
+	const bool purchasingManaPotions = snapshot.purchasingItemId != 0 &&
+	                                   snapshot.purchasingItemId == snapshot.manaPotionItemId;
 	if (!needsHealing(snapshot)) {
 		// A top-up never holds the turn: combat continues while the potion is unavailable.
-		if (!needsManaPotion(snapshot) || !recovery.canRetryPotion(now) || !snapshot.canDoAction) return command;
+		if (purchasingManaPotions || !needsManaPotion(snapshot) || !recovery.canRetryPotion(now) || !snapshot.canDoAction)
+			return command;
 		return manaPotion(command, snapshot, "healing_reserve");
 	}
 	if (!recovery.canRetryPotion(now) || !snapshot.canDoAction) {
-		command.type = PlayerBotSurvivalCommandType::Wait;
+		if (!snapshot.buyingPotions) command.type = PlayerBotSurvivalCommandType::Wait;
 		return command;
 	}
 	const bool critical = static_cast<int64_t>(snapshot.health) * 100 <=
 	                      static_cast<int64_t>(snapshot.healthMaximum) * criticalHealthPercent;
-	if (critical && snapshot.potionCount != 0) {
+	if (critical && snapshot.potionCount != 0 && !snapshot.buyingPotions) {
 		command.type = PlayerBotSurvivalCommandType::UsePotion;
 		command.itemId = snapshot.potionItemId;
 		command.reason = "critical_health";
@@ -202,8 +204,14 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideHealing(const PlayerBot
 	}
 	// Reevaluate each turn: peaceful mana-assisted healing is not a promise to
 	// cast next turn if combat starts or health becomes critical.
-	if (spellAttempt.reason == "insufficient_mana_reserve" && canAssistHealingMana(snapshot, healing)) {
+	if (spellAttempt.reason == "insufficient_mana_reserve" && !purchasingManaPotions &&
+	    canAssistHealingMana(snapshot, healing)) {
 		return manaPotion(command, snapshot, "healing_spell_mana");
+	}
+	// During BuySupplies, suppress health-potion use and re-interrupting service
+	// while still allowing healing spells and mana potions above.
+	if (snapshot.buyingPotions) {
+		return command;
 	}
 	if (snapshot.potionCount == 0) {
 		command.type = PlayerBotSurvivalCommandType::InterruptForService;

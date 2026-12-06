@@ -56,6 +56,7 @@ struct PlayerBotSurvivalSnapshot {
 	int32_t foodTicks = 0;
 	bool canDoAction = false;
 	bool buyingPotions = false;
+	uint16_t purchasingItemId = 0;
 	bool lootMovePending = false;
 	bool progressionActive = false;
 	bool progressionDeparture = false;
