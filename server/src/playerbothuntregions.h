@@ -840,13 +840,17 @@ struct PlayerBotHuntReturnCoverageContext {
 	std::shared_ptr<const PlayerBotTravelDangerField> travelField{};
 	std::string observationIdentity{};
 
-	bool operator==(const PlayerBotHuntReturnCoverageContext& other) const
+	bool sameBase(const PlayerBotHuntReturnCoverageContext& other) const
 	{
 		return topologyGeneration == other.topologyGeneration && npcGeneration == other.npcGeneration &&
-		       level == other.level && coveredPosition == other.coveredPosition &&
-		       depotDestination == other.depotDestination && fare == other.fare &&
+		       level == other.level && depotDestination == other.depotDestination && fare == other.fare &&
 		       canUseRope == other.canUseRope && canUseShovel == other.canUseShovel && premium == other.premium &&
 		       travelSafetyIdentity == other.travelSafetyIdentity;
+	}
+
+	bool operator==(const PlayerBotHuntReturnCoverageContext& other) const
+	{
+		return sameBase(other) && coveredPosition == other.coveredPosition;
 	}
 };
 
@@ -856,40 +860,75 @@ struct PlayerBotHuntReturnCoverageContext {
 class PlayerBotHuntReturnCoverage
 {
 	public:
+		static constexpr size_t MaximumCoveredPositions = 64;
+
 		void validate(uint64_t variantId, uint64_t atlasRevision,
 		              const PlayerBotHuntReturnCoverageContext& context)
 		{
-			evidence = Evidence{variantId, atlasRevision, context, true};
+			evidence = Evidence{variantId, atlasRevision, context, true, {}};
+			evidence->positions[context.coveredPosition] = {context.travelExposure, context.observationIdentity};
+		}
+
+		// Retain additional validated patrol positions for the same hunt variant
+		// and base context so multi-floor patrol laps reuse proven return routes.
+		void record(uint64_t variantId, uint64_t atlasRevision,
+		            const PlayerBotHuntReturnCoverageContext& context)
+		{
+			if (!evidence || !evidence->routeValid || evidence->variantId != variantId ||
+			    evidence->atlasRevision != atlasRevision || !evidence->context.sameBase(context)) {
+				validate(variantId, atlasRevision, context);
+				return;
+			}
+			evidence->context.coveredPosition = context.coveredPosition;
+			evidence->context.travelExposure = context.travelExposure;
+			evidence->context.observationIdentity = context.observationIdentity;
+			if (!evidence->positions.count(context.coveredPosition) &&
+			    evidence->positions.size() >= MaximumCoveredPositions) {
+				evidence->positions.erase(evidence->positions.begin());
+			}
+			evidence->positions[context.coveredPosition] = {context.travelExposure, context.observationIdentity};
 		}
 
 		bool covers(uint64_t variantId, uint64_t atlasRevision,
 		            const PlayerBotHuntReturnCoverageContext& context) const
 		{
 			if (!evidence || !evidence->routeValid || evidence->variantId != variantId ||
-			    evidence->atlasRevision != atlasRevision || !(evidence->context == context)) return false;
-			const auto& retained = evidence->context;
-			return retained.observationIdentity == context.observationIdentity || !retained.travelExposure ||
-			       !context.travelField || !retained.travelExposure->refreshed(*context.travelField).transientRiskRejected;
+			    evidence->atlasRevision != atlasRevision || !evidence->context.sameBase(context)) return false;
+			const auto found = evidence->positions.find(context.coveredPosition);
+			if (found == evidence->positions.end()) return false;
+			const auto& entry = found->second;
+			return entry.observationIdentity == context.observationIdentity || !entry.travelExposure ||
+			       !context.travelField || !entry.travelExposure->refreshed(*context.travelField).transientRiskRejected;
 		}
 
 		void invalidate()
 		{
-			if (evidence) evidence->routeValid = false;
+			if (evidence) {
+				evidence->routeValid = false;
+				evidence->positions.clear();
+			}
 		}
 		bool valid() const { return evidence && evidence->routeValid; }
 		std::shared_ptr<const PlayerBotTravelRouteExposure> travelExposure() const {
 			return evidence ? evidence->context.travelExposure : nullptr;
 		}
 		std::shared_ptr<const PlayerBotTravelRouteExposure> travelExposureAt(Position position) const {
-			return evidence && evidence->context.coveredPosition == position ? evidence->context.travelExposure : nullptr;
+			if (!evidence || !evidence->routeValid) return nullptr;
+			const auto found = evidence->positions.find(position);
+			return found != evidence->positions.end() ? found->second.travelExposure : nullptr;
 		}
 
 	private:
+		struct PositionProof {
+			std::shared_ptr<const PlayerBotTravelRouteExposure> travelExposure{};
+			std::string observationIdentity{};
+		};
 		struct Evidence {
 			uint64_t variantId = 0;
 			uint64_t atlasRevision = 0;
 			PlayerBotHuntReturnCoverageContext context;
 			bool routeValid = false;
+			std::map<Position, PositionProof> positions;
 		};
 		std::optional<Evidence> evidence;
 };
