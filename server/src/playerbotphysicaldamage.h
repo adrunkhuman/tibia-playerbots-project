@@ -52,4 +52,16 @@ inline double playerBotExpectedPhysicalHit(int32_t minimum, int32_t maximum, int
 	return std::max(0.0, result);
 }
 
+// Expected wand/rod hit after Monster::blockHit elemental immunity and resistance.
+// Wands/rods ignore armor and defense, always hit, and roll normal_random(min, max).
+inline double playerBotExpectedMagicHit(int32_t minimum, int32_t maximum, bool immune, int32_t elementMod)
+{
+	if (immune || elementMod >= 100) return 0.0;
+	if (minimum > maximum) std::swap(minimum, maximum);
+	minimum = std::max(0, minimum);
+	maximum = std::max(minimum, maximum);
+	const double mean = (minimum + maximum) / 2.0;
+	return std::max(0.0, mean * ((100 - elementMod) / 100.0));
+}
+
 #endif

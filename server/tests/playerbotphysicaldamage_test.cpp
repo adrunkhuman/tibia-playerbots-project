@@ -56,11 +56,22 @@ void normalRandomReference()
 		assert(std::abs(total / trials - expected) < 0.2);
 	}
 }
+void magicElementalHits()
+{
+	assert(std::abs(playerBotExpectedMagicHit(8, 18, false, 0) - 13.0) < 1e-12);
+	assert(playerBotExpectedMagicHit(8, 18, true, 0) == 0.0);
+	assert(playerBotExpectedMagicHit(8, 18, false, 100) == 0.0);
+	assert(playerBotExpectedMagicHit(8, 18, false, 120) == 0.0);
+	assert(std::abs(playerBotExpectedMagicHit(13, 25, false, 50) - 9.5) < 1e-12);
+	assert(std::abs(playerBotExpectedMagicHit(13, 25, false, -20) - 22.8) < 1e-12);
+	assert(std::abs(playerBotExpectedMagicHit(23, 37, false, 0) - 30.0) < 1e-12);
+}
 }
 
 int main()
 {
 	integerBlockRanges();
 	normalRandomReference();
+	magicElementalHits();
 	std::cout << "playerbot physical damage contracts passed\n";
 }

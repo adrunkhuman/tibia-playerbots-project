@@ -23,7 +23,9 @@ inline bool playerBotRecoveryCombatMatches(const PlayerBotCombatProfile& actual,
 	       actual.armor == expected.armor && actual.defense == expected.defense && actual.attack == expected.attack &&
 	       actual.attackSkill == expected.attackSkill && actual.attackFactor == expected.attackFactor &&
 	       actual.hitChance == expected.hitChance && actual.blockedByShield == expected.blockedByShield &&
-	       actual.attackRange == expected.attackRange;
+	       actual.attackRange == expected.attackRange && actual.magicWeapon == expected.magicWeapon &&
+	       actual.magicMinDamage == expected.magicMinDamage && actual.magicMaxDamage == expected.magicMaxDamage &&
+	       actual.magicManaCost == expected.magicManaCost && actual.magicCombatType == expected.magicCombatType;
 }
 
 inline bool playerBotRecoveryLoadoutSpace(uint32_t capacity, uint32_t size, uint32_t displaced,

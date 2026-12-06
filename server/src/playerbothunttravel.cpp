@@ -30,7 +30,8 @@ namespace {
 		    player.getStepDuration(), player.getStepDuration(DIRECTION_NORTHEAST), player.getGroup() && player.getGroup()->access,
 		    player.getGroup() ? player.getGroup()->flags : 0, player.getGuild() ? player.getGuild()->getId() : 0,
 		    player.getGuildRank() ? player.getGuildRank()->id : 0, player.getPosition(), combat.hitChance,
-		    combat.blockedByShield};
+		    combat.blockedByShield, combat.magicWeapon, combat.magicMinDamage, combat.magicMaxDamage,
+		    combat.magicManaCost, combat.magicCombatType};
 	}
 
 	using UnavailableOffers = std::map<std::pair<uint32_t, Position>, GameClock::time_point>;
