@@ -44,8 +44,18 @@ std::optional<PlayerBotTarget> PlayerBotTargetingSession::selectVisibleTarget(
 }
 
 std::optional<PlayerBotDefensiveTarget> PlayerBotTargetingSession::selectDefensiveTarget(
-	std::vector<PlayerBotDefensiveTarget> candidates, const Position& currentPosition) const
+	std::vector<PlayerBotDefensiveTarget> candidates, const Position& currentPosition, GameClock::time_point now)
 {
+	for (auto suppressed = suppressedDefensiveTargets.begin(); suppressed != suppressedDefensiveTargets.end();) {
+		if (suppressed->second <= now) {
+			suppressed = suppressedDefensiveTargets.erase(suppressed);
+		} else {
+			++suppressed;
+		}
+	}
+	candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [this](const PlayerBotDefensiveTarget& candidate) {
+		return !candidate.routeCritical && suppressedDefensiveTargets.find(candidate.id) != suppressedDefensiveTargets.end();
+	}), candidates.end());
 	std::sort(candidates.begin(), candidates.end(), [&currentPosition](const PlayerBotDefensiveTarget& left,
 	                                                                  const PlayerBotDefensiveTarget& right) {
 		return playerBotPreferDefensiveTarget(left, right, currentPosition);
@@ -121,6 +131,13 @@ std::optional<PlayerBotDefensiveTarget> PlayerBotTargetingSession::clearDefensiv
 	std::optional<PlayerBotDefensiveTarget> target = std::move(activeDefensiveTarget);
 	activeDefensiveTarget.reset();
 	return target;
+}
+
+void PlayerBotTargetingSession::suppressDefensiveTarget(uint32_t id, GameClock::time_point expires)
+{
+	if (id != 0) {
+		suppressedDefensiveTargets[id] = expires;
+	}
 }
 
 std::optional<PlayerBotTarget> PlayerBotTargetingSession::activeTarget() const
