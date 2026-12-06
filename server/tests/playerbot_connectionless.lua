@@ -13,6 +13,10 @@ local modeValues = {
     paladinSpellLearning = 86025,
     paladinSpellPersistence = 86026,
     paladinSpellFailures = 86027,
+    mageSpellReset = 86028,
+    mageSpellLearning = 86029,
+    mageSpellPersistence = 86030,
+    mageSpellFailures = 86031,
 }
 
 local function pass(mode)
@@ -94,6 +98,8 @@ local function buySpell(later, playerId, target, keyword)
 end
 
 local paladinSpells = {"Light Healing", "Intense Healing", "Conjure Arrow", "Food", "Magic Shield", "Ultimate Healing"}
+local sorcererSpells = {"Energy Strike", "Light Magic Missile Rune", "Death Strike", "Fire Wave"}
+local druidSpells = {"Intense Healing", "Poison Field Rune", "Ice Wave", "Heal Friend"}
 
 local login = CreatureEvent("zzPlayerbotConnectionlessRegression")
 
@@ -584,6 +590,186 @@ function login.onLogin(player)
         prepare(3, 11, false, 0)
         buySpell(later, playerId, elane, "intense healing")
         rejected("Intense Healing", 0, "moneyless Paladin")
+
+        later(function()
+            local bot = getBot(playerId)
+            assert(bot:setVocation(originalVocation), "original vocation could not be restored")
+            setExperience(bot, originalExperience)
+            assert(bot:setPremiumEndsAt(originalPremiumEndsAt), "original premium could not be restored")
+            if originalInventoryMoney > 0 then
+                assert(bot:addMoney(originalInventoryMoney), "original inventory money could not be restored")
+            end
+            assert(bot:setBankBalance(originalBankMoney), "original bank money could not be restored")
+            for _, spellName in ipairs(testedSpells) do
+                if originallyLearned[spellName] then
+                    bot:learnSpell(spellName)
+                else
+                    bot:forgetSpell(spellName)
+                end
+            end
+            assert(bot:getMoney() == originalInventoryMoney, "restored inventory money is incorrect")
+            assert(bot:getBankBalance() == originalBankMoney, "restored bank money is incorrect")
+            pass(mode)
+        end)
+        return true
+    elseif mode == "mageSpellReset" then
+        local playerId = player:getId()
+        addEvent(function()
+            local bot = getBot(playerId)
+            assert(bot:setVocation(1), "mage reset could not select Sorcerer vocation")
+            setLevel(bot, 18)
+            assert(bot:setPremiumEndsAt(os.time() + 86400), "mage reset could not grant premium")
+            for _, spellName in ipairs(sorcererSpells) do
+                bot:forgetSpell(spellName)
+                assert(not bot:hasLearnedSpell(spellName), spellName .. " remained learned after reset")
+                assert(not hasCastableSpell(bot, spellName), "unlearned " .. spellName .. " remained castable")
+            end
+            for _, spellName in ipairs(druidSpells) do
+                bot:forgetSpell(spellName)
+                assert(not bot:hasLearnedSpell(spellName), spellName .. " remained learned after reset")
+            end
+            pass(mode)
+        end, 100)
+        return true
+    elseif mode == "mageSpellLearning" then
+        for _, spellName in ipairs(sorcererSpells) do
+            assert(not player:hasLearnedSpell(spellName), spellName .. " was learned before mage learning")
+            assert(not hasCastableSpell(player, spellName), spellName .. " was castable before mage training")
+        end
+        clearMoney(player)
+        assert(player:addMoney(2950), "Sorcerer training money could not be added")
+
+        local lea, gundralph, padreia, charlotta = trainer("Lea"), trainer("Gundralph"), trainer("Padreia"), trainer("Charlotta")
+        local playerId = player:getId()
+        local later = newTimeline()
+        buySpell(later, playerId, gundralph, "energy strike")
+        buySpell(later, playerId, lea, "light magic missile")
+        buySpell(later, playerId, gundralph, "death strike")
+        buySpell(later, playerId, lea, "fire wave")
+        later(function()
+            local bot = getBot(playerId)
+            for _, spellName in ipairs(sorcererSpells) do
+                assert(bot:hasLearnedSpell(spellName), "Sorcerer trainer did not teach " .. spellName)
+                assert(hasCastableSpell(bot, spellName), spellName .. " remained uncastable after Sorcerer training")
+            end
+            assert(getTotalMoney(bot) == 0, "Sorcerer trainers did not charge exactly 2950 gold")
+
+            assert(bot:setVocation(2), "mage learning could not select Druid vocation")
+            setLevel(bot, 18)
+            for _, spellName in ipairs(druidSpells) do
+                assert(not bot:hasLearnedSpell(spellName), spellName .. " was learned before Druid training")
+                assert(not hasCastableSpell(bot, spellName), spellName .. " was castable before Druid training")
+            end
+            assert(bot:addMoney(2300), "Druid training money could not be added")
+        end)
+        buySpell(later, playerId, charlotta, "intense healing")
+        buySpell(later, playerId, padreia, "poison field")
+        buySpell(later, playerId, padreia, "ice wave")
+        buySpell(later, playerId, gundralph, "heal friend")
+        later(function()
+            local bot = getBot(playerId)
+            for _, spellName in ipairs(druidSpells) do
+                assert(bot:hasLearnedSpell(spellName), "Druid trainer did not teach " .. spellName)
+                assert(hasCastableSpell(bot, spellName), spellName .. " remained uncastable after Druid training")
+            end
+            assert(getTotalMoney(bot) == 0, "Druid trainers did not charge exactly 2300 gold")
+            pass(mode)
+        end)
+        return true
+    elseif mode == "mageSpellPersistence" then
+        for _, spellName in ipairs(druidSpells) do
+            assert(player:hasLearnedSpell(spellName), "learned Druid " .. spellName .. " did not persist")
+            assert(hasCastableSpell(player, spellName), "persisted Druid " .. spellName .. " is not castable")
+        end
+        for _, spellName in ipairs(sorcererSpells) do
+            assert(player:hasLearnedSpell(spellName), "learned Sorcerer " .. spellName .. " did not persist")
+        end
+        assert(player:addMoney(850), "duplicate mage test money could not be added")
+        local moneyBefore = getTotalMoney(player)
+        local playerId = player:getId()
+        local later = newTimeline()
+        buySpell(later, playerId, trainer("Padreia"), "ice wave")
+        later(function()
+            local bot = getBot(playerId)
+            assert(bot:hasLearnedSpell("Ice Wave"), "duplicate purchase removed learned Ice Wave")
+            assert(getTotalMoney(bot) == moneyBefore, "duplicate mage purchase changed money")
+            assert(bot:removeMoney(850), "duplicate mage test money could not be removed")
+            pass(mode)
+        end)
+        return true
+    elseif mode == "mageSpellFailures" then
+        local originalExperience = player:getExperience()
+        local originalVocation = player:getVocation():getId()
+        local originalPremiumEndsAt = player:getPremiumEndsAt()
+        local originalInventoryMoney = player:getMoney()
+        local originalBankMoney = player:getBankBalance()
+        local testedSpells = {"Energy Strike", "Death Strike", "Ice Wave", "Enchant Staff", "Wild Growth Rune"}
+        local originallyLearned = {}
+        for _, spellName in ipairs(testedSpells) do
+            originallyLearned[spellName] = player:hasLearnedSpell(spellName)
+            player:forgetSpell(spellName)
+        end
+        clearMoney(player)
+
+        local gundralph, padreia, eremo = trainer("Gundralph"), trainer("Padreia"), trainer("Eremo")
+        local playerId = player:getId()
+        local later = newTimeline()
+        local function rejected(spellName, money, reason)
+            later(function()
+                local bot = getBot(playerId)
+                assert(not bot:hasLearnedSpell(spellName), reason .. " learned " .. spellName)
+                assert(getTotalMoney(bot) == money, reason .. " rejection changed money")
+                clearMoney(bot)
+            end)
+        end
+        local function learned(spellName, reason)
+            later(function()
+                local bot = getBot(playerId)
+                assert(bot:hasLearnedSpell(spellName), reason .. " could not learn " .. spellName)
+                assert(getTotalMoney(bot) == 0, reason .. " was not charged the exact price of " .. spellName)
+            end)
+        end
+        local function prepare(vocation, level, premium, money)
+            later(function()
+                local bot = getBot(playerId)
+                assert(bot:setVocation(vocation), "mage failure setup could not select vocation " .. vocation)
+                setLevel(bot, level)
+                assert(bot:setPremiumEndsAt(premium and os.time() + 86400 or 0), "mage failure setup could not set premium")
+                if money > 0 then
+                    assert(bot:addMoney(money), "mage failure setup money could not be added")
+                end
+            end)
+        end
+
+        prepare(1, 11, true, 800)
+        buySpell(later, playerId, gundralph, "energy strike")
+        rejected("Energy Strike", 800, "level-11 Sorcerer")
+
+        prepare(1, 12, false, 800)
+        buySpell(later, playerId, gundralph, "energy strike")
+        rejected("Energy Strike", 800, "free Sorcerer")
+
+        prepare(1, 18, false, 850)
+        buySpell(later, playerId, padreia, "ice wave")
+        rejected("Ice Wave", 850, "Sorcerer on Druid spell")
+
+        prepare(2, 16, true, 800)
+        buySpell(later, playerId, gundralph, "death strike")
+        rejected("Death Strike", 800, "Druid on Sorcerer spell")
+
+        prepare(1, 41, true, 2000)
+        buySpell(later, playerId, eremo, "enchant staff")
+        rejected("Enchant Staff", 2000, "unpromoted Sorcerer")
+        prepare(5, 41, true, 2000)
+        buySpell(later, playerId, eremo, "enchant staff")
+        learned("Enchant Staff", "Master Sorcerer")
+
+        prepare(2, 27, true, 2000)
+        buySpell(later, playerId, eremo, "wild growth")
+        rejected("Wild Growth Rune", 2000, "unpromoted Druid")
+        prepare(6, 27, true, 2000)
+        buySpell(later, playerId, eremo, "wild growth")
+        learned("Wild Growth Rune", "Elder Druid")
 
         later(function()
             local bot = getBot(playerId)
