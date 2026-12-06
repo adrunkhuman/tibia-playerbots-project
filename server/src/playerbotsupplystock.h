@@ -90,7 +90,9 @@ inline PlayerBotSupplyRule playerBotSupplyRule(PlayerBotSupplyKind kind, uint16_
 	rule.kind = kind;
 	if (kind == PlayerBotSupplyKind::ManaPotion) {
 		rule.itemId = playerBotManaPotionItemId;
-		if ((vocationId == 3 || vocationId == 7) && hasUsableManaConsumer) {
+		const bool mage = vocationId == 1 || vocationId == 2 || vocationId == 5 || vocationId == 6;
+		const bool paladin = vocationId == 3 || vocationId == 7;
+		if (mage || (paladin && hasUsableManaConsumer)) {
 			rule.safetyFloor = 2;
 			rule.returnThreshold = 1;
 			rule.target = 20;

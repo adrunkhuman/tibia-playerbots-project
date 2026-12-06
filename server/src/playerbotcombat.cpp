@@ -393,9 +393,17 @@ PlayerBotSurvivalSnapshot PlayerBotController::survivalSnapshot(const Player& pl
 		snapshot.target.targetClass.resize(std::min<size_t>(snapshot.target.targetClass.size(), 56));
 		snapshot.target.valid = !target->isRemoved() && !target->isDead() &&
 		                        const_cast<Player&>(player).getAttackedCreature() == target && player.canSeeCreature(target) &&
-		                        player.canSee(target->getPosition()) &&
-		                        Position::areInRange<1, 1, 0>(player.getPosition(), target->getPosition());
+		                        player.canSee(target->getPosition());
+		snapshot.target.adjacent = snapshot.target.valid &&
+		                           Position::areInRange<1, 1, 0>(player.getPosition(), target->getPosition());
 	}
+	if (const Item* activeWeaponItem = const_cast<Player&>(player).getWeapon(true);
+	    activeWeaponItem && activeWeaponItem->getWeaponType() == WEAPON_WAND) {
+		if (const Weapon* activeWeapon = g_weapons ? g_weapons->getWeapon(activeWeaponItem) : nullptr) {
+			snapshot.weaponManaCost = activeWeapon->getMana();
+		}
+	}
+	const Monster* monsterTarget = target ? target->getMonster() : nullptr;
 	for (const PlayerBotSpellDescriptor& descriptor : playerBotSpellDescriptors()) {
 		PlayerBotSurvivalSpellObservation spell;
 		spell.name = descriptor.name;
@@ -403,8 +411,20 @@ PlayerBotSurvivalSnapshot PlayerBotController::survivalSnapshot(const Player& pl
 		spell.metadataMatches = engineSpell && engineSpell->getWords() == descriptor.words && engineSpell->isLearnable();
 		spell.learned = player.hasLearnedInstantSpell(descriptor.name);
 		if (engineSpell) {
-			spell.targetReachable = !engineSpell->getNeedTarget() ||
+			const bool needsTargetCheck = engineSpell->getNeedTarget() || engineSpell->getNeedCasterTargetOrDirection();
+			spell.targetReachable = !needsTargetCheck ||
 			                        (target && !target->isRemoved() && engineSpell->canThrowSpell(&player, target));
+			if (descriptor.combatType != 0 && monsterTarget && monsterTarget->getMonsterType()) {
+				const auto combatType = static_cast<CombatType_t>(descriptor.combatType);
+				const auto& info = monsterTarget->getMonsterType()->info;
+				const bool immune = (info.damageImmunities & combatType) != 0;
+				int32_t elementMod = 0;
+				if (const auto it = info.elementMap.find(combatType); it != info.elementMap.end()) {
+					elementMod = it->second;
+				}
+				spell.targetElementMod = elementMod;
+				spell.targetEffective = !immune && elementMod < 100;
+			}
 			spell.manaCost = engineSpell->getManaCost(&player);
 			spell.level = engineSpell->getLevel();
 			const VocSpellMap& vocations = engineSpell->getVocMap();

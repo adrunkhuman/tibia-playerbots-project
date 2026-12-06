@@ -146,7 +146,9 @@ uint32_t PlayerBotInventoryPolicy::protectedItemReserve(const Player& player, ui
 namespace {
 	bool hasUsableManaConsumer(const Player& player)
 	{
-		if (player.getVocationId() != 3 && player.getVocationId() != 7) return false;
+		const uint16_t vocationId = player.getVocationId();
+		if (vocationId == 1 || vocationId == 2 || vocationId == 5 || vocationId == 6) return true;
+		if (vocationId != 3 && vocationId != 7) return false;
 		for (const PlayerBotSpellDescriptor& descriptor : playerBotSpellDescriptors()) {
 			if (!player.hasLearnedInstantSpell(descriptor.name)) continue;
 			const InstantSpell* spell = g_spells ? g_spells->getInstantSpellByName(descriptor.name) : nullptr;

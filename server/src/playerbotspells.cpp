@@ -327,8 +327,11 @@ uint32_t PlayerBotController::potionStockTarget(const Player& player, uint32_t r
 		return !spell.learned && survivalRuntime.healingSpellWorthLearning(snapshot, spell.name.c_str());
 	});
 	const uint16_t vocationId = player.getVocationId();
+	const bool mage = vocationId == 1 || vocationId == 2 || vocationId == 5 || vocationId == 6;
 	const bool paladin = vocationId == 3 || vocationId == 7;
+	constexpr uint32_t mageEmergencyPotionTarget = 6;
 	const uint32_t base = saveForHealing ? healthPotionSafetyTarget :
+	    mage ? mageEmergencyPotionTarget :
 	    (paladin && !hasHeal ? paladinPreHealPotionTarget : healthPotionAmmoTarget);
 	return recoveryPotionRestockTargetForReserve(returnReserve, base);
 }

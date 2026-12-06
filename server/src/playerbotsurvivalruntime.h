@@ -21,6 +21,7 @@ struct PlayerBotSurvivalTargetObservation {
 	int32_t health = 0;
 	std::string targetClass = "self";
 	bool valid = false;
+	bool adjacent = true;
 };
 
 struct PlayerBotSurvivalSpellObservation {
@@ -34,6 +35,8 @@ struct PlayerBotSurvivalSpellObservation {
 	uint32_t level = 0;
 	uint32_t manaCost = 0;
 	PlayerBotSpellEnvelope envelope;
+	bool targetEffective = true;
+	int32_t targetElementMod = 0;
 };
 
 struct PlayerBotSurvivalSnapshot {
@@ -80,6 +83,7 @@ struct PlayerBotSurvivalSnapshot {
 	// A peaceful action prerequisite, not a higher emergency-combat threshold.
 	uint32_t departureHealthTarget = 0;
 	bool recoveryOuting = false;
+	uint32_t weaponManaCost = 0;
 };
 
 enum class PlayerBotSurvivalCommandType : uint8_t {
