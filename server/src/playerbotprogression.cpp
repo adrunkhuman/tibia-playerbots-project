@@ -222,6 +222,24 @@ bool PlayerBotController::ensureCombatReady(Player* player, const Position& posi
 			     loadout.itemIds[CONST_SLOT_RIGHT] != recoveryEquipment->target.itemIds[CONST_SLOT_RIGHT] ||
 			     !playerBotRecoveryCombatMatches(equipmentPolicy.combatProfile(playerFacts, loadout),
 			         equipmentPolicy.combatProfile(playerFacts, recoveryEquipment->target)))) {
+				const auto& target = recoveryEquipment->target;
+				const auto canReplenish = [&](slots_t hand, slots_t other) {
+					const auto& weapon = target.items[hand];
+					const bool breakableDistance = weapon.weaponType == PlayerBotEquipmentWeaponType::Distance &&
+					                               weapon.breakChance > 0;
+					return playerBotRecoveryThrowingWeaponDepleted(
+					    loadout.itemIds[hand], target.itemIds[hand], breakableDistance,
+					    loadout.itemIds[other], target.itemIds[other],
+					    target.itemIds[hand] != 0 && g_game.findItemOfType(player, target.itemIds[hand], true) != nullptr);
+				};
+				if (canReplenish(CONST_SLOT_LEFT, CONST_SLOT_RIGHT) ||
+				    canReplenish(CONST_SLOT_RIGHT, CONST_SLOT_LEFT)) {
+					recoveryEquipment->switching = true;
+					recoveryEquipment->replenishing = true;
+					recoveryEquipment->attempts = 0;
+					processRecoveryEquipment(*player, position);
+					return false;
+				}
 				finishHuntAndReturn(player, position, "recovery_loadout_changed");
 				schedule(SCHEDULER_MINTICKS);
 				return false;

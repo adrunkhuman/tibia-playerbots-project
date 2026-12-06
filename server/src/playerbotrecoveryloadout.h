@@ -39,4 +39,15 @@ inline bool playerBotRecoveryMoveVerified(uint16_t requestedItem, uint16_t obser
 	       (stow ? observedHand == 0 : observedHand == requestedItem);
 }
 
+// During a recovery outing with a stackable throwing weapon, losing the
+// active hand stack while spare copies remain carried should replenish
+// that hand rather than aborting the outing as an unexpected loadout change.
+inline bool playerBotRecoveryThrowingWeaponDepleted(uint16_t actualItemId, uint16_t targetItemId,
+                                                    bool targetBreakableDistance, uint16_t otherActualId,
+                                                    uint16_t otherTargetId, bool spareCarried)
+{
+	return actualItemId == 0 && targetItemId != 0 && targetBreakableDistance &&
+	       otherActualId == otherTargetId && spareCarried;
+}
+
 #endif

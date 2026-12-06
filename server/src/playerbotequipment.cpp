@@ -70,7 +70,9 @@ void PlayerBotController::processRecoveryEquipment(Player& player, const Positio
 		}
 		recovery.switching = false;
 		const bool restored = recovery.restoring;
-		if (!restored) {
+		const bool replenished = recovery.replenishing;
+		recovery.replenishing = false;
+		if (!restored && !replenished) {
 			recovery.departurePending = true;
 			// Selection used hypothetical hands. Force the existing sliced
 			// outbound/return preflight to observe actual equipment and health;
@@ -80,7 +82,7 @@ void PlayerBotController::processRecoveryEquipment(Player& player, const Positio
 			huntPatrolValidatedDestination.reset();
 			resetNavigation();
 		}
-		emit("recovery_loadout", position, std::string("\"result\":\"") + (restored ? "restored" : "equipped") + "\",\"left_item_id\":" +
+		emit("recovery_loadout", position, std::string("\"result\":\"") + (restored ? "restored" : replenished ? "replenished" : "equipped") + "\",\"left_item_id\":" +
 		    std::to_string(current.itemIds[CONST_SLOT_LEFT]) + ",\"right_item_id\":" + std::to_string(current.itemIds[CONST_SLOT_RIGHT]));
 		if (restored) {
 			auto funding = std::move(recovery.funding);
@@ -91,7 +93,7 @@ void PlayerBotController::processRecoveryEquipment(Player& player, const Positio
 			// optional spending before the normal service has bought that stock.
 			huntSupplyHandoff.require(std::move(funding), huntSupplyFacts(player));
 			updateSupplyRecovery(player, position);
-		} else {
+		} else if (!replenished) {
 			beginHuntCycle(&player, position, "recovery_loadout_verified");
 		}
 		schedule(navigationDecisionDelay(player));
@@ -115,7 +117,17 @@ void PlayerBotController::processRecoveryEquipment(Player& player, const Positio
 			}
 		}
 	}
-	if (!item || item->getTopParent() != &player) { stop("recovery_loadout_item_missing", position); return; }
+	if (!item || item->getTopParent() != &player) {
+		if (recovery.replenishing) {
+			recovery.switching = false;
+			recovery.replenishing = false;
+			finishHuntAndReturn(&player, position, "recovery_loadout_changed");
+			schedule(SCHEDULER_MINTICKS);
+			return;
+		}
+		stop("recovery_loadout_item_missing", position);
+		return;
+	}
 	Item* back = player.getInventoryItem(CONST_SLOT_BACKPACK);
 	Container* bag = back ? back->getContainer() : nullptr;
 	Container* access = stow ? bag : dynamic_cast<Container*>(item->getParent());
@@ -189,6 +201,7 @@ bool PlayerBotController::restoreRecoveryEquipment(Player& player, const Positio
 	g_game.playerStopAutoWalk(playerId);
 	recoveryEquipment->target = std::move(target);
 	recoveryEquipment->restoring = recoveryEquipment->switching = true;
+	recoveryEquipment->replenishing = false;
 	recoveryEquipment->attempts = 0;
 	schedule(SCHEDULER_MINTICKS);
 	return true;

@@ -269,9 +269,11 @@ void PlayerBotHuntRuntime::applyCandidateSuitability(PlayerBotHuntRegion& region
 	region.challengeBandMinimum = 0;
 	region.challengeBandMaximum = frontier + 0.05;
 	region.inChallengeBand = region.threatRatio <= region.challengeBandMaximum;
-	region.suitable = observation.candidateFactsAvailable && region.sustainedEligible && !region.predictedLethal &&
-	                  region.threatRatio <= region.challengeBandMaximum && observation.withinPlanningScope &&
-	                  region.transportPlausible && region.recoverySustainable();
+	const bool baseEligible = observation.candidateFactsAvailable && region.sustainedEligible && !region.predictedLethal &&
+	                          region.threatRatio <= region.challengeBandMaximum && observation.withinPlanningScope &&
+	                          region.transportPlausible;
+	region.suitable = baseEligible && region.recoverySustainable();
+	region.recoveryHealthPreparable = false;
 	if (planning->snapshot().excludedVariants.find(region.atlasVariantId) != planning->snapshot().excludedVariants.end()) {
 		region.suitable = false;
 		region.rejectionReason = "observed_danger_cooldown";
@@ -284,6 +286,8 @@ void PlayerBotHuntRuntime::applyCandidateSuitability(PlayerBotHuntRegion& region
 	} else if (!region.sustainedEligible) {
 		region.rejectionReason = playerBotHuntViabilityRejection(region.viability);
 	} else if (!region.recoverySustainable()) {
+		region.recoveryHealthPreparable = baseEligible &&
+		    region.healthPreparation(region.supplyProfile.reserve).has_value();
 		region.rejectionReason = "recovery_hunt_not_sustainable";
 	} else if (!region.suitable) {
 		region.rejectionReason = "challenge_frontier";

@@ -15,10 +15,17 @@ PlayerBotHuntRouteRequest PlayerBotHuntRouteSelection::next()
 {
 	if (pending) return *pending;
 	if (finished) return {};
-	if (!current && stage == PlayerBotHuntRouteStage::Outbound) {
+	while (!current && stage == PlayerBotHuntRouteStage::Outbound) {
 		index = playerBotNextHuntCandidateToValidate(candidates, index, best ? &*best : nullptr);
-		if (index == candidates.size()) stage = PlayerBotHuntRouteStage::Done;
-		else current = candidates[index];
+		if (index == candidates.size()) {
+			stage = PlayerBotHuntRouteStage::Done;
+		} else if (preparationRequirement && candidates[index].recoveryHealthPreparable) {
+			// A safe, affordable health/food preparation requirement is already
+			// proven; remaining preparation-only fallbacks cannot become executable.
+			++index;
+		} else {
+			current = candidates[index];
+		}
 	}
 	PlayerBotHuntRouteRequest request;
 	request.stage = stage;

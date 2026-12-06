@@ -671,6 +671,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 			PlayerBotSupplyProfile supplies;
 			bool switching = false;
 			bool restoring = false;
+			bool replenishing = false;
 			bool departurePending = false;
 			uint32_t attempts = 0;
 			uint16_t receiptItem = 0;
