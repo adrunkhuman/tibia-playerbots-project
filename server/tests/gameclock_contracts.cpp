@@ -206,11 +206,14 @@ void checkDispatcherTimers()
 	assert(afterExternalTimerMs == beforeExternalMs + 60000);
 
 	// 3. shutdown clears remaining pending timers cleanly.
+	// Hold external work so unbounded mode cannot fire the timer before shutdown() runs.
 	bool clearedTimerRan = false;
+	g_dispatcher.beginExternalWork();
 	g_scheduler.addEvent(createSchedulerTask(10000, [&]() {
 		clearedTimerRan = true;
 	}));
 	g_scheduler.shutdown();
+	g_dispatcher.endExternalWork();
 	g_dispatcher.shutdown();
 	g_dispatcher.join();
 	assert(!clearedTimerRan);

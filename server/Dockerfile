@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM ubuntu:24.04 AS builder
+FROM ubuntu:24.04 AS toolchain
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -9,6 +9,9 @@ RUN apt-get update \
         build-essential \
         ccache \
         cmake \
+        lld \
+        luajit \
+        ninja-build \
         libboost-date-time-dev \
         libboost-iostreams-dev \
         libboost-system-dev \
@@ -19,7 +22,14 @@ RUN apt-get update \
         libpugixml-dev \
     && rm -rf /var/lib/apt/lists/*
 
+FROM toolchain AS builder
+
 ENV CCACHE_SLOPPINESS=pch_defines,time_macros
+
+# Dev and CI default to fast non-LTO links on all available cores; pass
+# --build-arg ENABLE_LTO=ON for release/benchmark binaries.
+ARG ENABLE_LTO=OFF
+ARG BUILD_JOBS=0
 
 WORKDIR /src
 COPY CMakeLists.txt ./
@@ -27,15 +37,19 @@ COPY cmake ./cmake
 COPY src ./src
 
 RUN --mount=type=cache,target=/root/.cache/ccache \
-    cmake -S . -B build \
+    JOBS="${BUILD_JOBS}"; \
+    if [ "${JOBS}" = "0" ] || [ -z "${JOBS}" ]; then JOBS="$(nproc)"; fi; \
+    cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache \
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
         -DCMAKE_CXX_FLAGS=-fpch-preprocess \
+        -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+        -DENABLE_LTO="${ENABLE_LTO}" \
         -DDISABLE_STATS=1 \
         -DSKIP_GIT=ON \
         -DUSE_LUAJIT=ON \
-    && cmake --build build --parallel 2 \
+    && cmake --build build --parallel "${JOBS}" \
     && ccache --show-stats
 
 FROM ubuntu:24.04
@@ -56,9 +70,11 @@ RUN apt-get update \
     && useradd --create-home --uid 10001 angelion
 
 WORKDIR /app
-COPY --from=builder /src/build/tfs ./tfs
-COPY --chown=angelion:angelion config.lua key.pem ./
+# Copy the large mostly-static datapack before the server binary so C++-only
+# rebuilds reuse the cached data layer locally and in CI.
 COPY --chown=angelion:angelion data ./data
+COPY --chown=angelion:angelion config.lua key.pem ./
+COPY --from=builder /src/build/tfs ./tfs
 
 EXPOSE 7171 7172
 

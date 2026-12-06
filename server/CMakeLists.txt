@@ -71,14 +71,19 @@ target_link_libraries(tfs PRIVATE
         )
 
 ### INTERPROCEDURAL_OPTIMIZATION ###
-cmake_policy(SET CMP0069 NEW)
-include(CheckIPOSupported)
-check_ipo_supported(RESULT result OUTPUT error)
-if (result)
-    message(STATUS "IPO / LTO enabled")
-    set_target_properties(tfs PROPERTIES INTERPROCEDURAL_OPTIMIZATION True)
+option(ENABLE_LTO "Enable interprocedural optimization (LTO)" ON)
+if (ENABLE_LTO)
+    cmake_policy(SET CMP0069 NEW)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT result OUTPUT error)
+    if (result)
+        message(STATUS "IPO / LTO enabled")
+        set_target_properties(tfs PROPERTIES INTERPROCEDURAL_OPTIMIZATION True)
+    else ()
+        message(STATUS "IPO / LTO not supported: <${error}>")
+    endif ()
 else ()
-    message(STATUS "IPO / LTO not supported: <${error}>")
+    message(STATUS "IPO / LTO disabled (ENABLE_LTO=OFF)")
 endif ()
 ### END INTERPROCEDURAL_OPTIMIZATION ###
 
