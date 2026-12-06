@@ -427,4 +427,34 @@ inline std::optional<Position> playerBotChooseTravelWithdrawal(
 	return best->position;
 }
 
+struct PlayerBotTravelAttackerCandidate {
+	uint32_t id = 0;
+	uint32_t distance = 0;
+	int32_t health = 0;
+	bool clearShot = false;
+};
+
+// When trapped with no lower-exposure escape, pick a visible attacker within
+// the weapon's attack range (preferring adjacent melee threats, then weakest
+// health, then nearest distance, then lowest ID).
+inline std::optional<uint32_t> playerBotChooseCorneredTravelTarget(
+    uint8_t attackRange, const std::vector<PlayerBotTravelAttackerCandidate>& attackers) {
+	const uint32_t maxRange = std::max<uint8_t>(1, attackRange);
+	const PlayerBotTravelAttackerCandidate* best = nullptr;
+	for (const auto& candidate : attackers) {
+		if (candidate.id == 0 || candidate.distance > maxRange) continue;
+		if (candidate.distance > 1 && !candidate.clearShot) continue;
+		const bool adjacent = candidate.distance <= 1;
+		const bool bestAdjacent = best && best->distance <= 1;
+		if (!best || (adjacent && !bestAdjacent) ||
+		    (adjacent == bestAdjacent &&
+		     std::tie(candidate.health, candidate.distance, candidate.id) <
+		     std::tie(best->health, best->distance, best->id))) {
+			best = &candidate;
+		}
+	}
+	if (!best) return std::nullopt;
+	return best->id;
+}
+
 #endif
