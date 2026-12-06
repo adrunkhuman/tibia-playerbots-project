@@ -24,7 +24,11 @@ public:
 		}
 		if (result != PlayerBotNavigationResult::NodeLimit) retries = 0;
 		if (transientRejected) return Decision::TransientThreat;
-		if (result == PlayerBotNavigationResult::Unreachable && temporarilyBlocked) return Decision::TemporaryExclusion;
+		if ((result == PlayerBotNavigationResult::Unreachable || result == PlayerBotNavigationResult::NodeLimit) &&
+		    temporarilyBlocked) {
+			retries = 0;
+			return Decision::TemporaryExclusion;
+		}
 		if (result != PlayerBotNavigationResult::NodeLimit) return Decision::Proceed;
 		if (retries == MaximumRetries) return Decision::IncompleteExhausted;
 		++retries;
