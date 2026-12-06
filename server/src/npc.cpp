@@ -112,6 +112,7 @@ void Npc::reset()
 
 	parameters.clear();
 	shopOffers.clear();
+	shopOpaqueCondition = false;
 	spellOffers.clear();
 	travelOffers.clear();
 	banker = false;
@@ -683,6 +684,7 @@ void NpcScriptInterface::registerFunctions()
 	registerMethod("Npc", "getParameter", NpcScriptInterface::luaNpcGetParameter);
 	registerMethod("Npc", "setFocus", NpcScriptInterface::luaNpcSetFocus);
 	registerMethod("Npc", "addShopOffer", NpcScriptInterface::luaNpcAddShopOffer);
+	registerMethod("Npc", "setShopOpaqueCondition", NpcScriptInterface::luaNpcSetShopOpaqueCondition);
 	registerMethod("Npc", "addSpellOffer", NpcScriptInterface::luaNpcAddSpellOffer);
 	registerMethod("Npc", "addTravelOffer", NpcScriptInterface::luaNpcAddTravelOffer);
 	registerMethod("Npc", "addBanker", NpcScriptInterface::luaNpcAddBanker);
@@ -1068,6 +1070,16 @@ int NpcScriptInterface::luaNpcAddShopOffer(lua_State* L)
 	if (npc) {
 		npc->addShopOffer(getNumber<uint16_t>(L, 2), getNumber<int32_t>(L, 3),
 		                  getNumber<uint32_t>(L, 4), getNumber<uint32_t>(L, 5));
+	}
+	return 0;
+}
+
+int NpcScriptInterface::luaNpcSetShopOpaqueCondition(lua_State* L)
+{
+	// npc:setShopOpaqueCondition(hasOpaqueCondition)
+	Npc* npc = getUserdata<Npc>(L, 1);
+	if (npc) {
+		npc->setShopOpaqueCondition(getBoolean(L, 2, true));
 	}
 	return 0;
 }

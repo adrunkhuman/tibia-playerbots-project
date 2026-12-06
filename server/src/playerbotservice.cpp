@@ -1301,6 +1301,42 @@ void PlayerBotController::processService(Player* player, const Position& current
 	PlayerBotServiceObservation observation;
 	observation.currentPosition = currentPosition;
 	observation.freeCapacity = player->getFreeCapacity();
+	auto countFreeBagSlots = [&]() -> uint32_t {
+		const Item* backpackItem = player->getInventoryItem(CONST_SLOT_BACKPACK);
+		const Container* backpack = backpackItem ? backpackItem->getContainer() : nullptr;
+		if (!backpack) return 0;
+		uint32_t freeSlots = backpack->capacity() > backpack->size() ?
+		    static_cast<uint32_t>(backpack->capacity() - backpack->size()) : 0;
+		for (ContainerIterator it = backpack->iterator(); it.hasNext(); it.advance()) {
+			if (const Container* sub = (*it)->getContainer()) {
+				if (sub->capacity() > sub->size()) {
+					freeSlots += static_cast<uint32_t>(sub->capacity() - sub->size());
+				}
+			}
+		}
+		return freeSlots;
+	};
+	auto supplyAvailableSlotUnits = [&](uint16_t itemId, uint32_t freeBagSlots) -> uint32_t {
+		const ItemType& type = Item::items[itemId];
+		if (!type.stackable) return freeBagSlots;
+		uint64_t units = static_cast<uint64_t>(freeBagSlots) * 100;
+		for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST; ++slot) {
+			const Item* item = player->getInventoryItem(static_cast<slots_t>(slot));
+			if (!item) continue;
+			if (item->getID() == itemId && item->getItemCount() < 100) {
+				units += 100 - item->getItemCount();
+			} else if (const Container* container = item->getContainer()) {
+				for (ContainerIterator it = container->iterator(); it.hasNext(); it.advance()) {
+					const Item* child = *it;
+					if (child && child->getID() == itemId && child->getItemCount() < 100) {
+						units += 100 - child->getItemCount();
+					}
+				}
+			}
+		}
+		return static_cast<uint32_t>(std::min<uint64_t>(units, UINT32_MAX));
+	};
+	observation.freeBagSlots = countFreeBagSlots();
 	observation.supplyCapacityReserve = returnCapacityThreshold;
 	observation.money = player->getMoney();
 	observation.bankBalance = player->getBankBalance();
@@ -1310,12 +1346,14 @@ void PlayerBotController::processService(Player* player, const Position& current
 	for (const PlayerBotSupplyStock& stock : stocks) {
 		observation.supplies.push_back({stock.rule.kind, stock.rule.itemId, Item::items[stock.rule.itemId].weight,
 		                                stock.rule.returnThreshold, stock.rule.target, stock.rule.safetyFloor,
-		                                stock.rule.preferredStock});
+		                                stock.rule.preferredStock,
+		                                supplyAvailableSlotUnits(stock.rule.itemId, observation.freeBagSlots)});
 	}
 	if (preparationPurchase) {
 		// One required preparation item, not optional food behind potion floors.
 		observation.supplies = {{std::nullopt, preparationFoodItem,
-		    Item::items[preparationFoodItem].weight, 0, 1, 1, 0}};
+		    Item::items[preparationFoodItem].weight, 0, 1, 1, 0,
+		    supplyAvailableSlotUnits(preparationFoodItem, observation.freeBagSlots)}};
 		observation.supplyCapacityReserve = 0;
 	}
 	Item* serviceBackpackItem = player->getInventoryItem(CONST_SLOT_BACKPACK);
@@ -1382,10 +1420,11 @@ void PlayerBotController::processService(Player* player, const Position& current
 		if (sellingLocalLoot && npc->getID() != serviceWorkflow.liquidation()->providerId) continue;
 		if (unavailableProviderIds.find(npc->getID()) != unavailableProviderIds.end()) continue;
 		const bool active = npc->getID() == approachProviderId || Position::areInRange<3, 3, 0>(currentPosition, npc->getPosition());
+		const bool shop = playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Shop);
 		const bool banker = playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Banker);
 		bool retain = active || (banker && retainedBankers < maximumServiceBankers);
 		std::set<uint16_t> matchedItems;
-		for (const ShopInfo& offer : npc->getShopOffers()) {
+		if (shop) for (const ShopInfo& offer : npc->getShopOffers()) {
 			const bool neededPurchase = offer.buyPrice != 0 && std::any_of(observation.supplies.begin(), observation.supplies.end(),
 			    [&offer](const PlayerBotServiceSupply& supply) { return supply.itemId == offer.itemId; });
 			const auto inventoryCount = observation.inventoryCounts.find(offer.itemId);
@@ -1413,7 +1452,7 @@ void PlayerBotController::processService(Player* player, const Position& current
 		const bool shop = playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Shop);
 		const bool banker = playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Banker);
 		PlayerBotEconomyProvider provider{npc->getID(), npc->getPosition()};
-		for (const ShopInfo& offer : npc->getShopOffers()) {
+		if (shop) for (const ShopInfo& offer : npc->getShopOffers()) {
 			if (relevantItemIds.find(offer.itemId) == relevantItemIds.end()) continue;
 			const ItemType& type = Item::items[offer.itemId];
 			if (type.isFluidContainer() || type.isSplash()) continue;
@@ -1748,6 +1787,14 @@ void PlayerBotController::processService(Player* player, const Position& current
 				schedule(Retry::RetryDelayMs);
 				return;
 			}
+			if (preparationPurchase) {
+				finishPreparation(*player, currentPosition, "food_route_planning_incomplete");
+				return;
+			}
+			if (sellingLocalLoot) {
+				deferSellLoot(*player, currentPosition, "service_route_planning_incomplete");
+				return;
+			}
 			stop("service_route_planning_incomplete", currentPosition);
 			return;
 		}
@@ -1937,7 +1984,55 @@ void PlayerBotController::processService(Player* player, const Position& current
 			schedule(SCHEDULER_MINTICKS);
 			return;
 		}
-		stop("required_shop_offer_unavailable", currentPosition);
+		auto stageName = [](PlayerBotServiceStage stage) -> const char* {
+			switch (stage) {
+				case PlayerBotServiceStage::Discover: return "discover";
+				case PlayerBotServiceStage::SellLoot: return "sell_loot";
+				case PlayerBotServiceStage::BuySupplies: return "buy_supplies";
+				case PlayerBotServiceStage::Bank: return "bank";
+				case PlayerBotServiceStage::Complete: return "complete";
+				case PlayerBotServiceStage::Failed: return "failed";
+			}
+			return "unknown";
+		};
+		auto outcomeName = [](PlayerBotServiceOutcome outcome) -> const char* {
+			switch (outcome) {
+				case PlayerBotServiceOutcome::Pending: return "pending";
+				case PlayerBotServiceOutcome::Success: return "success";
+				case PlayerBotServiceOutcome::Partial: return "partial";
+				case PlayerBotServiceOutcome::Retry: return "retry";
+				case PlayerBotServiceOutcome::Rejected: return "rejected";
+				case PlayerBotServiceOutcome::Unavailable: return "unavailable";
+				case PlayerBotServiceOutcome::InsufficientFunds: return "insufficient_funds";
+			}
+			return "unknown";
+		};
+		auto verificationName = [](const std::optional<PlayerBotServiceVerification>& verification) -> const char* {
+			if (!verification) return "none";
+			switch (verification->result) {
+				case PlayerBotServiceVerificationResult::Retry: return "retry";
+				case PlayerBotServiceVerificationResult::Success: return "success";
+				case PlayerBotServiceVerificationResult::Mismatch: return "mismatch";
+				case PlayerBotServiceVerificationResult::Rejected: return "rejected";
+			}
+			return "unknown";
+		};
+		const uint32_t failedNpcId = command.providerId != 0 ? command.providerId : service.npcId;
+		const uint16_t failedItemId = command.transaction ? command.transaction->itemId : command.itemId;
+		const uint32_t failedAmount = command.transaction ? command.transaction->amount : command.amount;
+		emit("action_result", currentPosition,
+		     "\"action\":\"service_transaction\",\"result\":\"failed\",\"stage\":" + jsonString(stageName(service.stage)) +
+		         ",\"outcome\":" + jsonString(outcomeName(command.outcome)) +
+		         ",\"verification\":" + jsonString(verificationName(command.verification)) +
+		         ",\"npc_id\":" + std::to_string(failedNpcId) +
+		         ",\"item_id\":" + std::to_string(failedItemId) +
+		         ",\"amount\":" + std::to_string(failedAmount) +
+		         ",\"carried_gold\":" + std::to_string(observation.money) +
+		         ",\"bank_balance\":" + std::to_string(observation.bankBalance) +
+		         ",\"free_capacity\":" + std::to_string(observation.freeCapacity) +
+		         ",\"free_bag_slots\":" + std::to_string(observation.freeBagSlots));
+		stop((command.transaction || command.verification) ? "shop_transaction_failed" : "required_shop_offer_unavailable",
+		     currentPosition);
 		return;
 	}
 	if (command.type == PlayerBotServiceCommandType::Wait && command.itemId != 0 &&

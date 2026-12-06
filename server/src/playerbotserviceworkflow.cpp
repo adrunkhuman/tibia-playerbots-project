@@ -28,6 +28,7 @@ void PlayerBotServiceWorkflow::reset(PlayerBotServiceIntent intent)
 	providersRequiringNpcTravel.clear();
 	liquidationPlan.reset();
 	survivalRestock = false;
+	bankingForSpace = false;
 }
 
 PlayerBotServiceCommand PlayerBotServiceWorkflow::retirePreparationPurchase(const PlayerBotServiceObservation& observation)
@@ -385,7 +386,16 @@ PlayerBotServiceCommand PlayerBotServiceWorkflow::advanceBank(const PlayerBotSer
 	const PlayerBotDispositionPolicy& disposition)
 {
 	const PlayerBotEconomyProvider* banker = nearestBanker(observation.currentPosition);
-	if (!banker) { serviceStage = PlayerBotServiceStage::Complete; return {PlayerBotServiceCommandType::Complete, PlayerBotServiceOutcome::Success}; }
+	if (!banker) {
+		if (bankingForSpace) {
+			bankingForSpace = false;
+			npcSession.reset();
+			serviceStage = PlayerBotServiceStage::BuySupplies;
+			return {PlayerBotServiceCommandType::Wait, PlayerBotServiceOutcome::Retry};
+		}
+		serviceStage = PlayerBotServiceStage::Complete;
+		return {PlayerBotServiceCommandType::Complete, PlayerBotServiceOutcome::Success};
+	}
 	targetProvider(banker->id);
 	PlayerBotServiceCommand focus = establishNpc(observation, false);
 	if (focus.type != PlayerBotServiceCommandType::None) return focus;
@@ -393,6 +403,11 @@ PlayerBotServiceCommand PlayerBotServiceWorkflow::advanceBank(const PlayerBotSer
 		if (!serviceSession.hasBankDeposit()) serviceSession.beginBankDeposit(observation.money, observation.bankBalance);
 		if (serviceSession.bankTransaction().money == 0) {
 			serviceSession.markBankDepositComplete();
+			if (bankingForSpace) {
+				bankingForSpace = false;
+				npcSession.reset();
+				serviceStage = PlayerBotServiceStage::BuySupplies;
+			}
 			return {PlayerBotServiceCommandType::Wait, PlayerBotServiceOutcome::Success};
 		}
 		if (npcSession.step() == PlayerBotNpcConversationStep::Ready) {
@@ -409,6 +424,11 @@ PlayerBotServiceCommand PlayerBotServiceWorkflow::advanceBank(const PlayerBotSer
 		if (result.result == PlayerBotServiceVerificationResult::Success) {
 			serviceSession.markBankDepositComplete();
 			npcSession.setStep(PlayerBotNpcConversationStep::Ready);
+			if (bankingForSpace) {
+				bankingForSpace = false;
+				npcSession.reset();
+				serviceStage = PlayerBotServiceStage::BuySupplies;
+			}
 			PlayerBotServiceCommand command{PlayerBotServiceCommandType::Wait, PlayerBotServiceOutcome::Success};
 			command.transaction = result.before;
 			command.verification = result;
@@ -633,10 +653,18 @@ PlayerBotServiceCommand PlayerBotServiceWorkflow::advanceImpl(const PlayerBotSer
 			}
 			if (restock[index].amount == 0) continue;
 			const auto [selected, offer] = offers[index];
+			const uint32_t amount = std::min(restock[index].amount, maximumShopTransactionAmount);
+			if (amount > observation.supplies[index].availableSlotUnits &&
+			    observation.money > 0 && !serviceSession.bankDepositComplete() &&
+			    nearestBanker(observation.currentPosition) != nullptr) {
+				bankingForSpace = true;
+				npcSession.reset();
+				serviceStage = PlayerBotServiceStage::Bank;
+				return advanceBank(observation, disposition);
+			}
 			targetProvider(selected->id);
 			PlayerBotServiceCommand focus = establishNpc(observation, true);
 			if (focus.type != PlayerBotServiceCommandType::None) return focus;
-			const uint32_t amount = std::min(restock[index].amount, maximumShopTransactionAmount);
 			const PlayerBotServiceTransaction transaction{offer->itemId, amount, requests[index].itemCount, observation.money,
 				observation.bankBalance, offer->buyPrice, offer->subType};
 			serviceSession.beginShopTransaction(transaction);
