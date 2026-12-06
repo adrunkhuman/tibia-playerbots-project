@@ -320,7 +320,7 @@ function F.login.onLogin(player)
             assert(backpack:addItem(ITEM_GOLD_COIN, incomeRecovery and 6 or reserveRecovery and 39 or 100),
                 "spear fixture could not fund the spare target")
         end
-        assert(player:setBankBalance(reserveRecovery and 0 or 100), "spear fixture could not normalize bank funds")
+        assert(player:setBankBalance(reserveRecovery and 0 or 200), "spear fixture could not normalize bank funds")
         assert(player:getItemCount(F.healthPotionItemId) == 20 and player:getItemCount(F.manaPotionItemId) == 20,
             "spear fixture supplies must be carried, not dropped")
         assert(player:getItemCount(F.spearItemId) == (startupZero and 0 or lastBreaking and 3 or breaking and 2 or 1),

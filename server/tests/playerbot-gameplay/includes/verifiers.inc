@@ -5,7 +5,7 @@ function F.verifyPaladinSpellFixture(playerId, mode, phase, attempts)
     assert(player and not player:isRemoved(), "Bot One disappeared during " .. mode)
     local supply = mode == "paladin_supply_restock"
     if phase == "bootstrap" then
-        local ready = player:getItemCount(F.healthPotionItemId) == 18 and
+        local ready = player:getItemCount(F.healthPotionItemId) == 8 and
             player:getItemCount(F.spearItemId) >= 3 and player:getMoney() + player:getBankBalance() >= 170
         if not ready and attempts > 0 then
             addEvent(F.verifyPaladinSpellFixture, 100, playerId, mode, phase, attempts - 1)
@@ -17,7 +17,7 @@ function F.verifyPaladinSpellFixture(playerId, mode, phase, attempts)
         return
     end
     if phase == "bootstrap_settle" then
-        assert(player:getItemCount(F.healthPotionItemId) == 18 and player:getItemCount(F.spearItemId) >= 3 and
+        assert(player:getItemCount(F.healthPotionItemId) == 8 and player:getItemCount(F.spearItemId) >= 3 and
             player:getMoney() + player:getBankBalance() >= 170 and player:getItemCount(F.manaPotionItemId) == 0,
             "level-8 Paladin bought mana or spent the first-heal budget")
         F.paladinFixtureEvidence(player, mode, "budget_ready")
@@ -729,7 +729,8 @@ function F.verifySpearRestock(playerId, mode, attempts)
     end
     -- Bought spears auto-stack onto the wielded spear, so the whole target is in hand.
     local level = mode == "spear_restock_scaled" and 16 or 8
-    local target = level == 16 and 7 or 3
+    local reserve = mode == "equipment_buy_spear" or mode == "spear_last_break" or mode == "spear_mirrored"
+    local target = reserve and 3 or level == 16 and 7 or 5
     local complete = player:getLevel() == level and hand and hand:getCount() == target and
         player:getItemCount(F.spearItemId) == target
     if mode == "equipment_buy_spear" or mode == "spear_last_break" or mode == "spear_mirrored" then

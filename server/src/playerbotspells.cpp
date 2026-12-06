@@ -321,11 +321,15 @@ uint32_t PlayerBotController::potionStockTarget(const Player& player, uint32_t r
 	const auto snapshot = survivalSnapshot(player);
 	// Keep productive hunt stock until the first heal is eligible. Once it
 	// can be learned, route and productive-stock requirements still override.
-	const bool saveForHealing = !survivalRuntime.preferredHealingSpell(snapshot) &&
+	const bool hasHeal = survivalRuntime.preferredHealingSpell(snapshot) != nullptr;
+	const bool saveForHealing = !hasHeal &&
 	    std::any_of(snapshot.spells.begin(), snapshot.spells.end(), [&](const auto& spell) {
 		return !spell.learned && survivalRuntime.healingSpellWorthLearning(snapshot, spell.name.c_str());
 	});
-	const uint32_t base = saveForHealing ? healthPotionSafetyTarget : healthPotionAmmoTarget;
+	const uint16_t vocationId = player.getVocationId();
+	const bool paladin = vocationId == 3 || vocationId == 7;
+	const uint32_t base = saveForHealing ? healthPotionSafetyTarget :
+	    (paladin && !hasHeal ? paladinPreHealPotionTarget : healthPotionAmmoTarget);
 	return recoveryPotionRestockTargetForReserve(returnReserve, base);
 }
 

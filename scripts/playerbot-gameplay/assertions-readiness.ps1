@@ -330,7 +330,7 @@ function Wait-ForSpearRestockHunt {
 function Assert-SpareSpearEvents {
 	param([string]$Logs, [ValidateSet("restock", "break")][string]$Mode, [ValidateSet(8, 16)][int]$Level = 8)
 
-	$target = $Level -eq 8 ? 3 : 7
+	$target = $Level -eq 8 ? 5 : 7
 	$scenario = $Mode -eq "break" ? "spear_break" : $Level -eq 16 ? "spear_restock_scaled" : "spear_restock"
 	$events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
 	for ($i = 0; $i -lt $events.Count; $i++) { $events[$i] | Add-Member -NotePropertyName log_index -NotePropertyValue $i -Force }
@@ -611,7 +611,7 @@ function Assert-ZeroSpearRecoveryEvents {
 			$_.log_index -lt $service[0].log_index -and
 			@($_.requirements | Where-Object {
 				$_.kind -eq "throwing_weapon" -and $_.item_id -eq 2389 -and $_.ready -eq $false -and
-				$_.count -eq 0 -and $_.restock_target -eq 3
+				$_.count -eq 0 -and $_.restock_target -eq 5
 			}).Count -eq 1
 		})
 		# Lua's independent inventory sample is not a controller event. Every
@@ -643,7 +643,7 @@ function Assert-ZeroSpearRecoveryEvents {
 		$_.log_index -gt $start[0].log_index -and $_.log_index -lt $buy.log_index -and
 		@($_.requirements | Where-Object {
 			$_.kind -eq "throwing_weapon" -and $_.item_id -eq 2389 -and $_.ready -eq $false -and
-			$_.count -eq 0 -and $_.restock_target -eq 3
+			$_.count -eq 0 -and $_.restock_target -eq 5
 		}).Count -eq 1 -and
 		@($_.requirements | Where-Object { $_.name -eq "legal_distance_weapon" -and $_.ready -eq $false }).Count -eq 1
 	})
@@ -659,7 +659,7 @@ function Assert-ZeroSpearRecoveryEvents {
 		$_.log_index -gt $buy.log_index -and -not $_.terminal_reason -and
 		@($_.requirements | Where-Object { $_.required -ne $false -and $_.ready -ne $true }).Count -eq 0 -and
 		@($_.requirements | Where-Object {
-			$_.kind -eq "throwing_weapon" -and $_.item_id -eq 2389 -and $_.count -eq 3 -and $_.restock_target -eq 3 -and $_.ready
+			$_.kind -eq "throwing_weapon" -and $_.item_id -eq 2389 -and $_.count -eq 3 -and $_.restock_target -eq 5 -and $_.ready
 		}).Count -eq 1 -and
 		@($_.requirements | Where-Object {
 			$_.name -eq "legal_distance_weapon" -and $_.ready -and

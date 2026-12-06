@@ -7,7 +7,7 @@ function Assert-PaladinFirstHealBudgetEvents {
 		$_.health_potions -eq 0 -and $_.mana_potions -eq 0 -and $_.money -eq 1000 -and -not $_.learned_light
 	})
 	$ready = @($fixture | Where-Object {
-		$_.phase -eq 'budget_ready' -and $_.level -eq 8 -and $_.health_potions -eq 18 -and
+		$_.phase -eq 'budget_ready' -and $_.level -eq 8 -and $_.health_potions -eq 8 -and
 		$_.spears -ge 3 -and $_.mana_potions -eq 0 -and $_.money -ge 170 -and -not $_.learned_light
 	})
 	$pass = @($fixture | Where-Object { $_.phase -eq 'pass' -and $_.learned_light -and $_.mana_potions -ge 2 })

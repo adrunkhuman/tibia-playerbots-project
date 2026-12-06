@@ -26,6 +26,7 @@ namespace playerbot {
 	inline constexpr uint16_t healthPotionItemId = 7618;
 	inline constexpr uint32_t healthPotionReturnThreshold = 1;
 	inline constexpr uint32_t healthPotionSafetyTarget = 2;
+	inline constexpr uint32_t paladinPreHealPotionTarget = 8;
 	inline constexpr uint32_t healthPotionAmmoTarget = 20;
 	inline constexpr uint32_t healthPotionRestockTarget = healthPotionAmmoTarget;
 	inline constexpr uint32_t preferredFoodCount = 2;

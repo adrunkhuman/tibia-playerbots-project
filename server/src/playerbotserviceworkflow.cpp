@@ -553,11 +553,22 @@ PlayerBotServiceCommand PlayerBotServiceWorkflow::advanceImpl(const PlayerBotSer
 			requests.push_back({count, 0, supply.weight, supply.returnThreshold, supply.restockTarget, supply.safetyFloor});
 			offers.emplace_back(nullptr, nullptr);
 			if (count >= supply.restockTarget) continue;
+			const uint32_t floor = supply.returnThreshold == UINT32_MAX ? 0 :
+			    std::max(supply.safetyFloor, supply.returnThreshold + 1);
+			const bool mandatory = supply.returnThreshold == UINT32_MAX || count < floor;
 			const uint16_t itemId = supply.itemId;
 			const PlayerBotEconomyProvider* selected = offerProvider(itemId, true, observation.currentPosition, catalog);
-			if (!selected) { serviceStage = PlayerBotServiceStage::Failed; return {PlayerBotServiceCommandType::Fail, PlayerBotServiceOutcome::Unavailable}; }
+			if (!selected) {
+				if (!mandatory) continue;
+				serviceStage = PlayerBotServiceStage::Failed;
+				return {PlayerBotServiceCommandType::Fail, PlayerBotServiceOutcome::Unavailable};
+			}
 			auto offer = std::find_if(selected->offers.begin(), selected->offers.end(), [itemId](const auto& value) { return value.itemId == itemId && value.buyPrice != 0; });
-			if (offer == selected->offers.end()) { serviceStage = PlayerBotServiceStage::Failed; return {PlayerBotServiceCommandType::Fail, PlayerBotServiceOutcome::Unavailable}; }
+			if (offer == selected->offers.end()) {
+				if (!mandatory) continue;
+				serviceStage = PlayerBotServiceStage::Failed;
+				return {PlayerBotServiceCommandType::Fail, PlayerBotServiceOutcome::Unavailable};
+			}
 			requests.back().unitPrice = offer->buyPrice;
 			offers.back() = {selected, &*offer};
 		}

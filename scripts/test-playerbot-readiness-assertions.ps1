@@ -105,7 +105,7 @@ $events = @(New-ToolReplenishmentFixture $true); $events[0].item_id = 2120
 Test-ToolReplenishmentFixture $events $true $true
 
 function New-SpareSpearFixture([string]$Mode, [int]$Level = 8) {
-    $target = $Level -eq 8 ? 3 : 7
+    $target = $Level -eq 8 ? 5 : 7
     $scenario = $Mode -eq 'break' ? 'spear_break' : $Level -eq 16 ? 'spear_restock_scaled' : 'spear_restock'
     $events = @(
         @{ event = 'spear_fixture'; source = 'lua_setup_verifier'; scenario = $scenario; phase = 'start'; level = $Level; spears = ($Mode -eq 'break' ? 2 : 1) }
@@ -190,7 +190,7 @@ function New-ZeroSpearFixture([string]$Mode = 'startup', [int]$Price = 10) {
     }
     $events += @{ event = 'combat_readiness'; vocation_id = 3; result = 'recovery'; selected_recovery = 'service'; requirements = @(
         @{ name = 'legal_distance_weapon'; ready = $false; left_item_id = ($mirrored ? 2525 : 0); right_item_id = ($mirrored ? 0 : 2525) }
-        @{ kind = 'throwing_weapon'; item_id = 2389; ready = $false; count = 0; restock_target = 3 }
+        @{ kind = 'throwing_weapon'; item_id = 2389; ready = $false; count = 0; restock_target = 5 }
     ) }
     if ($Mode -eq 'unfunded') {
         $events += @{ event = 'action_result'; action = 'restock'; result = 'deferred'; reason = 'safety_stock_unmet' }
@@ -206,7 +206,7 @@ function New-ZeroSpearFixture([string]$Mode = 'startup', [int]$Price = 10) {
     $events += New-Evidence 'pass' 3 (39 - 3 * $Price)
     $events += @{ event = 'combat_readiness'; vocation_id = 3; result = 'ready'; requirements = @(
         @{ name = 'legal_distance_weapon'; ready = $true; left_item_id = ($mirrored ? 2525 : 2389); right_item_id = ($mirrored ? 2389 : 2525) }
-        @{ kind = 'throwing_weapon'; item_id = 2389; ready = $true; count = 3; restock_target = 3 }
+        @{ kind = 'throwing_weapon'; item_id = 2389; ready = $true; count = 3; restock_target = 5 }
         @{ name = 'armor_loadout'; ready = $true }
         @{ name = 'health_potions'; ready = $true; item_id = 7618; count = 20 }
         @{ name = 'free_capacity'; ready = $true; effective = 90000; minimum = 3000 }
