@@ -61,10 +61,12 @@ template<class Offer> auto playerBotTrainerPriority(const Offer& offer)
 template<class Offer> bool playerBotTrainerOptimisticCanBeat(const Offer& candidate, uint32_t minimumSteps,
                                                             const Offer& incumbent)
 {
+	const bool optimisticPaid = false;
+	const bool incumbentPaid = incumbent.fare != 0;
 	return std::tuple_cat(playerBotTrainerPriority(candidate),
-	           std::tie(minimumSteps, candidate.spellName, candidate.npcId)) <
+	           std::tie(optimisticPaid, minimumSteps, candidate.spellName, candidate.npcId)) <
 	       std::tuple_cat(playerBotTrainerPriority(incumbent),
-	           std::tie(incumbent.route.steps, incumbent.spellName, incumbent.npcId));
+	           std::tie(incumbentPaid, incumbent.route.steps, incumbent.spellName, incumbent.npcId));
 }
 
 // The potion requirement belongs to the discarded proof, not the offer.

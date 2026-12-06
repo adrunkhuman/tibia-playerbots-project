@@ -211,6 +211,23 @@ void localTrainerProofAndRankBound()
 	candidate = incumbent; candidate.npcId = 19;
 	incumbent.route.steps = 1;
 	assert(playerBotTrainerOptimisticCanBeat(candidate, 1, incumbent));
+
+	// A 0-gp walking trainer beats a shorter paid-travel trainer for the same spell.
+	auto paidIncumbent = incumbent;
+	paidIncumbent.npcId = 10;
+	paidIncumbent.fare = 110;
+	paidIncumbent.route.steps = 284;
+	auto freeWalk = incumbent;
+	freeWalk.npcId = 30;
+	freeWalk.fare = 0;
+	freeWalk.route.steps = 350;
+	assert(playerBotTrainerOptimisticCanBeat(freeWalk, 1, paidIncumbent));
+	snapshot.offers = {paidIncumbent, freeWalk};
+	assert(planner.select(snapshot).selectedOfferIndex == 1);
+	// Equal fare still breaks ties by travel steps.
+	freeWalk.fare = 110;
+	snapshot.offers = {paidIncumbent, freeWalk};
+	assert(planner.select(snapshot).selectedOfferIndex == 0);
 }
 
 void discardedRoutePotionReserve()
