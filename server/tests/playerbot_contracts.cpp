@@ -5448,11 +5448,25 @@ void fractionalHuntEconomicsContracts()
 	assert(!std::isfinite(hunt.recoveryNetIncomePerMinute())); // No unknown-price credit.
 	hunt.supplyProfile.kinds.clear();
 	hunt.supplyKindBudgets.clear();
-	hunt.supplyBudget.potionEquivalentDemand = hunt.supplyBudget.expectedPotions = 0;
-	hunt.coinGoldPerMinute = 4.4;
+	// Zero-potion recovery outings whose light damage is covered by free HP above
+	// the 80% return floor must not charge phantom health-potion replacement cost.
 	hunt.supplyRecovery = hunt.routeValidated = true;
 	hunt.supplyBudget.fits = true;
 	hunt.currentHealth = hunt.maximumHealth = 215;
+	hunt.availableHuntSeconds = 700;
+	hunt.estimatedTravelSeconds = 41.9;
+	hunt.estimatedReturnSeconds = 45.05;
+	hunt.coinGoldPerMinute = 0.19;
+	hunt.healthPotionUnitPrice = 45;
+	hunt.supplyBudget.potionEquivalentDemand = 0.1;
+	hunt.supplyBudget.expectedPotions = 0;
+	assert(hunt.recoveryNetIncomePerMinute() > 0 && hunt.recoverySustainable());
+	hunt.supplyBudget.expectedPotions = 1;
+	assert(hunt.recoveryNetIncomePerMinute() < 0 && !hunt.recoverySustainable());
+	hunt.availableHuntSeconds = 60;
+	hunt.estimatedTravelSeconds = hunt.estimatedReturnSeconds = 0;
+	hunt.supplyBudget.potionEquivalentDemand = hunt.supplyBudget.expectedPotions = 0;
+	hunt.coinGoldPerMinute = 4.4;
 	hunt.recoveryPreparationCost = 45;
 	assert(hunt.recoverySustainable());
 	assert(hunt.recoveryPreparationCost == 45); // Admission does not erase spending.
