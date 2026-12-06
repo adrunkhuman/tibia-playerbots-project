@@ -119,6 +119,7 @@ const playerbot::PlayerBotTestPolicy& playerbot::playerBotTestPolicyFromEnvironm
 		                               std::strcmp(gameplayMode, "mainland") != 0 &&
 		                               std::strcmp(gameplayMode, "mainland_reward") != 0 &&
 		                               std::strcmp(gameplayMode, "carlin_local_service") != 0 &&
+		                               std::strcmp(gameplayMode, "passive_blocker") != 0 &&
 		                               std::strcmp(gameplayMode, "readiness_supplies") != 0 &&
 		                               std::strcmp(gameplayMode, "spear_restock") != 0 &&
 		                               std::strcmp(gameplayMode, "spear_restock_scaled") != 0 &&

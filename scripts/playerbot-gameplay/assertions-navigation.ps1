@@ -98,7 +98,7 @@ function Assert-NavigationEvents {
     $blockedRecovery = @($events | Where-Object {
         ($_.event -eq "action_result" -and $_.action -eq "navigate" -and
          $_.result -eq "failed" -and $_.reason -eq "step_result_mismatch") -or
-        ($_.event -eq "navigation_progress" -and $_.result -in @("sidestep", "yield", "pull_back"))
+        ($_.event -eq "navigation_progress" -and $_.result -in @("sidestep", "yield", "push_blocker", "pull_back"))
     })
     if ($blockedRecovery.Count -lt 1) {
         throw "The full navigation test did not exercise temporary blockage recovery."
@@ -252,6 +252,29 @@ function Assert-CarlinServiceRouteEvents {
 	$terminal = @($events | Where-Object { $_.event -eq "terminal" })
 	if ($reached.Count -ne 1 -or $terminal.Count -ne 0) {
 		throw "Carlin service route failed. reached=$($reached.Count), terminal=$($terminal.Count)."
+	}
+}
+
+function Assert-PassiveBlockerEvents {
+	param([string]$Logs)
+
+	if ($Logs -notmatch 'PLAYERBOT_GAMEPLAY_TEST PASSIVE_BLOCKER_START \d+') {
+		throw "Passive blocker failed: missing doorway fixture marker."
+	}
+	$events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
+	$pushes = @($events | Where-Object {
+		$_.event -eq "navigation_progress" -and $_.result -eq "push_blocker" -and $_.blocker -eq "Cat" -and
+		$_.blocked_target.x -eq 32338 -and $_.blocked_target.y -eq 31798 -and $_.blocked_target.z -eq 7
+	})
+	$reached = @($events | Where-Object {
+		$_.event -eq "objective_transition" -and $_.to -eq "deposit_loot"
+	})
+	$terminal = @($events | Where-Object {
+		$_.event -in @("death", "terminal") -or
+		($_.event -eq "lifecycle" -and $_.status -in @("dead", "removed", "recovery_abandoned"))
+	})
+	if ($pushes.Count -lt 1 -or $reached.Count -ne 1 -or $terminal.Count -ne 0) {
+		throw "Passive blocker failed. pushes=$($pushes.Count), reached=$($reached.Count), terminal=$($terminal.Count)."
 	}
 }
 

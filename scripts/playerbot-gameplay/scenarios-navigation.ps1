@@ -24,6 +24,19 @@
 		}
 	}
 
+	if ($FullNavigation -or $selectedScenarios.Contains("passive_blocker")) {
+		Invoke-Scenario -Name "passive_blocker" -DefaultTimeoutSeconds 60 -Body {
+			Invoke-Compose down --volumes --remove-orphans
+			$env:PLAYERBOT_GAMEPLAY_MODE = "passive_blocker"
+			Invoke-Compose up --detach
+			Wait-ForLog -Pattern 'PLAYERBOT_GAMEPLAY_TEST PASSIVE_BLOCKER_START' | Out-Null
+			$routeLogs = Wait-ForPlayerbotEvent -Predicate {
+				$_.event -eq "objective_transition" -and $_.to -eq "deposit_loot"
+			}
+			Assert-PassiveBlockerEvents -Logs $routeLogs
+		}
+	}
+
 	if ($FullNavigation -or $selectedScenarios.Contains("transit_return")) {
 		Invoke-Scenario -Name "transit_return" -DefaultTimeoutSeconds 60 -Body {
 			Invoke-Compose down --volumes --remove-orphans

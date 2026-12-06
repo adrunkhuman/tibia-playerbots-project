@@ -16,7 +16,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <ostream>
+#include <tuple>
+#include <vector>
 
 #include "position.h"
 
@@ -25,6 +28,7 @@ namespace playerbot {
 	// brief so a passing creature does not leave a 10 s ghost wall behind.
 	inline constexpr std::chrono::seconds creatureBlockSuppression(2);
 	inline constexpr uint32_t localBlockerYieldTicks = 2;
+	inline constexpr uint32_t localBlockerMaxPushes = 2;
 	inline constexpr uint32_t localBlockerMaxPullBacks = 2;
 
 	inline bool isCreatureBlockCause(const char* cause)
@@ -51,10 +55,53 @@ namespace playerbot {
 
 enum class PlayerBotLocalBlockerAction : uint8_t {
 	Yield,    // Pause briefly (1-2 ticks) without bumping or dropping the route.
-	PullBack, // Step into wider safe space to lure a chaser out of a 1-tile choke.
+	Push,     // Push a pushable non-hostile creature 1 tile aside via normal creature move.
+	PullBack, // Step into wider safe space to lure a chaser or give an unpushable blocker room.
 	Detour,   // Suppress the blocked tile briefly (2 s) and replan / fall back to combat.
 	Breakout, // Boxed in (zero free adjacent tiles): trigger immediate combat breakout.
 };
+
+struct PlayerBotPushCandidate {
+	Position position;
+	uint32_t freeNeighbors = 0;
+};
+
+// Choose a legal adjacent tile to push a blocking passive creature aside (#268).
+// Prefer tiles off the bot's next planned step, with more open room so the
+// creature is less likely to step straight back into the doorway, and further
+// from the bot's current position.
+inline std::optional<Position> playerBotChoosePushDestination(
+    const Position& playerPosition, const Position& blockerPosition,
+    const std::optional<Position>& nextStepPosition,
+    const std::vector<PlayerBotPushCandidate>& candidates)
+{
+	const PlayerBotPushCandidate* best = nullptr;
+	auto rank = [&](const PlayerBotPushCandidate& candidate) {
+		const bool avoidsNextStep = !nextStepPosition || candidate.position != *nextStepPosition;
+		const uint32_t distanceFromPlayer = std::max(
+		    Position::getDistanceX(playerPosition, candidate.position),
+		    Position::getDistanceY(playerPosition, candidate.position));
+		return std::make_tuple(avoidsNextStep ? 1 : 0, candidate.freeNeighbors, distanceFromPlayer);
+	};
+	for (const PlayerBotPushCandidate& candidate : candidates) {
+		if (candidate.position == playerPosition || candidate.position == blockerPosition) {
+			continue;
+		}
+		if (!best) {
+			best = &candidate;
+			continue;
+		}
+		const auto candRank = rank(candidate);
+		const auto bestRank = rank(*best);
+		if (candRank > bestRank ||
+		    (candRank == bestRank &&
+		     std::tie(candidate.position.z, candidate.position.y, candidate.position.x) <
+		     std::tie(best->position.z, best->position.y, best->position.x))) {
+			best = &candidate;
+		}
+	}
+	return best ? std::optional<Position>(best->position) : std::nullopt;
+}
 
 struct PlayerBotLocalBlockerObservation {
 	Position currentPosition;
@@ -63,9 +110,11 @@ struct PlayerBotLocalBlockerObservation {
 	bool hasFreeNeighbor = true;
 	bool hasPullBackTile = false;
 	uint32_t goalDistance = 0;
+	bool canPushBlocker = false;
+	bool passivePullBackAllowed = false;
 };
 
-// Pure local creature-blocker policy for organic corridor movement (#298).
+// Pure local creature-blocker policy for organic corridor movement (#298, #268).
 class PlayerBotLocalBlockerPolicy
 {
 	public:
@@ -73,6 +122,7 @@ class PlayerBotLocalBlockerPolicy
 		{
 			tracked = false;
 			yieldCount = 0;
+			pushCount = 0;
 			pullBackCount = 0;
 			bestGoalDistance = std::numeric_limits<uint32_t>::max();
 		}
@@ -83,6 +133,7 @@ class PlayerBotLocalBlockerPolicy
 			tracked = false;
 			if (goalDistance < bestGoalDistance) {
 				bestGoalDistance = goalDistance;
+				pushCount = 0;
 				pullBackCount = 0;
 			}
 		}
@@ -91,11 +142,17 @@ class PlayerBotLocalBlockerPolicy
 		{
 			if (observation.goalDistance < bestGoalDistance) {
 				bestGoalDistance = observation.goalDistance;
+				pushCount = 0;
 				pullBackCount = 0;
 			}
 			if (!observation.hasFreeNeighbor) {
 				yieldCount = 0;
 				tracked = false;
+				if (!observation.hostileAttacker && observation.canPushBlocker &&
+				    pushCount < playerbot::localBlockerMaxPushes) {
+					++pushCount;
+					return PlayerBotLocalBlockerAction::Push;
+				}
 				return PlayerBotLocalBlockerAction::Breakout;
 			}
 			const bool sameBlock = tracked &&
@@ -114,7 +171,13 @@ class PlayerBotLocalBlockerPolicy
 			}
 			yieldCount = 0;
 			tracked = false;
-			if (observation.hostileAttacker && observation.hasPullBackTile &&
+			if (!observation.hostileAttacker && observation.canPushBlocker &&
+			    pushCount < playerbot::localBlockerMaxPushes) {
+				++pushCount;
+				return PlayerBotLocalBlockerAction::Push;
+			}
+			if ((observation.hostileAttacker || observation.passivePullBackAllowed) &&
+			    observation.hasPullBackTile &&
 			    pullBackCount < playerbot::localBlockerMaxPullBacks) {
 				++pullBackCount;
 				return PlayerBotLocalBlockerAction::PullBack;
@@ -123,6 +186,7 @@ class PlayerBotLocalBlockerPolicy
 		}
 
 		uint32_t currentYieldCount() const { return yieldCount; }
+		uint32_t currentPushCount() const { return pushCount; }
 		uint32_t currentPullBackCount() const { return pullBackCount; }
 
 	private:
@@ -130,6 +194,7 @@ class PlayerBotLocalBlockerPolicy
 		Position trackedPosition;
 		Position trackedTarget;
 		uint32_t yieldCount = 0;
+		uint32_t pushCount = 0;
 		uint32_t pullBackCount = 0;
 		uint32_t bestGoalDistance = std::numeric_limits<uint32_t>::max();
 };

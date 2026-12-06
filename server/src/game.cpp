@@ -676,6 +676,34 @@ void Game::playerMoveThing(uint32_t playerId, const Position& fromPos,
 	}
 }
 
+void Game::playerRequestMoveCreature(uint32_t playerId, uint32_t movingCreatureId, const Position& toPos)
+{
+	Player* player = getPlayerByID(playerId);
+	if (!player) {
+		return;
+	}
+
+	Creature* movingCreature = getCreatureByID(movingCreatureId);
+	if (!movingCreature) {
+		return;
+	}
+
+	Tile* tile = map.getTile(toPos);
+	if (!tile) {
+		player->sendCancelMessage(RETURNVALUE_NOTPOSSIBLE);
+		return;
+	}
+
+	if (Position::areInRange<1, 1, 0>(movingCreature->getPosition(), player->getPosition())) {
+		SchedulerTask* task = createSchedulerTask(MOVE_CREATURE_INTERVAL,
+		                      std::bind(&Game::playerMoveCreatureByID, this, player->getID(),
+		                                movingCreature->getID(), movingCreature->getPosition(), tile->getPosition()));
+		player->setNextActionTask(task);
+	} else {
+		playerMoveCreature(player, movingCreature, movingCreature->getPosition(), tile);
+	}
+}
+
 void Game::playerMoveCreatureByID(uint32_t playerId, uint32_t movingCreatureId, const Position& movingCreatureOrigPos, const Position& toPos)
 {
 	Player* player = getPlayerByID(playerId);
