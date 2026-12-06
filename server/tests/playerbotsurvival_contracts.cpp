@@ -1,5 +1,6 @@
 // Real survival runtime policy checks; see playerbotsurvival_contracts.sh.
 #include "playerbotsurvivalruntime.h"
+#include "playerbotinventorypolicy.h"
 #include "playerbotsupplyrecovery.h"
 #include "playerbotsupplypolicy.h"
 
@@ -645,6 +646,50 @@ void healingCalibrationProgression()
 		assert(outcome->rankingEstimate > 19 && outcome->rankingEstimate < 19.5);
 	}
 }
+void foodDurationBounds()
+{
+	// Matches server/data/actions/scripts/other/food.lua (units * 12s, full at >= 1200s).
+	assert(playerbot::foodDurationSeconds(2666) == 180); // meat
+	assert(playerbot::foodDurationSeconds(2671) == 360); // ham
+	assert(playerbot::foodDurationSeconds(2672) == 720); // dragon ham
+	assert(playerbot::foodDurationSeconds(2696) == 108); // cheese
+	assert(playerbot::foodDurationSeconds(5678) == 96);  // tortoise egg
+	assert(playerbot::foodDurationSeconds(9111) == 0);   // garlic bread (0 nutrition)
+	assert(playerbot::foodDurationSeconds(9116) == 0);   // garlic cookie (0 nutrition)
+	assert(playerbot::foodDurationSeconds(9996) == 0);   // banana chocolate shake (0 nutrition)
+	assert(playerbot::foodDurationSeconds(10454) == 0);  // headache pill (0 nutrition)
+
+	// Exact 1200s fullness boundary: meat (180s) fits at 1019s, full at 1020s;
+	// ham (360s) fits at 839s, full at 840s.
+	assert(playerbot::canEatFood(1019999, 2666));
+	assert(!playerbot::canEatFood(1020000, 2666));
+	assert(playerbot::canEatFood(839999, 2671));
+	assert(!playerbot::canEatFood(840000, 2671));
+
+	auto state = snapshot();
+	state.foodItemId = 2666;
+	state.foodClientId = 2666;
+	state.foodCount = 2;
+	state.foodTicks = 1020000; // Meat must not be attempted once >= 1020s.
+	PlayerBotSurvivalRuntime meatRuntime;
+	assert(meatRuntime.decideFood(state, now).type == Command::None);
+
+	state.foodItemId = 2671;
+	state.foodClientId = 2671;
+	state.foodTicks = 900000; // Ham (360s) must not be attempted at 900s (900 + 360 >= 1200).
+	PlayerBotSurvivalRuntime hamRuntime;
+	assert(hamRuntime.decideFood(state, now).type == Command::None);
+
+	// At 839s ham is attempted; if ticks rise past 840s before verification, verify as Full, not Failed.
+	state.foodTicks = 839000;
+	auto cmd = hamRuntime.decideFood(state, now);
+	assert(cmd.type == Command::UseFood && cmd.itemId == 2671);
+	state.pendingFoodCount = state.foodCount;
+	state.foodTicks = 840000;
+	cmd = hamRuntime.decideFood(state, now + std::chrono::seconds(1));
+	assert(cmd.foodVerification && cmd.foodVerification->result == PlayerBotFoodVerificationResult::Full);
+}
+
 void recoveryOutingSurvival()
 {
 	auto state = snapshot();
@@ -666,6 +711,7 @@ void recoveryOutingSurvival()
 
 int main()
 {
+	foodDurationBounds();
 	recoveryOutingSurvival();
 	spellFirstAndCriticalOverride();
 	percentageBoundaries();

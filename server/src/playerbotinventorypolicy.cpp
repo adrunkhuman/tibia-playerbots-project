@@ -52,15 +52,7 @@ uint64_t PlayerBotInventoryPolicy::desiredCarriedGold(const Player& player) cons
 
 bool PlayerBotInventoryPolicy::isFoodItem(uint16_t itemId)
 {
-	return itemId == 2362 || (itemId >= 2666 && itemId <= 2691) || (itemId >= 2695 && itemId <= 2696) ||
-	       (itemId >= 2787 && itemId <= 2796) || itemId == 5097 || itemId == 6125 ||
-	       (itemId >= 6278 && itemId <= 6279) || (itemId >= 6393 && itemId <= 6394) || itemId == 6501 ||
-	       (itemId >= 6541 && itemId <= 6545) || itemId == 6569 || itemId == 6574 ||
-	       (itemId >= 7158 && itemId <= 7159) || (itemId >= 7372 && itemId <= 7377) ||
-	       (itemId >= 7909 && itemId <= 7910) || itemId == 7963 || itemId == 8112 ||
-	       (itemId >= 8838 && itemId <= 8845) || itemId == 8847 || itemId == 9005 || itemId == 9114 ||
-	       itemId == 11246 || itemId == 11370 || itemId == 11429 ||
-	       (itemId >= 12415 && itemId <= 12418) || (itemId >= 12637 && itemId <= 12639);
+	return playerbot::foodDurationSeconds(itemId) > 0;
 }
 
 bool PlayerBotInventoryPolicy::isCurrencyItem(uint16_t itemId)

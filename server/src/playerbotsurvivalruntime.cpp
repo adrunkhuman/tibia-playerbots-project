@@ -17,8 +17,6 @@ namespace {
 	constexpr int32_t healingHealthPercent = 60;
 	// Provisional rescue threshold: do not delay direct healing for mana or training.
 	constexpr int32_t criticalHealthPercent = 30;
-	constexpr int32_t meatFoodTicks = 108000;
-	constexpr int32_t maximumFoodSeconds = 1200;
 	constexpr uint32_t maximumEatFailures = 3;
 	constexpr uint32_t minimumHasteRouteSteps = 20;
 	constexpr auto retryDelay = std::chrono::seconds(2);
@@ -249,12 +247,13 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideFood(const PlayerBotSur
 {
 	PlayerBotSurvivalCommand command;
 	if (snapshot.lootMovePending) return command;
-	const bool canEat = snapshot.foodTicks / 1000 + meatFoodTicks / 1000 < maximumFoodSeconds;
 	if (const PlayerBotFoodAttempt* pending = recovery.pendingFood()) {
+		const bool pendingFits = playerbot::canEatFood(snapshot.foodTicks, pending->itemId);
 		command.foodVerification = recovery.verifyFood(snapshot.pendingFoodCount,
-		    snapshot.foodTicks, canEat, now, maximumEatFailures, std::chrono::seconds(5), foodCooldown);
+		    snapshot.foodTicks, pendingFits, now, maximumEatFailures, std::chrono::seconds(5), foodCooldown);
 	}
-	if (!recovery.canRetryFood(now) || !canEat || snapshot.foodClientId == 0) return command;
+	const bool canEat = snapshot.foodClientId != 0 && playerbot::canEatFood(snapshot.foodTicks, snapshot.foodItemId);
+	if (!recovery.canRetryFood(now) || !canEat) return command;
 	if (!snapshot.canDoAction) {
 		command.type = PlayerBotSurvivalCommandType::Wait;
 		return command;
