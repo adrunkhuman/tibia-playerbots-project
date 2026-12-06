@@ -6063,11 +6063,112 @@ void typedStockOptimisticXpContracts()
 	}
 }
 
+void recoveryThrowingReplenishAndHealthPreparationContracts()
+{
+	// Mid-hunt recovery throwing-weapon replenishment allows re-equipping the
+	// same breakable distance weapon from backpack without aborting the outing.
+	assert(playerBotRecoveryThrowingWeaponDepleted(0, 2389, true, 2530, 2530, true));
+	assert(!playerBotRecoveryThrowingWeaponDepleted(0, 2389, true, 2530, 2530, false));
+	assert(!playerBotRecoveryThrowingWeaponDepleted(0, 2384, false, 2530, 2530, true));
+	assert(!playerBotRecoveryThrowingWeaponDepleted(0, 2389, true, 0, 2530, true));
+	assert(!playerBotRecoveryThrowingWeaponDepleted(2389, 2389, true, 2530, 2530, true));
+
+	// A supply-recovery scan with zero immediately sustainable regions at
+	// wounded HP must admit health/food-preparable candidates to route proof,
+	// stop after one proven preparation requirement, and never let preparable
+	// fallbacks beat a validated executable region.
+	auto makePreparable = [](uint32_t id, Position destination) {
+		PlayerBotHuntRegion region;
+		region.id = id;
+		region.atlasVariantId = id;
+		region.destination = destination;
+		region.reachable = true;
+		region.suitable = false;
+		region.supplyRecovery = true;
+		region.coinGoldPerMinute = 5.0;
+		region.experiencePerMinute = 100.0;
+		region.combatFraction = 0.5;
+		region.predictedFightSeconds = 20.0;
+		region.expectedDamagePerSecond = 0.5; // 40s hunt = 20 HP: fails at 167/195 (11 HP free), fits at 195/195 (39 HP free)
+		region.currentHealth = 167;
+		region.maximumHealth = 195;
+		region.maximumHuntSeconds = region.availableHuntSeconds = 600;
+		region.supplyProfile.potions = 0;
+		region.supplyProfile.potionHealing = 125;
+		region.supplyProfile.regenerationSeconds = 0;
+		region.fitSupplyWindow(0, true);
+		assert(!region.recoverySustainable());
+		const auto prep = region.healthPreparation(0);
+		assert(prep && prep->kind == PlayerBotRequirementKind::HealthRegeneration && prep->health > 167 && prep->health <= 195);
+		region.recoveryHealthPreparable = true;
+		region.rejectionReason = "recovery_hunt_not_sustainable";
+		return region;
+	};
+
+	const auto first = makePreparable(1, Position(100, 100, 7));
+	const auto second = makePreparable(2, Position(110, 100, 7));
+	std::vector<PlayerBotHuntRegion> regions{first, second};
+	assert(!playerBotHuntScopeExhausted(regions));
+	const auto routeCandidates = playerBotHuntRouteCandidates(regions);
+	assert(routeCandidates.size() == 2);
+	assert(routeCandidates[0].suitable && routeCandidates[0].recoveryHealthPreparable);
+
+	PlayerBotHuntRouteSelection selection(routeCandidates);
+	const auto outbound = selection.next();
+	assert(outbound.stage == PlayerBotHuntRouteStage::Outbound && outbound.to == first.destination);
+	PlayerBotHuntRouteObservation okOutbound;
+	okOutbound.reached = true;
+	okOutbound.steps = 10;
+	okOutbound.travelSeconds = 5;
+	okOutbound.huntDurationSeconds = 600;
+	okOutbound.staminaMultiplier = 1.0;
+	okOutbound.approaches = {Position(90, 100, 7)};
+	assert(selection.observe(outbound, okOutbound).accepted);
+
+	const auto depot = selection.next();
+	assert(depot.stage == PlayerBotHuntRouteStage::Depot);
+	PlayerBotHuntRouteObservation okDepot;
+	okDepot.reached = true;
+	okDepot.steps = 10;
+	okDepot.travelSeconds = 5;
+	okDepot.supplyProfile = first.supplyProfile;
+	okDepot.funds = 32;
+	assert(selection.observe(depot, okDepot).accepted);
+
+	const auto finalReq = selection.next();
+	assert(finalReq.stage == PlayerBotHuntRouteStage::Final);
+	PlayerBotHuntRouteObservation okFinal;
+	okFinal.reached = true;
+	okFinal.supplyProfile = first.supplyProfile;
+	okFinal.funds = 32;
+	const auto afterFirst = selection.observe(finalReq, okFinal);
+	assert(afterFirst.accepted && !afterFirst.terminal);
+
+	// After proving one safe, affordable preparation requirement, the second
+	// preparable-only fallback is skipped and selection finishes immediately.
+	const auto doneReq = selection.next();
+	assert(doneReq.stage == PlayerBotHuntRouteStage::Done);
+	const auto terminal = selection.observe(doneReq, {});
+	assert(terminal.terminal && terminal.outcome == PlayerBotHuntRouteOutcome::NeedsPreparation);
+	assert(terminal.readiness.requirement && terminal.readiness.requirement->kind == PlayerBotRequirementKind::HealthRegeneration);
+
+	// An immediately sustainable validated region strictly prunes preparable fallbacks.
+	PlayerBotHuntRegion executable = first;
+	executable.currentHealth = 195;
+	executable.recoveryHealthPreparable = false;
+	executable.suitable = true;
+	executable.fitSupplyWindow(0, false);
+	executable.routeValidated = true;
+	assert(executable.recoverySustainable());
+	assert(!playerBotHuntCandidateCanBeatValidated(routeCandidates[0], executable));
+}
+
 int main()
 {
 	typedStockOptimisticXpContracts();
 	frozenHuntEconomicRankingContracts();
 	optimisticCoarseSupplyAdmissionContracts();
+	recoveryThrowingReplenishAndHealthPreparationContracts();
 	recoveryAlternativeContracts();
 	productiveHuntTripContracts();
 	fractionalHuntEconomicsContracts();

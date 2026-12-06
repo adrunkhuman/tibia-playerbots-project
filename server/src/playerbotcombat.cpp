@@ -2514,6 +2514,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 		recoveryEquipment->target = recoveryLoadoutCatalog[selected.recoveryLoadoutId - 1];
 		recoveryEquipment->supplies = selected.supplyProfile;
 		recoveryEquipment->switching = true;
+		recoveryEquipment->replenishing = false;
 		recoveryEquipment->attempts = 0;
 		recoveryWeaponPlanning = false;
 		emit("recovery_loadout", position, "\"result\":\"selected\",\"loadout_id\":" +

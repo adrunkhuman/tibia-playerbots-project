@@ -934,7 +934,10 @@ namespace {
 		// in economic scoring, but defer transit supply demand to live routes.
 		region.fitSupplyWindow(planningProfile.supply.reserve, true);
 		region.freezeEconomicKey();
+		region.recoveryHealthPreparable = false;
 		if (!region.recoverySustainable()) {
+			region.recoveryHealthPreparable = region.suitable &&
+			    region.healthPreparation(planningProfile.supply.reserve).has_value();
 			region.suitable = false;
 			region.rejectionReason = "recovery_hunt_not_sustainable";
 		}

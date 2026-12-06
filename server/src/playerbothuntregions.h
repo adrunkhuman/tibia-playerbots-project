@@ -267,6 +267,7 @@ struct PlayerBotHuntRegion {
 	uint32_t routeDangerCost = 0;
 	double maximumRouteDanger = 0;
 	bool suitable = false;
+	bool recoveryHealthPreparable = false;
 	bool reachable = false;
 	bool topologyReachable = false;
 	bool transportPlausible = true;
@@ -463,7 +464,10 @@ struct PlayerBotHuntRegion {
 	// lower the recovery floor or invent regeneration from a prospective meal.
 	std::optional<PlayerBotPreparationRequirement> healthPreparation(uint32_t reserve) const
 	{
-		if (!supplyRecovery || maximumHealth <= 0 || (productiveWindow() && supplyBudget.fits)) return std::nullopt;
+		const int32_t requiredHealth = static_cast<int32_t>(playerBotSupplyRecoveryRequiredHealth(std::max(0, maximumHealth)));
+		if (!supplyRecovery || maximumHealth <= 0 ||
+		    (productiveWindow() && supplyBudget.fits && currentHealth >= requiredHealth))
+			return std::nullopt;
 		const bool typedFit = std::all_of(supplyKindBudgets.begin(), supplyKindBudgets.end(),
 		    [](const auto& budget) { return budget.fits; });
 		const double fraction = std::clamp(combatFraction, 0.0, 1.0);
@@ -739,6 +743,9 @@ inline bool playerBotPreferHuntRegion(const PlayerBotHuntRegion& left, const Pla
 	const bool leftAvailable = left.suitable && left.reachable;
 	const bool rightAvailable = right.suitable && right.reachable;
 	if (leftAvailable != rightAvailable) return leftAvailable;
+	const bool leftPreparable = left.recoveryHealthPreparable && left.reachable;
+	const bool rightPreparable = right.recoveryHealthPreparable && right.reachable;
+	if (leftPreparable != rightPreparable) return leftPreparable;
 	// Spending the whole outing on travel is not a free, supply-fitting hunt.
 	const bool leftProductive = left.productiveWindow();
 	const bool rightProductive = right.productiveWindow();
@@ -969,6 +976,17 @@ inline std::vector<PlayerBotHuntRegion> playerBotHuntRouteCandidates(
 	for (const PlayerBotHuntRegion& region : orderedRegions) {
 		if (region.suitable && region.reachable) result.push_back(region);
 	}
+	// Admit health/regeneration-preparable recovery candidates strictly after
+	// immediately sustainable ones so route selection can prove a safe outing
+	// and request resting or food instead of hitting scope exhaustion.
+	for (const PlayerBotHuntRegion& region : orderedRegions) {
+		if (!region.suitable && region.reachable && region.recoveryHealthPreparable) {
+			PlayerBotHuntRegion preparable = region;
+			preparable.suitable = true;
+			preparable.rejectionReason.clear();
+			result.push_back(std::move(preparable));
+		}
+	}
 	return result;
 }
 
@@ -1011,7 +1029,7 @@ inline double playerBotHuntOptimisticFittingExperience(const PlayerBotHuntRegion
 inline bool playerBotHuntCandidateCanBeatValidated(
     const PlayerBotHuntRegion& candidate, const PlayerBotHuntRegion& validated)
 {
-	if (!candidate.suitable || !candidate.reachable) return false;
+	if (!candidate.suitable || !candidate.reachable || candidate.recoveryHealthPreparable) return false;
 	// An unproductive incumbent must not prune a useful fallback. Only compare
 	// upper bounds after both productivity and supply preference tiers are met.
 	if (!validated.productiveWindow() || !validated.supplyBudget.fits) return true;
@@ -1066,7 +1084,7 @@ inline const char* playerBotHuntSelectionRule(const PlayerBotHuntRegion& region)
 inline bool playerBotHuntScopeExhausted(const std::vector<PlayerBotHuntRegion>& regions)
 {
 	return std::none_of(regions.begin(), regions.end(), [](const PlayerBotHuntRegion& region) {
-		return region.suitable && region.reachable;
+		return region.reachable && (region.suitable || region.recoveryHealthPreparable);
 	});
 }
 
