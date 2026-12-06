@@ -3,6 +3,7 @@ services:
     environment:
       PLAYERBOT_SEED_BOT_TWO: "false"
       PLAYERBOT_SEED_PALADINS: "false"
+      PLAYERBOT_SEED_MAGES: "false"
 
   server:
     environment:

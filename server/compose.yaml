@@ -30,6 +30,7 @@ services:
       MYSQL_PWD: angelion
       PLAYERBOT_SEED_BOT_TWO: "true"
       PLAYERBOT_SEED_PALADINS: "true"
+      PLAYERBOT_SEED_MAGES: "true"
     command:
       - sh
       - -c
@@ -55,8 +56,16 @@ services:
           true|false) ;;
           *) echo "Invalid PLAYERBOT_SEED_PALADINS value." >&2; exit 1 ;;
         esac
+        case "$$PLAYERBOT_SEED_MAGES" in
+          true|false) ;;
+          *) echo "Invalid PLAYERBOT_SEED_MAGES value." >&2; exit 1 ;;
+        esac
         if [ "$$PLAYERBOT_SEED_BOT_TWO" = false ] && [ "$$PLAYERBOT_SEED_PALADINS" = true ]; then
           echo "Single-bot fixtures must disable PLAYERBOT_SEED_PALADINS as well." >&2
+          exit 1
+        fi
+        if [ "$$PLAYERBOT_SEED_MAGES" = true ] && { [ "$$PLAYERBOT_SEED_BOT_TWO" = false ] || [ "$$PLAYERBOT_SEED_PALADINS" = false ]; }; then
+          echo "Reduced-roster fixtures must disable PLAYERBOT_SEED_MAGES as well." >&2
           exit 1
         fi
         mariadb --host=database --user=angelion angelion < /schema/insertPlayerbots.sql
@@ -70,6 +79,12 @@ services:
           verify_bot 'Bot Three' 'bot-three'
           mariadb --host=database --user=angelion angelion < /schema/insertBotFour.sql
           verify_bot 'Bot Four' 'bot-four'
+        fi
+        if [ "$$PLAYERBOT_SEED_MAGES" = true ]; then
+          mariadb --host=database --user=angelion angelion < /schema/insertBotFive.sql
+          verify_bot 'Bot Five' 'bot-five'
+          mariadb --host=database --user=angelion angelion < /schema/insertBotSix.sql
+          verify_bot 'Bot Six' 'bot-six'
         else
           roster_count="$$(mariadb --host=database --user=angelion --batch --skip-column-names angelion -e '
             SELECT COUNT(*) FROM player_bots;
@@ -79,8 +94,13 @@ services:
               echo "Single-bot fixture requires only Bot One registered; use a fresh disposable database volume." >&2
               exit 1
             fi
-          elif [ "$$roster_count" != "2" ]; then
-            echo "Two-bot fixture requires only Bot One and Bot Two registered; use a fresh disposable database volume." >&2
+          elif [ "$$PLAYERBOT_SEED_PALADINS" = false ]; then
+            if [ "$$roster_count" != "2" ]; then
+              echo "Two-bot fixture requires only Bot One and Bot Two registered; use a fresh disposable database volume." >&2
+              exit 1
+            fi
+          elif [ "$$roster_count" != "4" ]; then
+            echo "Four-bot fixture requires only Bot One through Bot Four registered; use a fresh disposable database volume." >&2
             exit 1
           fi
         fi
@@ -90,6 +110,8 @@ services:
       - ./schema/insertBotTwo.sql:/schema/insertBotTwo.sql:ro
       - ./schema/insertBotThree.sql:/schema/insertBotThree.sql:ro
       - ./schema/insertBotFour.sql:/schema/insertBotFour.sql:ro
+      - ./schema/insertBotFive.sql:/schema/insertBotFive.sql:ro
+      - ./schema/insertBotSix.sql:/schema/insertBotSix.sql:ro
 
   server:
     build: .
