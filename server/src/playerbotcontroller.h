@@ -29,6 +29,7 @@
 #include "playerbotequipmentpolicy.h"
 #include "playerbotequipmentadapter.h"
 #include "playerbotinventorypolicy.h"
+#include "playerbotlocalblocker.h"
 #include "playerbotnavigationruntime.h"
 #include "playerbotselllootfilter.h"
 #include "playerbottopology.h"
@@ -452,6 +453,12 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		bool executeNavigationStep(Player* player, const PlayerBotNavigationStep& step);
 		std::optional<PlayerBotNavigationStep> sidestepBlockedMove(Player& player, const Position& currentPosition,
 		                                                            const PlayerBotNavigationStep& blocked);
+		bool hasFreeWalkableNeighbor(Player& player, const Position& currentPosition) const;
+		bool originBlockedByCreatures(Player& player, const Position& currentPosition,
+		                              const std::set<Position>& blockedPositions) const;
+		std::optional<PlayerBotNavigationStep> selectPullBackStep(Player& player, const Position& currentPosition,
+		                                                          const Position& blockedTarget,
+		                                                          const PlayerBotNavigationRiskProfile* risk) const;
 		PlayerBotNavigationRoutePlan planNavigationRoute(Player& player, const Position& destination,
 		                                                const std::set<Position>& blockedPositions = {},
 		                                                uint64_t maximumExpandedNodes = playerBotNavigationMaximumExpandedNodes,
@@ -940,6 +947,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 			const char* cause = "none";
 			std::string blocker;
 		} lastStepFailure;
+		PlayerBotLocalBlockerPolicy localBlockerPolicy;
 		// Retargets a boarding step whose captain wandered since planning.
 		PlayerBotApproach boardingApproach;
 		uint32_t boardingApproachNpcId = 0;

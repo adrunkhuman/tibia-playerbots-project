@@ -2395,6 +2395,16 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 	const char* lastPlannerKind = "none";
 	const char* lastDangerEvidence = "unknown";
 	const char* lastSafetyVerdict = "unknown";
+	if (command.type == PlayerBotDepotCommandType::ValidateRoute && command.snapshot.hasRouteCandidate &&
+	    !fixtureDepot.synthetic &&
+	    originBlockedByCreatures(player, currentPosition, navigationRuntime.activeBlockedPositions(now))) {
+		if (depotWorkflow.approach().blocked() == PlayerBotApproachVerdict::Wait) {
+			huntCoordinator.observeTransitMovementFailure(currentPosition);
+			emitDepotDiscovery(DepotTelemetry::Result::Progress, currentPosition, "origin_blocked");
+			schedule(blockedRouteRetryInterval);
+			return false;
+		}
+	}
 	while (command.type == PlayerBotDepotCommandType::ValidateRoute && command.snapshot.hasRouteCandidate &&
 	       routeValidations < depotRouteValidationsPerDecision) {
 		auto& budget = playerBotHuntPlanningBudget();
@@ -2667,23 +2677,25 @@ bool PlayerBotController::depotApproachStalled(Player& player, const Position& c
 	// Without a navigation outcome, runtime counters may still describe an
 	// earlier goal. Depot suppression is short; occupancy ordering, not
 	// suppression, keeps a rescan from selecting the same approach again.
+	const bool nearApproach = Position::areInRange<7, 5, 0>(currentPosition, approach);
 	const bool stalled = navigation && (navigation->oscillation ||
 	                                    navigation->stepFailureCount >= maximumRepeatedNavigationStepFailures);
 	const char* reason = navigation && navigationRuntime.fixedTargetRouteFailureCount() != 0 ? "route_unavailable" :
 	    stalled ? "navigation_stalled" :
-	    Position::areInRange<7, 5, 0>(currentPosition, approach) && depotApproachOccupied(player, approach) ?
+	    nearApproach && depotApproachOccupied(player, approach) ?
 	        "approach_occupied" : nullptr;
-	if (!reason) return false;
-	// Walking already sidestepped and replanning detours around the blocked
-	// tile. Wait out a creature on the path within the shared bound.
-	// Oscillation may follow an older step failure; only repeated failed steps
-	// name their current blocker.
-	const char* cause = lastStepFailure.cause;
-	if (std::strcmp(reason, "navigation_stalled") == 0 &&
-	    navigation->stepFailureCount >= maximumRepeatedNavigationStepFailures &&
-	    (!std::strcmp(cause, "monster") || !std::strcmp(cause, "player") || !std::strcmp(cause, "npc") ||
-	     !std::strcmp(cause, "creature"))) {
+	const bool localWait = navigation && navigation->localCreatureWait;
+	if (!reason && !localWait) return false;
+	if (localWait) {
+		return true;
+	}
+	// Walking already sidestepped, yielded, or pulled back; a local creature
+	// obstruction far from the depot locker must not reject that locker and
+	// trigger a full-world depot_discovery rescan (#298).
+	const bool boxedIn = !hasFreeWalkableNeighbor(player, currentPosition);
+	if (playerbot::depotFailureIsLocalCreatureBlock(reason, lastStepFailure.cause, nearApproach, boxedIn, false)) {
 		if (shared.blocked() == PlayerBotApproachVerdict::Wait) {
+			navigationRuntime.clearFixedTargetFailures();
 			emitApproachResult("depot", "waiting", "route_blocked", currentPosition, 0, approach,
 			                   ",\"waits\":" + std::to_string(shared.blockedWaits()));
 			return true;

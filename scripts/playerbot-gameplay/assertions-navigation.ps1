@@ -96,8 +96,9 @@ function Assert-NavigationEvents {
     }
     $terminal = @($events | Where-Object { $_.event -eq "terminal" })
     $blockedRecovery = @($events | Where-Object {
-        $_.event -eq "action_result" -and $_.action -eq "navigate" -and
-        $_.result -eq "failed" -and $_.reason -eq "step_result_mismatch"
+        ($_.event -eq "action_result" -and $_.action -eq "navigate" -and
+         $_.result -eq "failed" -and $_.reason -eq "step_result_mismatch") -or
+        ($_.event -eq "navigation_progress" -and $_.result -in @("sidestep", "yield", "pull_back"))
     })
     if ($blockedRecovery.Count -lt 1) {
         throw "The full navigation test did not exercise temporary blockage recovery."
