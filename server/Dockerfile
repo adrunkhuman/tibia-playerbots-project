@@ -67,7 +67,9 @@ RUN apt-get update \
         libmysqlclient-dev \
         libpugixml-dev \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home --uid 10001 angelion
+    && useradd --create-home --uid 10001 angelion \
+    && mkdir -p /var/cache/angelion \
+    && chown angelion:angelion /var/cache/angelion
 
 WORKDIR /app
 # Copy the large mostly-static datapack before the server binary so C++-only

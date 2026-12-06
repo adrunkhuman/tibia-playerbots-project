@@ -25,18 +25,21 @@
 
 #include "configmanager.h"
 #include "scriptmanager.h"
+#include "actions.h"
 #include "rsa.h"
 #include "protocolold.h"
 #include "protocollogin.h"
 #include "protocolstatus.h"
 #include "playerbot.h"
 #include "playerbottopology.h"
+#include "playerbottopologycache.h"
 #include "playerbothuntregions.h"
 #include "databasemanager.h"
 #include "scheduler.h"
 #include "databasetasks.h"
 #include "gameclock.h"
 #include "script.h"
+#include <cstdlib>
 #include <fstream>
 #include <fmt/format.h>
 #if __has_include("gitmetadata.h")
@@ -53,6 +56,7 @@ ConfigManager g_config;
 Monsters g_monsters;
 Vocations g_vocations;
 extern Scripts* g_scripts;
+extern Actions* g_actions;
 RSA g_RSA;
 
 std::mutex g_loaderLock;
@@ -156,7 +160,7 @@ void printServerVersion()
 	std::cout << std::endl;
 }
 
-void mainLoader(int, char*[], ServiceManager* services)
+void mainLoader(int, char* argv[], ServiceManager* services)
 {
 	//dispatcher thread
 	g_game.setGameState(GAME_STATE_STARTUP);
@@ -328,8 +332,31 @@ void mainLoader(int, char*[], ServiceManager* services)
 	// Server-controlled players need the loaded map but do not wait for protocol services.
 	if (g_config.getBoolean(ConfigManager::PLAYERBOT_ENABLED)) {
 		const auto topologyStarted = std::chrono::steady_clock::now();
-		PlayerBotTopology::instance().build(g_game.map);
-		std::cout << ">> Indexed " << PlayerBotTopology::instance().tileCount() << " walkable tiles in "
+		const char* cacheEnv = std::getenv("PLAYERBOT_TOPOLOGY_CACHE");
+		const std::string cachePath = cacheEnv ? cacheEnv : "";
+		const bool cacheEnabled = !cachePath.empty() && cachePath != "off" && cachePath != "0" && cachePath != "false";
+		bool loadedFromCache = false;
+		if (cacheEnabled) {
+			std::vector<std::string> fingerprintFiles = {
+				"data/world/" + g_config.getString(ConfigManager::MAP_NAME) + ".otbm",
+				"data/items/items.otb",
+				"data/items/items.xml",
+			};
+			if (std::ifstream("/proc/self/exe", std::ios::binary).is_open()) {
+				fingerprintFiles.emplace_back("/proc/self/exe");
+			} else if (argv && argv[0] && argv[0][0] != '\0') {
+				fingerprintFiles.emplace_back(argv[0]);
+			}
+			uint64_t fingerprint = PlayerBotTopology::contentFingerprint(fingerprintFiles);
+			if (fingerprint != 0 && g_actions) {
+				fingerprint = playerbot::topologycache::mixFingerprint(fingerprint, g_actions->passageFingerprint());
+			}
+			loadedFromCache = PlayerBotTopology::instance().buildOrLoad(g_game.map, cachePath, fingerprint);
+		} else {
+			PlayerBotTopology::instance().build(g_game.map);
+		}
+		std::cout << (loadedFromCache ? ">> Loaded cached topology: " : ">> Indexed ")
+		          << PlayerBotTopology::instance().tileCount() << " walkable tiles in "
 		          << PlayerBotTopology::instance().nodeCount() << " local nodes and "
 		          << PlayerBotTopology::instance().componentCount() << " components ("
 		          << std::chrono::duration_cast<std::chrono::milliseconds>(

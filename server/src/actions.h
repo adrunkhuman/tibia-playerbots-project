@@ -102,6 +102,9 @@ class Action : public Event
 		bool addPassage(uint16_t closedItemId, uint16_t openItemId, ActionPassageAccess access,
 		                uint32_t levelActionIdOffset = 0);
 		const ActionPassageDescriptor* getPassage(uint16_t itemId) const;
+		const std::map<uint16_t, ActionPassageDescriptor>& getPassages() const {
+			return passages;
+		}
 
 		virtual ReturnValue canExecuteAction(const Player* player, const Position& toPos);
 		virtual bool hasOwnErrorHandler() {
@@ -144,6 +147,7 @@ class Actions final : public BaseEvents
 		void clear(bool fromLua) override final;
 		bool hasAction(const Item* item) { return getAction(item) != nullptr; }
 		std::optional<ActionPassageDescriptor> getPassageDescriptor(const Item* item);
+		uint64_t passageFingerprint() const;
 
 	private:
 		ReturnValue internalUseItem(Player* player, const Position& pos, uint8_t index, Item* item, bool isHotkey);

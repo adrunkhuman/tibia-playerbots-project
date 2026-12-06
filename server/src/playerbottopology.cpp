@@ -5,6 +5,7 @@
 
 #include "playerbotnavigation.h"
 #include "playerbotroutechanges.h"
+#include "playerbottopologycache.h"
 
 #include "housetile.h"
 #include "item.h"
@@ -776,4 +777,53 @@ std::optional<PlayerBotTopologyItinerary> PlayerBotTopology::routeToAny(
 		}
 	}
 	return std::nullopt;
+}
+
+uint64_t PlayerBotTopology::contentFingerprint(const std::vector<std::string>& filePaths)
+{
+	return playerbot::topologycache::fileFingerprint(filePaths);
+}
+
+bool PlayerBotTopology::saveCache(const std::string& cachePath, uint64_t fingerprint) const
+{
+	return playerbot::topologycache::save(
+	    cachePath, fingerprint,
+	    {minimumPosition, maximumPosition, components, walkNodes, nodeComponents, edges, componentEdges,
+	     topologyPortals});
+}
+
+bool PlayerBotTopology::loadCache(const Map& map, const std::string& cachePath, uint64_t fingerprint)
+{
+	playerbot::topologycache::Snapshot snapshot;
+	if (!playerbot::topologycache::load(cachePath, fingerprint, snapshot)) {
+		return false;
+	}
+
+	invalidate();
+	liveMap = &map;
+	PlayerBotRouteChanges::setGeometryObserver([](Position position, bool all) {
+		auto& index = PlayerBotTopology::instance().shortcutIndex;
+		if (all) index.invalidate();
+		else index.changed(position);
+	});
+	minimumPosition = snapshot.minimumPosition;
+	maximumPosition = snapshot.maximumPosition;
+	components = snapshot.components;
+	walkNodes = std::move(snapshot.walkNodes);
+	nodeComponents = std::move(snapshot.nodeComponents);
+	edges = std::move(snapshot.edges);
+	componentEdges = std::move(snapshot.componentEdges);
+	topologyPortals = std::move(snapshot.topologyPortals);
+	synchronizeShortcuts();
+	return true;
+}
+
+bool PlayerBotTopology::buildOrLoad(const Map& map, const std::string& cachePath, uint64_t fingerprint)
+{
+	if (loadCache(map, cachePath, fingerprint)) {
+		return true;
+	}
+	build(map);
+	saveCache(cachePath, fingerprint);
+	return false;
 }

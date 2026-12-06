@@ -10,6 +10,7 @@
 #include <optional>
 #include <ostream>
 #include <set>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -94,6 +95,11 @@ struct PlayerBotTopologyEdge {
 	PlayerBotTopologyPortal portal;
 };
 
+struct PlayerBotTopologyComponentEdge {
+	uint32_t destination = 0;
+	PlayerBotTopologyPortal portal;
+};
+
 struct PlayerBotTopologyComponentArc {
 	uint32_t source = 0;
 	uint32_t destination = 0;
@@ -140,6 +146,12 @@ class PlayerBotTopology
 		~PlayerBotTopology();
 
 		void build(const Map& map);
+		// Loads a fingerprint-matched binary cache if available; otherwise builds
+		// from `map` and atomically writes the cache. Returns true on cache hit.
+		bool buildOrLoad(const Map& map, const std::string& cachePath, uint64_t contentFingerprint);
+		bool loadCache(const Map& map, const std::string& cachePath, uint64_t contentFingerprint);
+		bool saveCache(const std::string& cachePath, uint64_t contentFingerprint) const;
+		static uint64_t contentFingerprint(const std::vector<std::string>& filePaths);
 		void invalidate();
 		PlayerBotTopologyHeuristic heuristicTo(const std::vector<Position>& exactGoals) const;
 		// Lower bound on movement cost FROM start, with extra directed shortcuts
@@ -192,10 +204,7 @@ class PlayerBotTopology
 		void synchronizeShortcuts() const;
 		mutable PlayerBotShortcutIndex shortcutIndex;
 		Position minimumPosition, maximumPosition;
-		struct ComponentEdge {
-			uint32_t destination = 0;
-			PlayerBotTopologyPortal portal;
-		};
+		using ComponentEdge = PlayerBotTopologyComponentEdge;
 
 		const Map* liveMap = nullptr;
 		std::unordered_map<uint64_t, uint32_t> walkNodes;
