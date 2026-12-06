@@ -400,7 +400,11 @@ namespace {
 		std::array<PlayerBotDamageRates, maximumModeledAttackers> strongest{};
 		for (const VisibleSpawn& entry : visible) {
 			const CachedSpawnBlock& spawn = huntAtlas.spawns[entry.spawnIndex];
-			const double reach = static_cast<double>(heatRadius + 1 - entry.distance) / (heatRadius + 1);
+			// Monsters spawned within 3 tiles easily roam onto or shoot across narrow
+			// chokepoints (e.g., Dwarven Bridge); apply full reach inside that band.
+			constexpr uint8_t fullExposureRadius = 3;
+			const double reach = entry.distance <= fullExposureRadius ? 1.0 :
+			    static_cast<double>(heatRadius + 1 - entry.distance) / (heatRadius + 1);
 			PlayerBotDamageRates damage;
 			damage.merge(spawnDamageRates(spawn, combat), reach);
 			for (auto& current : strongest) {

@@ -388,6 +388,27 @@ int main() {
 	capacity();
 	fieldSamples();
 	withdrawal();
+	// Cornered target selection: melee ignores range > 1; ranged engages clear-shot
+	// attackers within weapon range while still preferring adjacent threats.
+	{
+		const std::vector<PlayerBotTravelAttackerCandidate> rangedOnly = {
+			{10, 3, 135, true},
+			{11, 2, 135, false},
+			{12, 4, 50, true},
+		};
+		assert(!playerBotChooseCorneredTravelTarget(1, rangedOnly).has_value());
+		assert(playerBotChooseCorneredTravelTarget(3, rangedOnly) == std::optional<uint32_t>{10});
+		assert(playerBotChooseCorneredTravelTarget(4, rangedOnly) == std::optional<uint32_t>{12});
+		const std::vector<PlayerBotTravelAttackerCandidate> mixed = {
+			{20, 2, 40, true},
+			{21, 1, 90, false},
+			{22, 1, 60, false},
+		};
+		assert(playerBotChooseCorneredTravelTarget(3, mixed) == std::optional<uint32_t>{22});
+		// Safe cross-floor ramp landing is admissible when strictly lower exposure.
+		assert(playerBotChooseTravelWithdrawal(0.11, {{{32615, 31978, 7}, 0.0, false}}) ==
+		       std::optional<Position>({32615, 31978, 7}));
+	}
 	indexedOracle();
 	std::cout << "playerbot travel safety contracts passed\n";
 }

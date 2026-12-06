@@ -6,6 +6,7 @@
 #include "playerbothuntregionadapter.h"
 #include "playerbothunttriptiming.h"
 #include "playerbotraidhazards.h"
+#include "playerbottopology.h"
 #include "monsters.h"
 
 extern Monsters g_monsters;
@@ -26,11 +27,19 @@ namespace {
 		       g_game.isSightClear(player.getPosition(), position, true);
 	}
 
-	bool adjacentAttacker(const Player& player, Creature* creature)
+	bool engageableAttacker(const Player& player, Creature* creature, uint8_t attackRange)
 	{
-		return creature && creature->getMonster() && !creature->isRemoved() && !creature->isDead() &&
-		       creature->getAttackedCreature() == &player && player.canSeeCreature(creature) &&
-		       Position::areInRange<1, 1, 0>(player.getPosition(), creature->getPosition());
+		if (!creature || !creature->getMonster() || creature->isRemoved() || creature->isDead() ||
+		    creature->getAttackedCreature() != &player || !player.canSeeCreature(creature)) {
+			return false;
+		}
+		const Position& origin = player.getPosition();
+		const Position& targetPos = creature->getPosition();
+		if (origin.z != targetPos.z) return false;
+		const uint32_t range = std::max<uint8_t>(1, attackRange);
+		const uint32_t dist = distance(origin, targetPos);
+		if (dist > range) return false;
+		return dist <= 1 || g_game.isSightClear(origin, targetPos, false);
 	}
 }
 
@@ -284,9 +293,10 @@ bool PlayerBotController::processTravelSafety(Player* player, const Position& po
 		resetNavigation();
 		travelWithdrawing = true;
 	}
-	// Drop hunt targets. An adjacent attacker keeps hitting whether or not the
-	// bot hits back, so a fight with it (started below when trapped) remains.
-	if (!adjacentAttacker(*player, player->getAttackedCreature())) g_game.playerSetAttackedCreature(playerId, 0);
+	const uint8_t attackRange = std::max<uint8_t>(1, rangedAttackRange(*player));
+	// Drop hunt targets. An active attacker within weapon range keeps hitting
+	// whether or not the bot hits back, so a cornered fight remains engaged.
+	if (!engageableAttacker(*player, player->getAttackedCreature(), attackRange)) g_game.playerSetAttackedCreature(playerId, 0);
 	// Unfollowing also clears the attack target in the engine.
 	if (player->getFollowCreature()) g_game.playerFollowCreature(playerId, 0);
 	g_game.playerStopAutoWalk(playerId);
@@ -316,16 +326,30 @@ bool PlayerBotController::processTravelSafety(Player* player, const Position& po
 		const Tile* tile = g_game.map.getTile(target);
 		PlayerBotNavigationStep step;
 		if (!tile || tile->getTopCreature() || !visible(*player, target) ||
-		    !navigator.resolveMove(*player, position, direction, {}, step) || step.expectedPosition != target ||
-		    tile->hasFlag(TILESTATE_FLOORCHANGE | TILESTATE_TELEPORT)) continue;
-		const bool refuge = tile->hasFlag(TILESTATE_PROTECTIONZONE) && !player->isPzLocked();
+		    tile->hasFlag(TILESTATE_TELEPORT) ||
+		    !navigator.resolveMove(*player, position, direction, {}, step)) continue;
+		const bool floorChange = tile->hasFlag(TILESTATE_FLOORCHANGE);
+		const Position destination = step.expectedPosition;
+		if (!floorChange) {
+			if (destination != target) continue;
+		} else {
+			const Tile* landing = g_game.map.getTile(destination);
+			// Permit reversible floor changes (such as bridge ramps or stairs)
+			// so bots can step off elevated choke points instead of cornering.
+			if (!landing || destination.z == position.z || landing->hasFlag(TILESTATE_TELEPORT) ||
+			    !PlayerBotTopology::instance().sameWalkComponent(position, destination)) continue;
+		}
+		const Tile* destinationTile = floorChange ? g_game.map.getTile(destination) : tile;
+		const bool refuge = destinationTile && destinationTile->hasFlag(TILESTATE_PROTECTIONZONE) && !player->isPzLocked();
 		// Do not escape a raid by stepping into a worse static spawn hazard.
-		const double nextDanger = refuge ? 0 : std::max(field->dangerAt(target), PlayerBotHuntRegionAdapter::travelDanger(combat, target));
+		const double nextDanger = refuge ? 0 : std::max(field->dangerAt(destination), PlayerBotHuntRegionAdapter::travelDanger(combat, destination));
+		if (floorChange && nextDanger > riskProfile.maximumHealthLossPerSecond) continue;
 		// The full-damage band includes adjacent tiles. Permit one step out
 		// of that plateau only if separation from every nearby threat improves.
-		const double score = nextDanger == danger && separation(target) > currentSeparation ? nextDanger - 1e-6 : nextDanger;
-		candidates.push_back({target, score, refuge});
-		steps.emplace(target, step);
+		const double score = !floorChange && nextDanger == danger && separation(destination) > currentSeparation ? nextDanger - 1e-6 : nextDanger;
+		if (steps.emplace(destination, step).second) {
+			candidates.push_back({destination, score, refuge});
+		}
 	}
 	if (const auto target = playerBotChooseTravelWithdrawal(danger, candidates)) {
 		travelEscapeDispatch = true;
@@ -339,23 +363,27 @@ bool PlayerBotController::processTravelSafety(Player* player, const Position& po
 			    std::to_string(danger) + ",\"next_danger\":" + std::to_string(field->dangerAt(*target)) +
 			    ",\"x\":" + std::to_string(target->x) + ",\"y\":" + std::to_string(target->y));
 		}
-	} else if (!adjacentAttacker(*player, player->getAttackedCreature())) {
-		// No neighbour lowers exposure. Standing still only lets an adjacent
-		// attacker finish the bot, so fight back through normal combat.
+	} else if (!engageableAttacker(*player, player->getAttackedCreature(), attackRange)) {
+		// No neighbour lowers exposure. Standing still only lets an attacker
+		// finish the bot, so fight back within current weapon range.
 		SpectatorVec spectators;
 		g_game.map.getSpectators(spectators, position);
-		Creature* weakest = nullptr;
+		std::vector<PlayerBotTravelAttackerCandidate> attackerCandidates;
+		std::map<uint32_t, Creature*> attackerCreatures;
 		for (Creature* creature : spectators) {
-			if (adjacentAttacker(*player, creature) && (!weakest || creature->getHealth() < weakest->getHealth())) {
-				weakest = creature;
-			}
+			if (!engageableAttacker(*player, creature, attackRange)) continue;
+			const uint32_t dist = distance(position, creature->getPosition());
+			attackerCandidates.push_back({creature->getID(), dist, creature->getHealth(),
+			                              dist <= 1 || g_game.isSightClear(position, creature->getPosition(), false)});
+			attackerCreatures.emplace(creature->getID(), creature);
 		}
-		if (weakest) {
+		if (const auto chosenId = playerBotChooseCorneredTravelTarget(attackRange, attackerCandidates)) {
+			Creature* chosen = attackerCreatures.at(*chosenId);
 			g_game.playerSetFightModes(playerId, FIGHTMODE_ATTACK, false, false);
-			g_game.playerSetAttackedCreature(playerId, weakest->getID());
+			g_game.playerSetAttackedCreature(playerId, chosen->getID());
 			emit("travel_safety", position, "\"action\":\"fight\",\"reason\":\"no_lower_exposure\",\"danger\":" +
-			    std::to_string(danger) + ",\"target_id\":" + std::to_string(weakest->getID()) +
-			    ",\"target_name\":" + playerbot::jsonString(weakest->getName()));
+			    std::to_string(danger) + ",\"target_id\":" + std::to_string(chosen->getID()) +
+			    ",\"target_name\":" + playerbot::jsonString(chosen->getName()));
 		}
 	}
 	// A trapped or faster-than-us pursuer may still kill the player. Never
