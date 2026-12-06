@@ -45,6 +45,9 @@ struct PlayerBotSpellDescriptor {
 	bool magicTrainingRefreshSafe = false;
 	// Bounds mirror the audited Lua callback; they never grant casting permission.
 	std::optional<PlayerBotHealingFormula> healingFormula = std::nullopt;
+	std::optional<PlayerBotHealingFormula> magicOffenseFormula = std::nullopt;
+	// CombatType_t bitmask for elemental spells; zero for physical/non-elemental.
+	uint32_t combatType = 0;
 };
 
 struct PlayerBotSpellEnvelope {
@@ -80,7 +83,7 @@ enum class PlayerBotSpellEvidence : uint8_t {
 };
 
 const PlayerBotSpellDescriptor* playerBotSpellDescriptor(const char* name);
-const std::array<PlayerBotSpellDescriptor, 8>& playerBotSpellDescriptors();
+const std::array<PlayerBotSpellDescriptor, 13>& playerBotSpellDescriptors();
 std::optional<uint8_t> playerBotSpellLearningPriority(const char* name);
 const char* playerBotSpellRoleName(PlayerBotSpellRole role);
 PlayerBotSpellEnvelope playerBotHealingEnvelope(uint32_t level, uint32_t magicLevel, const PlayerBotHealingFormula& formula);

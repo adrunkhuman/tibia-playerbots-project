@@ -18,7 +18,9 @@ namespace {
 	constexpr int32_t maximumObservedValue = 60000;
 	constexpr uint16_t confidenceSamples = 8;
 
-	constexpr std::array<PlayerBotSpellDescriptor, 8> descriptors = {{
+	constexpr PlayerBotHealingFormula strikeFormula{1.4, 2.2, 8, 14};
+
+	constexpr std::array<PlayerBotSpellDescriptor, 13> descriptors = {{
 		{"Light Healing", "exura", PlayerBotSpellRole::Healing, false, 0, PlayerBotTrainingEffect::None, false,
 		 PlayerBotHealingFormula{1.4, 1.8, 8, 11}},
 		{"Intense Healing", "exura gran", PlayerBotSpellRole::Healing, false, 0, PlayerBotTrainingEffect::None, false,
@@ -30,6 +32,16 @@ namespace {
 		{"Light", "utevo lux", PlayerBotSpellRole::Support, true, 10, PlayerBotTrainingEffect::Light, true},
 		{"Berserk", "exori", PlayerBotSpellRole::MeleeOffense},
 		{"Whirlwind Throw", "exori hur", PlayerBotSpellRole::RangedOffense},
+		{"Energy Strike", "exori vis", PlayerBotSpellRole::RangedOffense, false, 0, PlayerBotTrainingEffect::None, false,
+		 std::nullopt, strikeFormula, 1u << 1},
+		{"Terra Strike", "exori tera", PlayerBotSpellRole::RangedOffense, false, 0, PlayerBotTrainingEffect::None, false,
+		 std::nullopt, strikeFormula, 1u << 2},
+		{"Flame Strike", "exori flam", PlayerBotSpellRole::RangedOffense, false, 0, PlayerBotTrainingEffect::None, false,
+		 std::nullopt, strikeFormula, 1u << 3},
+		{"Ice Strike", "exori frigo", PlayerBotSpellRole::RangedOffense, false, 0, PlayerBotTrainingEffect::None, false,
+		 std::nullopt, strikeFormula, 1u << 9},
+		{"Death Strike", "exori mort", PlayerBotSpellRole::RangedOffense, false, 0, PlayerBotTrainingEffect::None, false,
+		 std::nullopt, strikeFormula, 1u << 11},
 	}};
 
 	std::string profileKey(const std::string& spell, const std::string& targetClass)
@@ -52,7 +64,7 @@ const PlayerBotSpellDescriptor* playerBotSpellDescriptor(const char* name)
 	return it == descriptors.end() ? nullptr : &*it;
 }
 
-const std::array<PlayerBotSpellDescriptor, 8>& playerBotSpellDescriptors()
+const std::array<PlayerBotSpellDescriptor, 13>& playerBotSpellDescriptors()
 {
 	return descriptors;
 }
@@ -97,6 +109,9 @@ PlayerBotSpellEnvelope playerBotSpellEnvelope(const Player& player, const Player
 	}
 	if (descriptor.role == PlayerBotSpellRole::Support) {
 		return {33000, 33000, 33000};
+	}
+	if (descriptor.magicOffenseFormula) {
+		return playerBotHealingEnvelope(player.getLevel(), player.getMagicLevel(), *descriptor.magicOffenseFormula);
 	}
 	const Item* weapon = player.getWeapon(true);
 	const double skill = weapon ? player.getWeaponSkill(weapon) : player.getSkillLevel(SKILL_FIST);

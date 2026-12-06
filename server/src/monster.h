@@ -93,6 +93,9 @@ class Monster final : public Creature
 			masterPos = pos;
 		}
 
+		const MonsterType* getMonsterType() const {
+			return mType;
+		}
 		RaceType_t getRace() const override {
 			return mType->info.race;
 		}
