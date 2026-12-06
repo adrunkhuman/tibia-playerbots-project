@@ -73,9 +73,11 @@ The spell contract checks need neither Docker nor elevation:
 ```powershell
 pwsh -File scripts/test-knight-spell-contract.ps1
 pwsh -File scripts/test-paladin-spell-contract.ps1
+pwsh -File scripts/test-sorcerer-spell-contract.ps1
+pwsh -File scripts/test-druid-spell-contract.ps1
 ```
 
-The Paladin contract includes Food and Magic Shield at level 14 and Ultimate Healing at level 20. It checks both Paladin vocations, paid-learning requirements, and trainer coverage by town. Shared spell requirements also apply to eligible Druids and Sorcerers; this does not establish autonomous bot use of those spells.
+The Paladin, Sorcerer, and Druid contracts verify vocation spell registries, paid-learning requirements, trainer coverage by town, and level 7–19 wand/rod stats and magic-shop availability. This establishes the 8.60 content contract; it does not establish autonomous Sorcerer or Druid bot play.
 
 Run the assertion scripts relevant to the change:
 

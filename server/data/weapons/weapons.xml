@@ -7,7 +7,7 @@
 	<wand id="2186" level="13" mana="3" min="13" max="25" type="ice"> <!-- Moonlight Rod -->
 		<vocation name="Druid" />
 	</wand>
-	<wand id="2185" level="19" mana="5" min="27" max="33" type="death"> <!-- Necrotic Rod -->
+	<wand id="2185" level="19" mana="5" min="23" max="37" type="death"> <!-- Necrotic Rod -->
 		<vocation name="Druid" />
 	</wand>
 	<wand id="8911" level="22" mana="5" min="27" max="33" type="ice"> <!-- Northwind Rod -->
@@ -33,7 +33,7 @@
 	<wand id="2191" level="13" mana="3" min="13" max="25" type="fire"> <!-- Wand of Dragonbreath -->
 		<vocation name="Sorcerer" />
 	</wand>
-	<wand id="2188" level="19" mana="5" min="27" max="33" type="death"> <!-- Wand of Decay -->
+	<wand id="2188" level="19" mana="5" min="23" max="37" type="death"> <!-- Wand of Decay -->
 		<vocation name="Sorcerer" />
 	</wand>
 	<wand id="8921" level="22" mana="5" min="27" max="33" type="fire"> <!-- Wand of Draconia -->
