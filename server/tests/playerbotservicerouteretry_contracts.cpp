@@ -170,6 +170,35 @@ void incompleteIsBounded()
 	assert(retry.retryCount() == 0);
 	assert(Retry::RetryDelayMs >= 500 && Retry::RetryDelayMs <= 1000);
 }
+
+void incompleteFallsBackToAlternativeApproach()
+{
+	const Position customerSide(32401, 32219, 7);
+	Service service;
+	service.observation.providers[provider] = {true, false, false, true, {{destination, 1, false}, {customerSide, 2, false}}};
+	Retry retry;
+	service.pending();
+	for (uint32_t attempt = 1; attempt <= Retry::MaximumRetries; ++attempt) {
+		assert(retry.observe(provider, origin, destination, Result::NodeLimit, false, false) == Decision::RetryIncomplete);
+	}
+	assert(retry.observe(provider, origin, destination, Result::NodeLimit, false, false) == Decision::IncompleteExhausted);
+	// With another approach tile available, reject only the bad tile and try the next
+	// without blacklisting the provider.
+	assert(service.workflow.rejectIncompleteApproach(destination));
+	assert(service.workflow.unavailableProviders().empty());
+	retry.reset();
+	const auto nextCommand = service.workflow.advance(service.observation, service.catalog, service.disposition);
+	assert(nextCommand.type == Command::ValidateProviderRoute && nextCommand.destination == customerSide);
+	// Exhausting the final tile must not reject it or blacklist the provider.
+	assert(!service.workflow.rejectIncompleteApproach(customerSide));
+	assert(service.workflow.unavailableProviders().empty());
+	// A reachable second tile proceeds cleanly.
+	service.observation.approachRoute = {provider, customerSide, PlayerBotServiceRouteResult::Reached, 10};
+	assert(service.workflow.advance(service.observation, service.catalog, service.disposition).outcome ==
+	       PlayerBotServiceOutcome::Success);
+	const auto nav = service.workflow.advance(service.observation, service.catalog, service.disposition);
+	assert(nav.type == Command::NavigateProvider && nav.destination == customerSide);
+}
 }
 
 int main()
@@ -177,5 +206,6 @@ int main()
 	transientDeferrals();
 	blockedExitExpires();
 	incompleteIsBounded();
+	incompleteFallsBackToAlternativeApproach();
 	std::cout << "service route retry contracts passed\n";
 }

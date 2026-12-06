@@ -47,6 +47,40 @@ namespace {
 		const int32_t y = approach.y < provider.y ? 0 : approach.y > provider.y ? 2 : 1;
 		return x * 3 + y;
 	}
+
+	using ReachabilityList = std::vector<std::shared_ptr<const PlayerBotTopologyReachability>>;
+
+	// Reachability from unique NPC transport landing components so behind-counter
+	// tiles on remote islands can be distinguished from customer-side tiles.
+	ReachabilityList transportLandingReachabilities(const PlayerBotTopology& topology, const Player& player,
+	                                                bool canUseRope, bool canUseShovel)
+	{
+		ReachabilityList result;
+		const uint64_t funds = player.getMoney() + player.getBankBalance();
+		std::set<uint32_t> seenComponents;
+		for (const auto& entry : g_game.getNpcs()) {
+			Npc* npc = entry.second;
+			if (!npc || npc->isRemoved() || !playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Travel)) continue;
+			for (const auto& offer : npc->getTravelOffers()) {
+				if (!playerBotNpcTravelOfferEligible(player.getLevel(), player.isPremium(), funds, offer.level,
+				    offer.premium, offer.price, offer.hasOpaqueCondition, offer.hasOpaqueAction)) continue;
+				const auto component = topology.walkComponent(offer.destination);
+				if (!component || !seenComponents.insert(*component).second) continue;
+				if (auto reach = topology.reachabilityFrom(offer.destination, canUseRope, canUseShovel, player.getLevel())) {
+					result.push_back(std::move(reach));
+				}
+			}
+		}
+		return result;
+	}
+
+	bool reachableFromAny(const PlayerBotTopology& topology, const ReachabilityList& reachabilities, const Position& position)
+	{
+		if (!topology.walkNode(position)) return true;
+		return std::any_of(reachabilities.begin(), reachabilities.end(), [&](const auto& reachability) {
+			return reachability && topology.reachable(*reachability, position);
+		});
+	}
 }
 
 bool PlayerBotController::sellLootManifestFits(Player& player, const Container& chest, const Container& backpack,
@@ -110,6 +144,15 @@ bool PlayerBotController::planSellLootTrip(Player& player, uint16_t currentDepot
 	const bool canUseRope = g_game.findItemOfType(&player, ropeItemId, true) != nullptr;
 	const bool canUseShovel = g_game.findItemOfType(&player, 2554, true) != nullptr;
 	const auto& topology = PlayerBotTopology::instance();
+	ReachabilityList transportReachabilities;
+	bool transportReachabilitiesObserved = false;
+	auto ensureTransportReachabilities = [&]() -> const ReachabilityList& {
+		if (!transportReachabilitiesObserved) {
+			transportReachabilitiesObserved = true;
+			transportReachabilities = transportLandingReachabilities(topology, player, canUseRope, canUseShovel);
+		}
+		return transportReachabilities;
+	};
 	// A standable tile behind a shop counter is not necessarily reachable.
 	// Rank all conversation tiles by coarse connectivity, then validate them
 	// with the normal sliced live-route search before choosing a sale.
@@ -124,6 +167,14 @@ bool PlayerBotController::planSellLootTrip(Player& player, uint16_t currentDepot
 			const auto coarseDistance = topology.distanceTo(distances, target);
 			approaches.push_back({target, coarseDistance.has_value(), coarseDistance.value_or(UINT32_MAX),
 				playerBotNavigationDistance(start, target), static_cast<uint8_t>(approachDirection(provider, target))});
+		}
+		if (std::none_of(approaches.begin(), approaches.end(), [](const SellLootApproach& a) { return a.coarseReachable; })) {
+			const auto& landings = ensureTransportReachabilities();
+			if (!landings.empty()) {
+				for (SellLootApproach& approach : approaches) {
+					if (reachableFromAny(topology, landings, approach.position)) approach.coarseReachable = true;
+				}
+			}
 		}
 		std::vector<PlayerBotApproachTile> tiles;
 		uint32_t rank = 0;
@@ -718,6 +769,7 @@ bool PlayerBotController::planSellLootTrip(Player& player, uint16_t currentDepot
 		plan.survivalSell = survivalSell;
 		plan.batches = candidate.batches;
 		plan.sourceApproach = candidate.sourceApproach;
+		plan.providerApproach = candidate.providerApproach;
 		plan.routeSteps = static_cast<uint32_t>(std::min<uint64_t>(
 			static_cast<uint64_t>(sourceRoute.first.metrics.steps) + sellerRoute.first.metrics.steps,
 			std::numeric_limits<uint32_t>::max()));
@@ -866,8 +918,11 @@ bool PlayerBotController::processSellLootWithdrawal(Player& player, const Positi
 			batches.push_back({batch.itemId, batch.count, batch.price, batch.subType});
 		}
 		serviceWorkflow.reset(PlayerBotServiceIntent::ResupplyWithLocalSale, supplyRecovery.active());
+		const std::optional<Position> preferredApproach = plan.providerApproach.x != 0 ?
+		    std::optional<Position>(plan.providerApproach) : std::nullopt;
 		serviceWorkflow.setLiquidationPlan({plan.providerId, std::move(batches), 0, 0,
-		                                    plan.fare - plan.sourceFare, plan.sellerAllowNpcTravel});
+		                                    plan.fare - plan.sourceFare, plan.sellerAllowNpcTravel,
+		                                    preferredApproach});
 		if (progressionRuntime.activeGoal() != TopLevelGoal::Service) {
 			const TopLevelGoal previous = progressionRuntime.activeGoal();
 			const PlayerBotGoalArbiter::GoalDecision decision = progressionRuntime.interruptHuntForService("sell_trip");
@@ -1352,6 +1407,8 @@ void PlayerBotController::processService(Player* player, const Position& current
 	serviceNpcs = std::move(matchingNpcs);
 	std::shared_ptr<const PlayerBotTopologyReachability> walkReachability;
 	bool walkReachabilityObserved = false;
+	ReachabilityList transportReachabilities;
+	bool transportReachabilitiesObserved = false;
 	for (Npc* npc : serviceNpcs) {
 		const bool shop = playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Shop);
 		const bool banker = playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Banker);
@@ -1385,19 +1442,20 @@ void PlayerBotController::processService(Player* player, const Position& current
 						occupant && occupant != player});
 				}
 			}
-			// Tiles behind a shop counter are never walkable. When any tile is, skip
-			// the rest instead of letting each one run a map-wide travel search.
+			// Tiles behind a shop counter are never walkable. When any tile is
+			// reachable from here (or from a boat/carpet landing on another island),
+			// skip the rest instead of letting each one run a map-wide travel search.
 			const auto& topology = PlayerBotTopology::instance();
 			if (!walkReachabilityObserved) {
 				walkReachabilityObserved = true;
 				if (topology.walkNode(currentPosition)) {
 					walkReachability = topology.reachabilityFrom(currentPosition,
-					    g_game.findItemOfType(player, playerbot::ropeItemId, true) != nullptr,
-					    g_game.findItemOfType(player, 2554, true) != nullptr, player->getLevel());
+					    canUseRope, canUseShovel, player->getLevel());
 				}
 			}
+			auto& approaches = providerObservation.approaches;
+			bool filteredByWalk = false;
 			if (walkReachability) {
-				auto& approaches = providerObservation.approaches;
 				auto walkable = [&](const PlayerBotServiceProviderObservation::Approach& approach) {
 					return !topology.walkNode(approach.position) || topology.reachable(*walkReachability, approach.position);
 				};
@@ -1405,15 +1463,38 @@ void PlayerBotController::processService(Player* player, const Position& current
 					approaches.erase(std::remove_if(approaches.begin(), approaches.end(), [&](const auto& approach) {
 						return !walkable(approach);
 					}), approaches.end());
+					filteredByWalk = true;
 				}
 			}
-			std::sort(providerObservation.approaches.begin(), providerObservation.approaches.end(), [npc](const auto& left,
-			                                                                                              const auto& right) {
+			if (!filteredByWalk) {
+				if (!transportReachabilitiesObserved) {
+					transportReachabilitiesObserved = true;
+					transportReachabilities = transportLandingReachabilities(topology, *player, canUseRope, canUseShovel);
+				}
+				if (!transportReachabilities.empty()) {
+					auto reachableViaTransport = [&](const PlayerBotServiceProviderObservation::Approach& approach) {
+						return reachableFromAny(topology, transportReachabilities, approach.position);
+					};
+					if (std::any_of(approaches.begin(), approaches.end(), reachableViaTransport)) {
+						approaches.erase(std::remove_if(approaches.begin(), approaches.end(), [&](const auto& approach) {
+							return !reachableViaTransport(approach);
+						}), approaches.end());
+					}
+				}
+			}
+			const Position* preferredApproach =
+			    serviceWorkflow.liquidation() && serviceWorkflow.liquidation()->providerId == npc->getID() &&
+			    serviceWorkflow.liquidation()->preferredApproach ? &*serviceWorkflow.liquidation()->preferredApproach : nullptr;
+			std::sort(providerObservation.approaches.begin(), providerObservation.approaches.end(),
+			          [npc, preferredApproach](const auto& left, const auto& right) {
 				const uint32_t leftProviderDistance = std::max(Position::getDistanceX(npc->getPosition(), left.position),
 				                                               Position::getDistanceY(npc->getPosition(), left.position));
 				const uint32_t rightProviderDistance = std::max(Position::getDistanceX(npc->getPosition(), right.position),
 				                                                Position::getDistanceY(npc->getPosition(), right.position));
 				if (left.occupied != right.occupied) return !left.occupied;
+				const bool leftPreferred = preferredApproach && left.position == *preferredApproach;
+				const bool rightPreferred = preferredApproach && right.position == *preferredApproach;
+				if (leftPreferred != rightPreferred) return leftPreferred;
 				if (leftProviderDistance != rightProviderDistance) return leftProviderDistance > rightProviderDistance;
 				return left.distance != right.distance ? left.distance < right.distance : left.position < right.position;
 			});
@@ -1634,10 +1715,13 @@ void PlayerBotController::processService(Player* player, const Position& current
 		using Retry = PlayerBotServiceRouteRetry;
 		const auto retry = serviceRouteRetry.observe(routeProviderId, currentPosition, routeDestination,
 		    routePlan.metrics.result, transientRejection.has_value(), !blockedPositions.empty());
+		const bool incompleteApproachFallback =
+		    retry == Retry::Decision::IncompleteExhausted && serviceWorkflow.rejectIncompleteApproach(routeDestination);
 		if (retry != Retry::Decision::Proceed || routePlan.metrics.result != PlayerBotNavigationResult::Reached) {
 			const char* reason = retry == Retry::Decision::TransientThreat ? "transient_route_threat" :
 			    retry == Retry::Decision::TemporaryExclusion ? "temporary_route_exclusion" :
 			    retry == Retry::Decision::RetryIncomplete ? "node_limit_retry" :
+			    incompleteApproachFallback ? "planning_incomplete_approach_fallback" :
 			    retry == Retry::Decision::IncompleteExhausted ? "planning_incomplete" : "route_rejected";
 			std::ostringstream fields;
 			fields << "\"reason\":" << jsonString(reason) << ",\"npc_id\":" << routeProviderId
@@ -1658,6 +1742,12 @@ void PlayerBotController::processService(Player* player, const Position& current
 			emit("service_route_validation", currentPosition, fields.str());
 		}
 		if (retry == Retry::Decision::IncompleteExhausted) {
+			if (incompleteApproachFallback) {
+				navigationRuntime.deferPlan();
+				serviceRouteRetry.reset();
+				schedule(Retry::RetryDelayMs);
+				return;
+			}
 			stop("service_route_planning_incomplete", currentPosition);
 			return;
 		}

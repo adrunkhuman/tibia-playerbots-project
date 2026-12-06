@@ -99,6 +99,15 @@ class PlayerBotApproach
 		void release() { chosen.reset(); }
 		const std::optional<Position>& selected() const { return chosen; }
 		bool rejected(const Position& tile) const { return rejectedTiles.count(tile) != 0; }
+		// True when rejecting `tile` still leaves an unrejected offered tile within the bound.
+		bool hasAlternative(const Position& tile) const
+		{
+			const uint32_t nextRejections = rejections + (rejectedTiles.count(tile) ? 0 : 1);
+			if (nextRejections >= PlayerBotApproachLimits::rejectedTiles) return false;
+			return std::any_of(tiles.begin(), tiles.end(), [&](const PlayerBotApproachTile& candidate) {
+				return candidate.position != tile && !rejectedTiles.count(candidate.position);
+			});
+		}
 
 		PlayerBotApproachVerdict reject(const Position& tile, const char* cause)
 		{
