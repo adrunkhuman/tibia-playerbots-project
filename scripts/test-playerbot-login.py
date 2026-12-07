@@ -312,6 +312,8 @@ def main():
         ("Bot Two", "bot-two", "bot-two", "reject"),
         ("Bot Three", "bot-three", "bot-three", "reject"),
         ("Bot Four", "bot-four", "bot-four", "reject"),
+        ("Bot Five", "bot-five", "bot-five", "reject"),
+        ("Bot Six", "bot-six", "bot-six", "reject"),
     ]
     rsa = public_key()
     for character, account, password, expected in cases:

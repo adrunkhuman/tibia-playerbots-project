@@ -11,7 +11,7 @@ $project = 'angelion-provision-' + [guid]::NewGuid().ToString('N').Substring(0, 
 $compose = @('compose', '--project-name', $project, '-f', (Join-Path $root 'server/compose.yaml'))
 $temp = Join-Path ([IO.Path]::GetTempPath()) "playerbot-provision-$([guid]::NewGuid().ToString('N'))"
 $started = $false
-$normalRoster = @('Bot One', 'Bot Two', 'Bot Three', 'Bot Four')
+$normalRoster = @('Bot One', 'Bot Two', 'Bot Three', 'Bot Four', 'Bot Five', 'Bot Six')
 
 function Invoke-Docker {
     param([string[]]$Arguments, [switch]$ExpectFailure, [string]$ErrorPattern)
@@ -91,7 +91,7 @@ try {
     $started = $true
     Start-Database
     # Each later import must fail closed, leaving only the preceding seeds registered.
-    $imports = @('insertBotTwo.sql', 'insertBotThree.sql', 'insertBotFour.sql')
+    $imports = @('insertBotTwo.sql', 'insertBotThree.sql', 'insertBotFour.sql', 'insertBotFive.sql', 'insertBotSix.sql')
     for ($index = 0; $index -lt $imports.Count; $index++) {
         if ($index -gt 0) { Reset-Database }
         $target = '/schema/' + $imports[$index]
@@ -118,7 +118,7 @@ services:
     Reset-Database
     Invoke-Compose -Arguments @('run', '--rm', '--no-deps', 'playerbot-setup') | Out-Null
     Assert-Roster $normalRoster
-    Assert-Sql 'SELECT COUNT(DISTINCT player_id) FROM player_bots;' '4'
+    Assert-Sql 'SELECT COUNT(DISTINCT player_id) FROM player_bots;' '6'
     $rosterQuery = @'
 SELECT CONCAT_WS('|', players.name, accounts.name, players.id, players.deletion,
     players.level, players.vocation, players.town_id, players.posx, players.posy, players.posz,
@@ -136,6 +136,8 @@ JOIN accounts ON accounts.id = players.account_id ORDER BY players.name;
         'Bot Two' = 'bot-two|0|8|4|2|32369|32241|7|185|185|4200|35|35|470|1000|20|10|20'
         'Bot Three' = 'bot-three|0|8|3|4|32360|31782|7|185|185|4200|35|35|470|1000|10|40|20'
         'Bot Four' = 'bot-four|0|8|3|2|32369|32241|7|185|185|4200|35|35|470|1000|10|40|20'
+        'Bot Five' = 'bot-five|0|8|1|4|32360|31782|7|185|185|4200|35|35|470|1000|10|10|20'
+        'Bot Six' = 'bot-six|0|8|2|2|32369|32241|7|185|185|4200|35|35|470|1000|10|10|20'
     }
     foreach ($line in ($roster -split "`n")) {
         $fields = $line -split '\|'
@@ -150,7 +152,7 @@ JOIN accounts ON accounts.id = players.account_id ORDER BY players.name;
 SELECT CONCAT_WS('|', players.name, player_items.pid, player_items.sid,
     player_items.itemtype, player_items.count, HEX(player_items.attributes))
 FROM player_items JOIN players ON players.id = player_items.player_id
-WHERE players.name IN ('Bot One', 'Bot Two', 'Bot Three', 'Bot Four')
+WHERE players.name IN ('Bot One', 'Bot Two', 'Bot Three', 'Bot Four', 'Bot Five', 'Bot Six')
 ORDER BY players.name, player_items.sid;
 '@
     $gearQuery = @'
@@ -160,14 +162,20 @@ SELECT CONCAT_WS('|', players.name,
         ORDER BY IF(player_items.pid BETWEEN 1 AND 10, player_items.pid, 99), player_items.itemtype SEPARATOR ','))
 FROM player_items JOIN players ON players.id = player_items.player_id
 LEFT JOIN player_items AS backpack ON backpack.player_id = players.id AND backpack.pid = 3
-WHERE players.name IN ('Bot One', 'Bot Two', 'Bot Three', 'Bot Four')
+WHERE players.name IN ('Bot One', 'Bot Two', 'Bot Three', 'Bot Four', 'Bot Five', 'Bot Six')
 GROUP BY players.id ORDER BY players.name;
 '@
     $gear = @((Invoke-Sql $gearQuery) -split "`n")
-    if ($gear.Count -ne 4) { throw "Expected four loadouts: $gear" }
+    if ($gear.Count -ne 6) { throw "Expected six loadouts: $gear" }
     foreach ($line in $gear) {
         $name, $items = $line -split '\|', 2
-        $weapon = if ($name -in @('Bot Three', 'Bot Four')) { '2389:3' } else { '2395:1' }
+        $weapon = switch ($name) {
+            'Bot Three' { '2389:3' }
+            'Bot Four' { '2389:3' }
+            'Bot Five' { '2190:1' }
+            'Bot Six' { '2182:1' }
+            default { '2395:1' }
+        }
         $expected = "1:2480:1,3:1988:1,4:2464:1,5:2530:1,6:$weapon,7:2468:1,8:2643:1,bag:2120:1,bag:2554:1"
         if ($items -ne $expected) { throw "Starting loadout differs for $name`: $items" }
     }
@@ -213,14 +221,16 @@ WHERE players.name IN ('Bot Three', 'Bot Four');
         Invoke-Compose -Overlay $overlay -Arguments @('run', '--rm', '--no-deps', 'playerbot-setup') | Out-Null
         $names = if ($fixture -eq 'multibot') { @('Bot One', 'Bot Two') } else { @('Bot One') }
         Assert-Roster $names
-        Assert-Sql "SELECT COUNT(*) FROM players WHERE name IN ('Bot One', 'Bot Two', 'Bot Three', 'Bot Four');" "$($names.Count)"
-        Assert-Sql "SELECT COUNT(*) FROM accounts WHERE name IN ('bot-one', 'bot-two', 'bot-three', 'bot-four');" "$($names.Count)"
+        Assert-Sql "SELECT COUNT(*) FROM players WHERE name IN ('Bot One', 'Bot Two', 'Bot Three', 'Bot Four', 'Bot Five', 'Bot Six');" "$($names.Count)"
+        Assert-Sql "SELECT COUNT(*) FROM accounts WHERE name IN ('bot-one', 'bot-two', 'bot-three', 'bot-four', 'bot-five', 'bot-six');" "$($names.Count)"
     }
 
     foreach ($identity in @(
         @{ Name = 'Bot Two'; Account = 'bot-two'; Preceding = @('Bot One') },
         @{ Name = 'Bot Three'; Account = 'bot-three'; Preceding = @('Bot One', 'Bot Two') },
-        @{ Name = 'Bot Four'; Account = 'bot-four'; Preceding = @('Bot One', 'Bot Two', 'Bot Three') }
+        @{ Name = 'Bot Four'; Account = 'bot-four'; Preceding = @('Bot One', 'Bot Two', 'Bot Three') },
+        @{ Name = 'Bot Five'; Account = 'bot-five'; Preceding = @('Bot One', 'Bot Two', 'Bot Three', 'Bot Four') },
+        @{ Name = 'Bot Six'; Account = 'bot-six'; Preceding = @('Bot One', 'Bot Two', 'Bot Three', 'Bot Four', 'Bot Five') }
     )) {
         foreach ($deleted in @($false, $true)) {
             Reset-Database
@@ -240,7 +250,7 @@ SELECT '$name', id, $deletion FROM accounts WHERE name = '$account';
             Assert-Sql "SELECT COUNT(*) FROM player_items JOIN players ON players.id = player_items.player_id WHERE players.name = '$name';" '0'
         }
     }
-    Write-Host 'Playerbot provisioning: four seeds/loadouts, saved Paladin progress, fixture isolation, import failures and identity refusals passed.'
+    Write-Host 'Playerbot provisioning: six seeds/loadouts, saved Paladin progress, fixture isolation, import failures and identity refusals passed.'
 } finally {
     if ($started) {
         Invoke-Compose -Arguments @('down', '--volumes', '--remove-orphans') | Out-Null
