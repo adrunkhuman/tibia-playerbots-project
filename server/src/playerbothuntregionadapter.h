@@ -5,9 +5,38 @@
 #include "playerbothuntregions.h"
 #include "playerbotnavigation.h"
 #include "playerbotdamagemodel.h"
+#include "playerbotroutechanges.h"
 
-#include <functional>
 #include <memory>
+#include <unordered_map>
+#include <vector>
+
+class PlayerBotNavSnapshot;
+class PlayerBotTravelDangerField;
+
+struct PlayerBotWorkerAtlasSnapshot {
+	uint64_t revision = 0;
+	uint64_t spawnGeneration = 0;
+	uint64_t topologyGeneration = 0;
+	std::vector<Position> spawnPositions;
+	std::unordered_map<uint64_t, std::vector<size_t>> spawnBuckets;
+	PlayerBotRouteChanges::TileSet activeSpawnNeighborhoods;
+};
+
+// Immutable per-profile danger snapshot safe for lock-free off-thread planning.
+struct PlayerBotWorkerDangerSnapshot {
+	bool enabled = false;
+	int32_t maximumHealth = 1;
+	std::shared_ptr<const PlayerBotWorkerAtlasSnapshot> atlas;
+	std::shared_ptr<const std::vector<PlayerBotDamageRates>> spawnDamages;
+	std::shared_ptr<const PlayerBotTravelDangerField> dynamicField;
+
+	double staticDangerAt(const PlayerBotNavSnapshot& nav, const Position& position,
+	                      PlayerBotRouteChanges::TileSet* watched = nullptr) const;
+	double transientDangerAt(const Position& position) const;
+	double totalDangerAt(const PlayerBotNavSnapshot& nav, const Position& position,
+	                     PlayerBotRouteChanges::TileSet* watched = nullptr) const;
+};
 
 struct PlayerBotFightEstimate {
 	double incomingDamagePerSecond = 0;
@@ -43,6 +72,9 @@ class PlayerBotHuntRegionAdapter
 		static std::shared_ptr<PlayerBotCoarseDangerCache> coarseDangerCache(
 		    const PlayerBotCombatProfile& combat,
 		    std::function<double(const Position&)> dynamicDanger = {});
+		static PlayerBotWorkerDangerSnapshot workerDangerSnapshot(
+		    const PlayerBotCombatProfile& combat,
+		    std::shared_ptr<const PlayerBotTravelDangerField> dynamicField = {});
 		static PlayerBotDamageRates damageRates(const PlayerBotCombatProfile& combat, const std::string& monsterName);
 		static PlayerBotFightEstimate fightEstimate(const PlayerBotCombatProfile& combat,
 		                                              const std::string& monsterName,

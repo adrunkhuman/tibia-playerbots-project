@@ -99,6 +99,32 @@ namespace {
 		static PlayerBotTransportDefinitiveCache shared;
 		return shared;
 	}
+
+	PlayerBotAsyncWalkContext buildAsyncWalkContext(
+	    const Player& player, const PlayerBotCombatProfile& combat, bool rope, bool shovel,
+	    uint64_t riskRevision, std::shared_ptr<const PlayerBotTravelDangerField> dynamicField)
+	{
+		PlayerBotAsyncWalkContext ctx;
+		ctx.actor.level = player.getLevel();
+		ctx.actor.stepSpeed = static_cast<const Creature&>(player).getStepSpeed();
+		ctx.actor.cardinalStepMs = player.getStepDuration(DIRECTION_NORTH);
+		ctx.actor.diagonalStepMs = player.getStepDuration(DIRECTION_NORTHEAST);
+		ctx.actor.actionMs = static_cast<uint32_t>(std::max<int32_t>(0, g_config.getNumber(ConfigManager::ACTIONS_DELAY_INTERVAL)));
+		ctx.actor.exActionMs = static_cast<uint32_t>(std::max<int32_t>(0, g_config.getNumber(ConfigManager::EX_ACTIONS_DELAY_INTERVAL)));
+		ctx.actor.canUseRope = rope;
+		ctx.actor.canUseShovel = shovel;
+		ctx.actor.pzLocked = player.isPzLocked();
+		if (const Tile* curTile = player.getTile()) {
+			ctx.actor.sourceInPvpZone = curTile->hasFlag(TILESTATE_PVPZONE);
+			ctx.actor.sourceInNoPvpZone = curTile->hasFlag(TILESTATE_NOPVPZONE);
+			ctx.actor.sourceInProtectionZone = curTile->hasFlag(TILESTATE_PROTECTIONZONE);
+		}
+		ctx.nav = PlayerBotNavSnapshot::current(g_game.map);
+		ctx.graph = PlayerBotTopology::instance().snapshotGraph();
+		ctx.danger = PlayerBotHuntRegionAdapter::workerDangerSnapshot(combat, std::move(dynamicField));
+		ctx.riskRevision = riskRevision;
+		return ctx;
+	}
 }
 
 // One pending selector request, including all walking/transport frontiers.
@@ -453,6 +479,14 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		}
 	}
 	uint64_t localBudget = localNodesPerTurn;
+	std::optional<PlayerBotAsyncWalkContext> asyncCtx;
+	auto getAsyncCtx = [&]() -> const PlayerBotAsyncWalkContext* {
+		if (!PlayerBotPlanningPool::instance().enabled() || playerHasHouseAccess(player)) return nullptr;
+		if (!asyncCtx) {
+			asyncCtx = buildAsyncWalkContext(player, combat, rope, shovel, riskRevision, travelDangerField(combat));
+		}
+		return &*asyncCtx;
+	};
 	auto connectionEvent = [&](const char* kind, PlayerBotNavigationResult result) {
 		// Transport searches probe hundreds of arrivals per request; most end in
 		// a graph verdict or cache hit without expanding a tile.
@@ -497,7 +531,8 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 	if (!w.walkingDone) {
 		if (!w.local) w.local = std::make_unique<PlayerBotHuntWalkSearch>(source, w.destinations, playerBotNavigationMaximumExpandedNodes, w.blockedPositions);
 		const auto before = w.local->expanded;
-		const auto result = w.local->advance(player, policy, rope, shovel, w.profile, riskRevision, timing, localBudget, w.pass);
+		const PlayerBotAsyncWalkContext* ctx = w.local->hasPendingAsyncJob() ? nullptr : getAsyncCtx();
+		const auto result = w.local->advance(player, policy, rope, shovel, w.profile, riskRevision, timing, localBudget, w.pass, ctx);
 		timing.walkingExpandedNodes += w.local->expanded - before;
 		const auto elapsed = std::chrono::steady_clock::now() - began;
 		w.connectionTime += elapsed;
@@ -606,7 +641,8 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		std::optional<PlayerBotNavigationResult> result;
 		{
 			PlayerBotRouteChanges::Scope segmentDependencies(w.localWatch);
-			result = w.local->advance(player, policy, rope, shovel, w.profile, riskRevision, timing, localBudget, w.pass);
+			const PlayerBotAsyncWalkContext* ctx = w.local->hasPendingAsyncJob() ? nullptr : getAsyncCtx();
+			result = w.local->advance(player, policy, rope, shovel, w.profile, riskRevision, timing, localBudget, w.pass, ctx);
 		}
 		w.npcNodes += w.local->expanded - before;
 		w.connectionTime += std::chrono::steady_clock::now() - connectionBegan;

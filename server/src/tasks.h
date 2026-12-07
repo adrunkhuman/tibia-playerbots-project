@@ -22,6 +22,7 @@
 
 #include <condition_variable>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include "thread_holder_base.h"
 #include "enums.h"
@@ -94,6 +95,12 @@ class Dispatcher : public ThreadHolder<Dispatcher> {
 		void beginExternalWork();
 		void endExternalWork();
 
+		// Bounded external work (e.g. async planning workers) allows unbounded
+		// game time to advance up to barrierGameMs so multiple bots can overlap
+		// work across worker cores, while never advancing past any worker's horizon.
+		void beginBoundedExternalWork(int64_t barrierGameMs);
+		void endBoundedExternalWork(int64_t barrierGameMs);
+
 		void shutdown();
 
 		uint64_t getDispatcherCycle() const {
@@ -115,6 +122,7 @@ class Dispatcher : public ThreadHolder<Dispatcher> {
 		std::map<std::pair<int64_t, uint32_t>, SchedulerTask*> timers;
 		std::unordered_map<uint32_t, int64_t> timerDue;
 		uint32_t pendingExternalWork = 0;
+		std::multiset<int64_t> externalWorkBarriers;
 		uint64_t dispatcherCycle = 0;
 		int dispatcherId = 0;
 		bool rateWindowInitialized = false;

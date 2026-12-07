@@ -2,7 +2,10 @@
 #define FS_PLAYERBOTHUNTWALK_H
 
 #include "player.h"
+#include "playerbotasyncwalk.h"
 #include "playerbotnavigation.h"
+#include "playerbotnavsnapshot.h"
+#include "playerbotplanningpool.h"
 #include "playerbothuntcoarsepolicy.h"
 #include "playerbotpathsearch.h"
 #include "playerbottopology.h"
@@ -11,6 +14,7 @@
 #include "playerbothunttiming.h"
 #include "playerbothunttriptiming.h"
 #include "game.h"
+#include "gameclock.h"
 #include "configmanager.h"
 
 extern Game g_game;
@@ -18,6 +22,14 @@ extern ConfigManager g_config;
 
 #include <iomanip>
 #include <sstream>
+
+struct PlayerBotAsyncWalkContext {
+	PlayerBotNavActorSnapshot actor;
+	std::shared_ptr<const PlayerBotNavSnapshot> nav;
+	std::shared_ptr<const PlayerBotTopologyGraph> graph;
+	PlayerBotWorkerDangerSnapshot danger;
+	uint64_t riskRevision = 0;
+};
 
 // One connection, not one bot. The coarse itinerary is retained while its local
 // segments yield. On failure, try a different coarse itinerary, then search
@@ -29,13 +41,150 @@ public:
 	    std::set<Position> blockedPositions = {})
 	    : source(from), current(from), goals(std::move(goals)), blockedPositions(std::move(blockedPositions)), allowance(allowance) {}
 
+	~PlayerBotHuntWalkSearch() {
+		if (asyncJob) asyncJob->cancelled.store(true, std::memory_order_release);
+	}
+
+	bool hasPendingAsyncJob() const { return asyncJob != nullptr; }
+
 	std::optional<PlayerBotNavigationResult> advance(Player& player, const PlayerBotNavigationCostPolicy& policy,
 	    bool rope, bool shovel, const std::string& actorProfile, uint64_t riskRevision,
-	    PlayerBotHuntRouteTiming& timing, uint64_t& budget, uint64_t planningPass)
+	    PlayerBotHuntRouteTiming& timing, uint64_t& budget, uint64_t planningPass,
+	    const PlayerBotAsyncWalkContext* asyncCtx = nullptr)
 	{
 		if (result) return result;
-		const std::string profile = playerBotNavigationBlockedIdentity(actorProfile, blockedPositions);
 		const auto& topology = PlayerBotTopology::instance();
+
+		// Off-thread worker completion collection and live validation.
+		if (asyncJob) {
+			if (!asyncJob->completed.load(std::memory_order_acquire)) {
+				budget = 0;
+				return std::nullopt;
+			}
+			auto finished = std::move(asyncJob);
+			auto& res = finished->result;
+			bool valid = !finished->cancelled.load(std::memory_order_acquire) &&
+			    topology.generation() == asyncTopologyGeneration &&
+			    PlayerBotRouteChanges::tilesUnchangedSince(res.snapshotEpoch, res.snapshotRevision, res.watchedTiles);
+			if (valid && res.result == PlayerBotNavigationResult::Reached) {
+				const PlayerBotNavigator navigator;
+				Position cursor = source;
+				for (const auto& step : res.steps) {
+					if (!navigator.validateStep(player, cursor, step, blockedPositions)) {
+						valid = false;
+						break;
+					}
+					cursor = step.expectedPosition;
+				}
+			}
+			if (valid) {
+				PlayerBotRouteChanges::absorbTiles(res.watchedTiles);
+				steps = std::move(res.steps);
+				current = res.current;
+				summary = res.summary;
+				seconds = res.seconds;
+				expanded = res.expanded;
+				fallbackReason = res.fallbackReason;
+				unrestricted = res.unrestricted;
+				alternateItineraries = res.alternateItineraries;
+				corridorSearches = res.corridorSearches;
+				corridorRadius = res.corridorRadius;
+				timing.topologyQueries += res.topologyQueries;
+				timing.topologyExpandedNodes += res.topologyExpandedNodes;
+				timing.localSearches += res.localSearches;
+				timing.ordinarySearches += res.ordinarySearches;
+				timing.localExpandedNodes += res.localExpandedNodes;
+				timing.hierarchyFallbacks += res.hierarchyFallbacks;
+				timing.coarseRejects += res.coarseRejects;
+				timing.nodeLimits += res.nodeLimits;
+				timing.alternateItineraries += res.alternateItineraries;
+				timing.corridorSearches += res.corridorSearches;
+				budget = 0;
+				return result = res.result;
+			}
+			// Snapshot changed while the worker was in flight; fall back to synchronous path.
+			asyncFallbackSync = true;
+		}
+
+		// Submit fresh connections to the multi-core planning worker pool when available.
+		if (!initialized && !asyncFallbackSync && asyncCtx && asyncCtx->nav && asyncCtx->graph &&
+		    PlayerBotPlanningPool::instance().enabled()) {
+			// Fast dispatcher-side blocked-goal and cached-geometry rejection before queueing.
+			std::vector<Position> filteredGoals = goals;
+			if (!filteredGoals.empty() && !blockedPositions.empty()) {
+				const bool allBlocked = std::all_of(filteredGoals.begin(), filteredGoals.end(), [&](const Position& goal) {
+					return goal != source && blockedPositions.count(goal) != 0;
+				});
+				if (allBlocked) {
+					initialized = true;
+					fallbackReason = "blocked_goal";
+					return result = PlayerBotNavigationResult::Unreachable;
+				}
+				filteredGoals.erase(std::remove_if(filteredGoals.begin(), filteredGoals.end(), [&](const Position& goal) {
+					return goal != source && blockedPositions.count(goal) != 0;
+				}), filteredGoals.end());
+			}
+
+			std::shared_ptr<const PlayerBotTopologyDistances> cachedDistances;
+			const auto sourceNode = topology.walkNode(source);
+			const std::string geometryProfile = std::to_string(rope ? 1 : 0) + ':' +
+			    std::to_string(shovel ? 1 : 0) + ':' + std::to_string(player.getLevel()) + ':' +
+			    (sourceNode ? std::to_string(*sourceNode) : std::string("off"));
+			const auto geometryKey = key(sourceNode ? Position() : source, {}, geometryProfile, topology.generation(), 0);
+			if (const auto* cached = geometry().lookup(geometryKey)) {
+				cachedDistances = *cached;
+				++timing.topologyCacheHits;
+				const auto coarse = playerBotHuntCoarseVerdict(source, filteredGoals,
+				    [&](Position position) { return topology.walkNode(position).has_value(); },
+				    [&](Position position) { return topology.distanceTo(*cachedDistances, position).has_value(); });
+				if (coarse == PlayerBotHuntCoarseVerdict::Disconnected) {
+					initialized = true;
+					fallbackReason = "coarse_unreachable";
+					++timing.coarseRejects;
+					return result = PlayerBotNavigationResult::Unreachable;
+				}
+			}
+
+			PlayerBotAsyncWalkRequest req;
+			req.source = source;
+			req.goals = std::move(filteredGoals);
+			if (!blockedPositions.empty()) {
+				req.blockedKeys.reserve(blockedPositions.size());
+				for (const Position& p : blockedPositions) {
+					req.blockedKeys.push_back((static_cast<uint64_t>(p.z) << 32) |
+					                          (static_cast<uint64_t>(p.x) << 16) | p.y);
+				}
+				if (req.blockedKeys.size() > 16) std::sort(req.blockedKeys.begin(), req.blockedKeys.end());
+			}
+			req.allowance = allowance;
+			req.topologyExposureMs = policy.topologyExposureMs;
+			req.risk = policy.risk;
+			req.actor = asyncCtx->actor;
+			req.nav = asyncCtx->nav;
+			req.graph = asyncCtx->graph;
+			req.cachedDistances = std::move(cachedDistances);
+			req.danger = asyncCtx->danger;
+			req.riskRevision = asyncCtx->riskRevision;
+
+			auto job = std::make_shared<PlayerBotAsyncWalkJob>();
+			const int64_t barrierMs = GameClock::milliseconds() + 49;
+			if (PlayerBotPlanningPool::instance().submit(
+			        barrierMs,
+			        [job, request = std::move(req)]() mutable {
+				        if (!job->cancelled.load(std::memory_order_acquire)) {
+					        job->result = playerBotRunAsyncWalkSearch(request, &job->cancelled);
+				        }
+				        job->completed.store(true, std::memory_order_release);
+			        },
+			        []() {})) {
+				asyncJob = std::move(job);
+				asyncTopologyGeneration = topology.generation();
+				budget = 0;
+				return std::nullopt;
+			}
+		}
+
+		const std::string profile = playerBotNavigationBlockedIdentity(actorProfile, blockedPositions);
 		if (!initialized) {
 			initialized = true;
 			if (!goals.empty() && !blockedPositions.empty()) {
@@ -417,6 +566,9 @@ private:
 	std::string segmentKey, treeKey;
 	std::shared_ptr<SourceTree> tree;
 	std::optional<PlayerBotNavigationResult> result;
+	std::shared_ptr<PlayerBotAsyncWalkJob> asyncJob;
+	uint64_t asyncTopologyGeneration = 0;
+	bool asyncFallbackSync = false;
 };
 
 #endif

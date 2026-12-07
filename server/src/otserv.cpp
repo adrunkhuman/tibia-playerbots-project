@@ -25,6 +25,7 @@
 
 #include "configmanager.h"
 #include "scriptmanager.h"
+#include "playerbotplanningpool.h"
 #include "actions.h"
 #include "rsa.h"
 #include "protocolold.h"
@@ -107,6 +108,7 @@ int main(int argc, char* argv[])
 	} else {
 		std::cout << ">> No services running. The server is NOT online." << std::endl;
 		g_scheduler.shutdown();
+		PlayerBotPlanningPool::instance().shutdown();
 		g_databaseTasks.shutdown();
 		g_dispatcher.shutdown();
 		#ifdef STATS_ENABLED

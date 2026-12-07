@@ -10,7 +10,9 @@
 #include "playerbotdangersamplekey.h"
 
 #include "playerbottopology.h"
+#include "playerbotnavsnapshot.h"
 #include "playerbotroutechanges.h"
+#include "playerbottravelsafety.h"
 
 #include "configmanager.h"
 #include "condition.h"
@@ -210,6 +212,7 @@ namespace {
 
 	HuntAtlas huntAtlas;
 	uint64_t huntAtlasRevision = 0;
+	std::shared_ptr<const PlayerBotWorkerAtlasSnapshot> cachedWorkerAtlasSnapshot;
 
 	PlayerBotDamageRates spawnDamageRates(const CachedSpawnBlock& spawn, const PlayerBotCombatProfile& combat)
 	{
@@ -469,6 +472,22 @@ namespace {
 			       profile.combat == key.combat;
 		}
 
+		std::shared_ptr<const std::vector<PlayerBotDamageRates>> sharedSpawnDamages(
+		    uint64_t atlasRev, const PlayerBotCombatProfile& combat) {
+			if (spawnDamages && spawnDamagesRevision == atlasRev &&
+			    spawnDamages->size() == huntAtlas.spawns.size()) {
+				return spawnDamages;
+			}
+			auto computed = std::make_shared<std::vector<PlayerBotDamageRates>>();
+			computed->reserve(huntAtlas.spawns.size());
+			for (const CachedSpawnBlock& spawn : huntAtlas.spawns) {
+				computed->push_back(cachedSpawnDamageRates(spawn, combat));
+			}
+			spawnDamages = computed;
+			spawnDamagesRevision = atlasRev;
+			return spawnDamages;
+		}
+
 		double computeDanger(const std::vector<VisibleSpawn>& spawns, const PlayerBotCombatProfile& combat) {
 			if (spawns.empty()) return 0.0;
 			std::array<PlayerBotDamageRates, maximumModeledAttackers> strongest{};
@@ -557,6 +576,8 @@ namespace {
 		std::vector<std::pair<const MonsterType*, PlayerBotDamageRates>> monsterRates;
 		uint64_t visibleClearGen = 0;
 		std::vector<EntryDanger> entryDangers;
+		uint64_t spawnDamagesRevision = 0;
+		std::shared_ptr<const std::vector<PlayerBotDamageRates>> spawnDamages;
 	};
 
 	std::shared_ptr<DangerProfileCache> sharedDangerProfileCache(uint64_t revision, const PlayerBotDangerSampleKey& baseKey)
@@ -997,6 +1018,7 @@ namespace {
 			std::chrono::steady_clock::now() - buildStarted).count();
 		huntAtlas.initialized = true;
 		++huntAtlasRevision;
+		cachedWorkerAtlasSnapshot.reset();
 	}
 
 	double expectedCoinGold(const std::vector<LootBlock>& loot, double rate, PlayerBotLootCountMemo& memo)
@@ -1492,6 +1514,99 @@ std::shared_ptr<PlayerBotCoarseDangerCache> PlayerBotHuntRegionAdapter::coarseDa
 	auto initialCache = initialRevision != 0 ? sharedDangerProfileCache(initialRevision, baseKey) : nullptr;
 	return std::make_shared<CoarsePortalDangerAdapter>(
 	    combat, baseKey, initialRevision, std::move(initialCache), std::move(dynamicDanger));
+}
+
+PlayerBotWorkerDangerSnapshot PlayerBotHuntRegionAdapter::workerDangerSnapshot(
+	const PlayerBotCombatProfile& combat, std::shared_ptr<const PlayerBotTravelDangerField> dynamicField)
+{
+	PlayerBotWorkerDangerSnapshot snap;
+	snap.maximumHealth = std::max<int32_t>(combat.maximumHealth, 1);
+	snap.dynamicField = std::move(dynamicField);
+	if (!huntAtlas.initialized || combat.maximumHealth <= 0 ||
+	    huntAtlas.spawnGeneration != g_game.map.spawns.getGeneration() ||
+	    huntAtlas.topologyGeneration != PlayerBotTopology::instance().generation()) {
+		snap.enabled = false;
+		return snap;
+	}
+	if (!cachedWorkerAtlasSnapshot || cachedWorkerAtlasSnapshot->revision != huntAtlasRevision) {
+		auto built = std::make_shared<PlayerBotWorkerAtlasSnapshot>();
+		built->revision = huntAtlasRevision;
+		built->spawnGeneration = huntAtlas.spawnGeneration;
+		built->topologyGeneration = huntAtlas.topologyGeneration;
+		built->spawnPositions.reserve(huntAtlas.spawns.size());
+		for (const CachedSpawnBlock& spawn : huntAtlas.spawns) {
+			built->spawnPositions.push_back(spawn.position);
+		}
+		built->spawnBuckets = huntAtlas.spawnBuckets;
+		built->activeSpawnNeighborhoods = huntAtlas.activeSpawnNeighborhoods;
+		cachedWorkerAtlasSnapshot = std::move(built);
+	}
+	const PlayerBotDangerSampleKey baseKey(0, Position(), combat);
+	auto cache = sharedDangerProfileCache(huntAtlasRevision, baseKey);
+	snap.enabled = true;
+	snap.atlas = cachedWorkerAtlasSnapshot;
+	snap.spawnDamages = cache->sharedSpawnDamages(huntAtlasRevision, combat);
+	return snap;
+}
+
+double PlayerBotWorkerDangerSnapshot::staticDangerAt(
+	const PlayerBotNavSnapshot& nav, const Position& position,
+	PlayerBotRouteChanges::TileSet* watched) const
+{
+	if (!enabled || !atlas || !spawnDamages) return 0.0;
+	if (!atlas->activeSpawnNeighborhoods.count(
+	        spawnBucketKey(static_cast<uint16_t>(position.x >> 3), static_cast<uint16_t>(position.y >> 3), position.z))) {
+		return 0.0;
+	}
+	std::array<PlayerBotDamageRates, maximumModeledAttackers> strongest{};
+	bool any = false;
+	const int32_t bucketX = position.x / spawnBucketSize;
+	const int32_t bucketY = position.y / spawnBucketSize;
+	for (int32_t x = bucketX - 1; x <= bucketX + 1; ++x) {
+		for (int32_t y = bucketY - 1; y <= bucketY + 1; ++y) {
+			if (x < 0 || y < 0) continue;
+			const auto bucket = atlas->spawnBuckets.find(
+			    spawnBucketKey(static_cast<uint16_t>(x), static_cast<uint16_t>(y), position.z));
+			if (bucket == atlas->spawnBuckets.end()) continue;
+			for (size_t spawnIndex : bucket->second) {
+				const Position& spawnPos = atlas->spawnPositions[spawnIndex];
+				const uint32_t distance = std::max(Position::getDistanceX(position, spawnPos),
+				                                   Position::getDistanceY(position, spawnPos));
+				if (distance > heatRadius) continue;
+				if (!nav.isSightClearSameFloor(spawnPos, position, watched)) continue;
+				any = true;
+				constexpr uint8_t fullExposureRadius = 3;
+				const double reach = distance <= fullExposureRadius ? 1.0 :
+				    static_cast<double>(heatRadius + 1 - distance) / (heatRadius + 1);
+				PlayerBotDamageRates damage;
+				damage.merge((*spawnDamages)[spawnIndex], reach);
+				for (auto& current : strongest) {
+					if (damage.unshieldedTotal() <= current.unshieldedTotal()) continue;
+					std::swap(current, damage);
+				}
+			}
+		}
+	}
+	if (!any) return 0.0;
+	PlayerBotDamageRates combined;
+	for (const auto& attacker : strongest) combined.merge(attacker);
+	return combined.total() / maximumHealth;
+}
+
+double PlayerBotWorkerDangerSnapshot::transientDangerAt(const Position& position) const
+{
+	return (dynamicField && !dynamicField->empty()) ? dynamicField->dangerAt(position) : 0.0;
+}
+
+double PlayerBotWorkerDangerSnapshot::totalDangerAt(
+	const PlayerBotNavSnapshot& nav, const Position& position,
+	PlayerBotRouteChanges::TileSet* watched) const
+{
+	const double s = staticDangerAt(nav, position, watched);
+	if (dynamicField && !dynamicField->empty()) {
+		return std::max(s, dynamicField->dangerAt(position));
+	}
+	return s;
 }
 
 PlayerBotDamageRates PlayerBotHuntRegionAdapter::damageRates(const PlayerBotCombatProfile& combat,
