@@ -3660,6 +3660,22 @@ void typedSupplyStock()
 	// Unpaid debt counts as demand alongside consumed units.
 	update = playerBotObserveSupplyDemand({}, 1, 60, true, 2);
 	assert(update.updated && update.debt == 2 && std::abs(update.demand.unitsPerCombatSecond - 0.05) < 1e-12);
+	// Short aborted outings pool exposure instead of spiking discrete potion rates.
+	PlayerBotSupplyDemand pooled{0.03, 4};
+	update = playerBotObserveSupplyDemand(pooled, 1, 3.2, false, 0, 60.0);
+	assert(!update.updated && std::string(update.reason) == "insufficient_active_combat" &&
+	       update.demand.unitsPerCombatSecond == 0.03 && update.demand.samples == 4 &&
+	       std::abs(update.demand.accumulatedCombatSeconds - 3.2) < 1e-12 &&
+	       std::abs(update.demand.accumulatedConsumed - 1.0) < 1e-12);
+	// Subsequent short outings reach the exposure guard and apply the pooled rate cleanly.
+	update = playerBotObserveSupplyDemand(update.demand, 2, 56.8, false, 0, 60.0);
+	assert(update.updated && std::string(update.reason) == "higher_observed_demand" &&
+	       std::abs(update.demand.unitsPerCombatSecond - 0.05) < 1e-12 &&
+	       update.demand.accumulatedCombatSeconds == 0 && update.demand.accumulatedConsumed == 0);
+	// Fed mage regen offsets starter wand shot mana; heavier wands keep net drain.
+	assert(playerBotWandManaDemand(2, 2000, 5.0 / 3.0) == 0.0);
+	assert(playerBotWandManaDemand(3, 2000, 5.0 / 3.0) == 0.0);
+	assert(std::abs(playerBotWandManaDemand(5, 2000, 5.0 / 3.0) - ((2.5 - 5.0 / 3.0) / 75.0)) < 1e-12);
 
 	// Hunt fit: stock above the return threshold must cover the learned demand.
 	PlayerBotSupplyKindProfile arrows{PlayerBotSupplyKind::Ammunition, 2544, 40, 5, {0.1, 3}};
@@ -3965,16 +3981,22 @@ void throwingWeaponDemand()
 	assert(update.demand.accumulatedCombatSeconds == prior.accumulatedCombatSeconds);
 	assert(update.demand.unitsPerCombatSecond == prior.unitsPerCombatSecond);
 
-	// Other kinds retain their immediate-upward/guarded-downward semantics.
+	// Other kinds also pool sub-guard exposure before applying immediate-upward/guarded-downward updates.
 	for (const auto kind : {PlayerBotSupplyKind::HealthPotion, PlayerBotSupplyKind::ManaPotion,
 	                       PlayerBotSupplyKind::Ammunition}) {
-		PlayerBotHuntPolicy unchanged;
-		unchanged.observeCombat({true, 16.42, 100, 100, 100, 100, 1});
-		const auto spike = unchanged.observeSupplyDemand(kind, 1, 20, true);
-		assert(spike.updated && spike.demand.unitsPerCombatSecond == 1.0 / 16.42);
-		unchanged.resetCombatEvidence();
-		unchanged.observeCombat({true, 60, 100, 100, 100, 100, 1});
-		const auto partial = unchanged.observeSupplyDemand(kind, 0, 60, true);
+		PlayerBotHuntPolicy policyKind;
+		policyKind.observeCombat({true, 16.42, 100, 100, 100, 100, 1});
+		const auto shortOuting = policyKind.observeSupplyDemand(kind, 1, 20, true);
+		assert(!shortOuting.updated && std::string(shortOuting.reason) == "insufficient_active_combat" &&
+		       shortOuting.demand.unitsPerCombatSecond == 0 && shortOuting.demand.accumulatedCombatSeconds == 16.42);
+		policyKind.resetCombatEvidence();
+		policyKind.observeCombat({true, 60, 100, 100, 100, 100, 1});
+		const auto spike = policyKind.observeSupplyDemand(kind, 2, 60, true);
+		assert(spike.updated && std::abs(spike.demand.unitsPerCombatSecond - 3.0 / 76.42) < 1e-12 &&
+		       spike.demand.accumulatedCombatSeconds == 0);
+		policyKind.resetCombatEvidence();
+		policyKind.observeCombat({true, 60, 100, 100, 100, 100, 1});
+		const auto partial = policyKind.observeSupplyDemand(kind, 0, 60, true);
 		assert(!partial.updated && partial.demand.unitsPerCombatSecond == spike.demand.unitsPerCombatSecond);
 		assert(partial.demand.accumulatedCombatSeconds == 0);
 	}

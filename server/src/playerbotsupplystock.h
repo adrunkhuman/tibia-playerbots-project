@@ -243,15 +243,26 @@ struct PlayerBotSupplyDemandUpdate {
 };
 
 // Debt counts units the outing left unpaid, such as mana below its starting level.
+// Pool short combat outings until exposure reaches minimumActiveCombatSeconds so
+// a single discrete potion on an immediately aborted outing cannot spike demand.
 inline PlayerBotSupplyDemandUpdate playerBotObserveSupplyDemand(const PlayerBotSupplyDemand& prior, uint32_t consumed,
-    double activeCombatSeconds, bool fullOuting, double debt = 0)
+    double activeCombatSeconds, bool fullOuting, double debt = 0, double minimumActiveCombatSeconds = 60.0)
 {
 	PlayerBotSupplyDemandUpdate update;
 	update.consumed = consumed;
 	update.debt = std::max(0.0, debt);
 	update.demand = prior;
 	if (activeCombatSeconds <= 0) return update;
-	update.observedUnitsPerCombatSecond = (consumed + update.debt) / activeCombatSeconds;
+	const double totalSeconds = prior.accumulatedCombatSeconds + activeCombatSeconds;
+	const double totalConsumed = prior.accumulatedConsumed + consumed + update.debt;
+	update.observedUnitsPerCombatSecond = totalConsumed / totalSeconds;
+	if (totalSeconds < minimumActiveCombatSeconds) {
+		update.demand.accumulatedCombatSeconds = totalSeconds;
+		update.demand.accumulatedConsumed = totalConsumed;
+		return update;
+	}
+	update.demand.accumulatedCombatSeconds = 0;
+	update.demand.accumulatedConsumed = 0;
 	if (update.observedUnitsPerCombatSecond > prior.unitsPerCombatSecond) {
 		update.demand.unitsPerCombatSecond = update.observedUnitsPerCombatSecond;
 		++update.demand.samples;
@@ -316,11 +327,13 @@ inline double playerBotThrowingBreakDemand(uint32_t breakChance, uint32_t attack
 	return attackIntervalMs == 0 ? 0 : std::min<uint32_t>(100, breakChance) * 10.0 / attackIntervalMs;
 }
 
-// Mana potions per combat second required to sustain a wand/rod's shot mana.
-inline double playerBotWandManaDemand(uint32_t manaPerShot, uint32_t attackIntervalMs)
+// Mana potions per combat second required to sustain a wand/rod's shot mana
+// after passive mana regeneration when food is available.
+inline double playerBotWandManaDemand(uint32_t manaPerShot, uint32_t attackIntervalMs, double manaRegenPerSecond = 0)
 {
 	if (manaPerShot == 0 || attackIntervalMs == 0) return 0;
-	return (manaPerShot * 1000.0 / attackIntervalMs) / static_cast<double>(playerBotManaPotionMinimumMana);
+	const double netManaPerSecond = std::max(0.0, manaPerShot * 1000.0 / attackIntervalMs - std::max(0.0, manaRegenPerSecond));
+	return netManaPerSecond / static_cast<double>(playerBotManaPotionMinimumMana);
 }
 
 struct PlayerBotSupplyKindBudget {

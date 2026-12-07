@@ -360,6 +360,37 @@ void PlayerBotController::lootCorpse(Player* player, const Position& currentPosi
 		}
 		if (command.outcome == PlayerBotLootOutcome::NoEligibleLoot && !huntCoordinator.lootedCurrentCorpse())
 			emit("action_result", currentPosition, "\"action\":\"loot\",\"result\":\"skipped\",\"reason\":\"no_eligible_loot\"");
+		// Eat leftover food directly from the open corpse before closing it so
+		// low-capacity vocations stay fed without needing backpack space.
+		if (discovery && snapshot.corpseContainerOpen && player->canDoAction()) {
+			const auto currentFoodTicks = [&]() {
+				Condition* regen = player->getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT);
+				return regen ? std::max<int32_t>(0, regen->getTicks()) : 0;
+			};
+			const int32_t ticksBefore = currentFoodTicks();
+			const ItemDeque& items = discovery->corpse->getItemList();
+			for (size_t index = 0; index < items.size() && index <= UINT8_MAX; ++index) {
+				Item* item = items[index];
+				if (!PlayerBotInventoryPolicy::isFoodItem(item->getID()) ||
+				    !playerbot::canEatFood(ticksBefore, item->getID())) {
+					continue;
+				}
+				const uint16_t foodItemId = item->getID();
+				telemetry.recordActionAttempt();
+				g_game.playerUseItem(playerId, Position(0xFFFF, 0x40 | corpseContainerId, static_cast<uint8_t>(index)),
+				                     static_cast<uint8_t>(index), 0, item->getClientID());
+				const int32_t ticksAfter = currentFoodTicks();
+				if (ticksAfter > ticksBefore) {
+					emit("action_result", currentPosition,
+					     "\"action\":\"eat\",\"result\":\"success\",\"source\":\"corpse\",\"item_id\":" +
+					         std::to_string(foodItemId) + ",\"food_ticks_before\":" + std::to_string(ticksBefore) +
+					         ",\"food_ticks_after\":" + std::to_string(ticksAfter));
+					schedule(navigationDecisionDelay(*player));
+					return;
+				}
+				break;
+			}
+		}
 		finishLoot(player, currentPosition);
 		return;
 	}

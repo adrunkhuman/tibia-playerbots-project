@@ -444,9 +444,11 @@ PlayerBotSupplyDemandUpdate PlayerBotHuntPolicy::observeSupplyDemand(PlayerBotSu
 {
 	const auto combat = combatSummary();
 	const PlayerBotSupplyObservation guards;
-	const bool fullOuting = !interrupted && durationSeconds >= guards.minimumDurationSeconds &&
-	                        combat.activeSeconds >= guards.minimumActiveCombatSeconds && combat.kills >= guards.minimumKills;
 	PlayerBotSupplyDemand& demand = supplyDemands[static_cast<size_t>(kind)];
+	const bool pooledExposure = demand.accumulatedCombatSeconds > 0;
+	const bool fullOuting = !interrupted && (durationSeconds >= guards.minimumDurationSeconds || pooledExposure) &&
+	                        (combat.activeSeconds + demand.accumulatedCombatSeconds) >= guards.minimumActiveCombatSeconds &&
+	                        combat.kills >= guards.minimumKills;
 	PlayerBotSupplyDemandUpdate update;
 	if (kind == PlayerBotSupplyKind::ThrowingWeapon) {
 		// Death can remove inventory without breaking a weapon. Ordinary
@@ -455,7 +457,9 @@ PlayerBotSupplyDemandUpdate PlayerBotHuntPolicy::observeSupplyDemand(PlayerBotSu
 		    combat.deathObserved ? 0 : combat.activeSeconds, guards.minimumActiveCombatSeconds);
 		if (combat.deathObserved) update.reason = "death_observed";
 	} else {
-		update = playerBotObserveSupplyDemand(demand, consumed, combat.activeSeconds, fullOuting, debt);
+		update = playerBotObserveSupplyDemand(demand, consumed,
+		    combat.deathObserved ? 0 : combat.activeSeconds, fullOuting, debt, guards.minimumActiveCombatSeconds);
+		if (combat.deathObserved) update.reason = "death_observed";
 	}
 	update.kind = kind;
 	demand = update.demand;

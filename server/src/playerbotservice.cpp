@@ -2712,6 +2712,10 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 	}
 	if (command.type == PlayerBotDepotCommandType::Navigate && command.snapshot.hasSelectedDepot) {
 		if (!selectedRoute.steps.empty()) {
+			depotRouteUsesNpcTravel = selectedRoute.metrics.fare > 0 ||
+			    std::any_of(selectedRoute.steps.begin(), selectedRoute.steps.end(), [](const PlayerBotNavigationStep& step) {
+				    return step.action == PlayerBotNavigationAction::NpcTravel;
+			    });
 			observeNavigationPlan(player, PlayerBotNavigationGoal::exact(command.snapshot.selected.approachPosition), std::move(selectedRoute));
 		}
 		if (routeValidations == 0) return true; // Already selected; do not report another discovery every movement turn.
@@ -2811,6 +2815,7 @@ bool PlayerBotController::depotApproachStalled(Player& player, const Position& c
 	observation.routeResult = PlayerBotDepotRouteResult::Unreachable;
 	depotWorkflow.advance(observation, depotRouteValidationsPerDecision, maximumDepotDiscoveryAttempts,
 	                      depotApproachSuppression);
+	depotRouteUsesNpcTravel = false;
 	resetNavigation();
 	return true;
 }
