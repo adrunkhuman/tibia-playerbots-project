@@ -17,6 +17,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <set>
@@ -327,6 +328,38 @@ inline PlayerBotNavigationRiskVerdict playerBotNavigationRiskVerdict(
 	    PlayerBotNavigationRiskVerdict::Accepted : PlayerBotNavigationRiskVerdict::Rejected;
 }
 
+// Fast O(1) portal-endpoint danger lookup for coarse topology routing.
+// Populated by PlayerBotHuntRegionAdapter for standard static policies; custom
+// cost policies (such as unit/fixture lambdas) leave coarseDanger null and keep
+// calling expectedHealthLossPerSecond directly.
+struct PlayerBotCoarseDangerCache {
+	virtual ~PlayerBotCoarseDangerCache() = default;
+	virtual void prepare(uint64_t topologyGeneration, const std::vector<Position>& endpoints) = 0;
+	virtual double computeEndpoint(uint32_t endpointId, const Position& position) = 0;
+	virtual uint64_t cacheIdentity() const { return 0; }
+	virtual uint64_t cacheVersion() const { return 0; }
+
+	double dangerAtEndpoint(uint32_t endpointId, const Position& position) {
+		if (endpointId < endpointCount) {
+			if (nearSpawnMask[endpointId] == 0) {
+				return dynamicDanger ? dynamicDanger(position) : 0.0;
+			}
+			if (cachedVersions[endpointId] == sightVersions[endpointId]) {
+				const double danger = cachedDangers[endpointId];
+				return dynamicDanger ? std::max(danger, dynamicDanger(position)) : danger;
+			}
+		}
+		return computeEndpoint(endpointId, position);
+	}
+
+	size_t endpointCount = 0;
+	const uint8_t* nearSpawnMask = nullptr;
+	const uint64_t* sightVersions = nullptr;
+	const uint64_t* cachedVersions = nullptr;
+	const double* cachedDangers = nullptr;
+	std::function<double(const Position&)> dynamicDanger{};
+};
+
 struct PlayerBotNavigationCostPolicy {
 	PlayerBotNavigationRiskProfile risk;
 	std::function<double(const Position&)> expectedHealthLossPerSecond;
@@ -337,6 +370,8 @@ struct PlayerBotNavigationCostPolicy {
 	// Preserve cause when individually acceptable static and transient exposure
 	// combine into an unsafe route. This is the cached static model, not occupancy.
 	std::function<double(const Position&)> staticHealthLossPerSecond{};
+	// Optional O(1) portal-endpoint cache used by coarse topology routing.
+	std::shared_ptr<PlayerBotCoarseDangerCache> coarseDanger{};
 
 	bool enabled() const { return static_cast<bool>(expectedHealthLossPerSecond) && risk.healthLossCost > 0; }
 	double dangerAt(const Position& position) const

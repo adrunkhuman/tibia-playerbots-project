@@ -86,28 +86,138 @@ namespace {
 		return tile && tile->queryAdd(0, player, 1, flags) == RETURNVALUE_NOERROR;
 	}
 
-	bool resolveWalk(Player& player, const Position& from, Direction direction,
-	                 const std::set<Position>& blockedPositions, Position& destination)
+	bool resolveWalkTransitionWithTiles(const Position& from, Tile* fromTile, Direction direction,
+	                                    Tile* targetTile, PlayerBotWalkTransition& transition,
+	                                    bool fixedHeightOnly = false, bool assumeOpenDoors = false,
+	                                    bool ignoreHeight = false, Tile** resolvedEntryTile = nullptr)
+	{
+		auto hasHeight = [fixedHeightOnly](const Tile* tile) {
+			if (!tile) return false;
+			if (!fixedHeightOnly) return tile->hasHeight(3);
+			uint32_t height = 0;
+			if (const Item* ground = tile->getGround(); ground && ground->hasProperty(CONST_PROP_HASHEIGHT)) ++height;
+			if (const TileItemVector* items = tile->getItemList()) {
+				for (const Item* item : *items) {
+					if (!item->isMoveable() && item->hasProperty(CONST_PROP_HASHEIGHT)) ++height;
+				}
+			}
+			return height >= 3;
+		};
+		auto canLand = [assumeOpenDoors](const Tile* tile) {
+			if (!tile->hasFlag(TILESTATE_IMMOVABLEBLOCKSOLID)) return true;
+			if (!assumeOpenDoors) return false;
+			const TileItemVector* items = tile->getItemList();
+			return items && std::any_of(items->begin(), items->end(), [](const Item* item) {
+				return item && playerBotIsTraversableDoor(*item);
+			});
+		};
+		if (!fromTile) return false;
+		transition = {};
+		transition.target = getNextPosition(direction, from);
+		transition.entry = transition.target;
+		Tile* entryTile = targetTile;
+		const bool diagonal = (direction & DIRECTION_DIAGONAL_MASK) != 0;
+		if (!diagonal && !ignoreHeight) {
+			if (from.z != 8 && hasHeight(fromTile)) {
+				Tile* upperCurrent = g_game.map.getTile(from.x, from.y, from.z - 1);
+				if (!upperCurrent || (!upperCurrent->getGround() && !upperCurrent->hasFlag(TILESTATE_BLOCKSOLID))) {
+					Tile* upperDestination = g_game.map.getTile(transition.entry.x, transition.entry.y, transition.entry.z - 1);
+					if (upperDestination && upperDestination->getGround() &&
+					    canLand(upperDestination) && !upperDestination->hasFlag(TILESTATE_FLOORCHANGE)) {
+						transition.entry.z--;
+						transition.ignoreBlockItem = true;
+						entryTile = upperDestination;
+					}
+				}
+			}
+			if (from.z != 7 && from.z == transition.entry.z) {
+				if (!entryTile || (!entryTile->getGround() && !entryTile->hasFlag(TILESTATE_BLOCKSOLID))) {
+					Tile* lowerDestination = g_game.map.getTile(transition.entry.x, transition.entry.y, transition.entry.z + 1);
+					if (lowerDestination && hasHeight(lowerDestination) &&
+					    canLand(lowerDestination)) {
+						transition.entry.z++;
+						transition.ignoreBlockItem = true;
+						entryTile = lowerDestination;
+					}
+				}
+			}
+		}
+		if (!entryTile) return false;
+		if (resolvedEntryTile) *resolvedEntryTile = entryTile;
+		Tile* tile = entryTile;
+		if (Teleport* teleport = tile->getTeleportItem()) {
+			transition.destination = teleport->getDestPos();
+			return g_game.map.getTile(transition.destination) != nullptr;
+		}
+		for (uint32_t layer = 0; layer < MAP_MAX_LAYERS; ++layer) {
+			Tile* nextTile = tile->getFloorChangeDestination();
+			if (!nextTile || nextTile == tile) break;
+			tile = nextTile;
+		}
+		transition.destination = tile->getPosition();
+		return true;
+	}
+
+	struct BlockedLookup {
+		std::vector<uint64_t> keys;
+
+		explicit BlockedLookup(const std::set<Position>& positions) {
+			if (positions.empty()) return;
+			keys.reserve(positions.size());
+			for (const Position& p : positions) keys.push_back(pack(p));
+			if (keys.size() > 16) std::sort(keys.begin(), keys.end());
+		}
+
+		bool empty() const { return keys.empty(); }
+
+		bool contains(const Position& p) const {
+			if (keys.empty()) return false;
+			const uint64_t k = pack(p);
+			if (keys.size() <= 16) {
+				for (uint64_t v : keys) {
+					if (v == k) return true;
+				}
+				return false;
+			}
+			return std::binary_search(keys.begin(), keys.end(), k);
+		}
+
+		static uint64_t pack(const Position& p) {
+			return (static_cast<uint64_t>(p.z) << 32) | (static_cast<uint64_t>(p.x) << 16) | p.y;
+		}
+	};
+
+	bool resolveWalkWithTiles(Player& player, const Position& from, Tile* fromTile, Direction direction,
+	                          Tile* targetTile, const BlockedLookup& blocked, Position& destination)
 	{
 		PlayerBotWalkTransition transition;
-		if (!playerBotResolveWalkTransition(from, direction, transition) ||
-		    blockedPositions.find(transition.target) != blockedPositions.end() ||
-		    blockedPositions.find(transition.destination) != blockedPositions.end()) return false;
+		Tile* entryTile = nullptr;
+		if (!resolveWalkTransitionWithTiles(from, fromTile, direction, targetTile, transition, false, false, false, &entryTile) ||
+		    (!blocked.empty() && (blocked.contains(transition.target) || blocked.contains(transition.destination)))) return false;
 		if (transition.entry.z != from.z) {
 			// Ignore climbs enabled only by movable height. Ordinary moves do
 			// not need a second transition lookup.
 			PlayerBotWalkTransition supported;
-			if (!playerBotResolveWalkTransition(from, direction, supported, true) ||
+			if (!resolveWalkTransitionWithTiles(from, fromTile, direction, targetTile, supported, true) ||
 			    transition.entry != supported.entry || transition.destination != supported.destination) return false;
 		}
 		uint32_t flags = FLAG_IGNOREBLOCKCREATURE;
 		if (transition.ignoreBlockItem) flags |= FLAG_IGNOREBLOCKITEM;
-		Tile* tile = g_game.map.getTile(transition.entry);
-		if (!canOccupy(player, tile, flags)) {
+		if (!canOccupy(player, entryTile, flags)) {
 			return false;
 		}
 		destination = transition.destination;
 		return true;
+	}
+
+	bool resolveWalk(Player& player, const Position& from, Direction direction,
+	                 const std::set<Position>& blockedPositions, Position& destination)
+	{
+		Tile* fromTile = g_game.map.getTile(from);
+		if (!fromTile) return false;
+		Tile* targetTile = g_game.map.getTile(getNextPosition(direction, from));
+		const BlockedLookup blocked(blockedPositions);
+		return resolveWalkWithTiles(player, from, fromTile, direction, targetTile, blocked, destination);
 	}
 
 	// Tile.isWalkable in data/lib/core/tile.lua: ground that is not solid, and
@@ -230,69 +340,11 @@ Item* playerBotShovelPassageItem(Tile& tile, uint16_t passageItemId)
 bool playerBotResolveWalkTransition(const Position& from, Direction direction, PlayerBotWalkTransition& transition,
                                     bool fixedHeightOnly, bool assumeOpenDoors, bool ignoreHeight)
 {
-	auto hasHeight = [fixedHeightOnly](const Tile* tile) {
-		if (!tile) return false;
-		if (!fixedHeightOnly) return tile->hasHeight(3);
-		uint32_t height = 0;
-		if (const Item* ground = tile->getGround(); ground && ground->hasProperty(CONST_PROP_HASHEIGHT)) ++height;
-		if (const TileItemVector* items = tile->getItemList()) {
-			for (const Item* item : *items) {
-				if (!item->isMoveable() && item->hasProperty(CONST_PROP_HASHEIGHT)) ++height;
-			}
-		}
-		return height >= 3;
-	};
-	auto canLand = [assumeOpenDoors](const Tile* tile) {
-		if (!tile->hasFlag(TILESTATE_IMMOVABLEBLOCKSOLID)) return true;
-		if (!assumeOpenDoors) return false;
-		const TileItemVector* items = tile->getItemList();
-		return items && std::any_of(items->begin(), items->end(), [](const Item* item) {
-			return item && playerBotIsTraversableDoor(*item);
-		});
-	};
 	Tile* fromTile = g_game.map.getTile(from);
 	if (!fromTile) return false;
-	transition = {};
-	transition.target = getNextPosition(direction, from);
-	transition.entry = transition.target;
-	const bool diagonal = (direction & DIRECTION_DIAGONAL_MASK) != 0;
-	if (!diagonal && !ignoreHeight) {
-		if (from.z != 8 && hasHeight(fromTile)) {
-			Tile* upperCurrent = g_game.map.getTile(from.x, from.y, from.z - 1);
-			if (!upperCurrent || (!upperCurrent->getGround() && !upperCurrent->hasFlag(TILESTATE_BLOCKSOLID))) {
-				Tile* upperDestination = g_game.map.getTile(transition.entry.x, transition.entry.y, transition.entry.z - 1);
-				if (upperDestination && upperDestination->getGround() &&
-				    canLand(upperDestination) && !upperDestination->hasFlag(TILESTATE_FLOORCHANGE)) {
-					transition.entry.z--;
-					transition.ignoreBlockItem = true;
-				}
-			}
-		}
-		if (from.z != 7 && from.z == transition.entry.z) {
-			Tile* sameFloor = g_game.map.getTile(transition.entry);
-			if (!sameFloor || (!sameFloor->getGround() && !sameFloor->hasFlag(TILESTATE_BLOCKSOLID))) {
-				Tile* lowerDestination = g_game.map.getTile(transition.entry.x, transition.entry.y, transition.entry.z + 1);
-				if (lowerDestination && hasHeight(lowerDestination) &&
-				    canLand(lowerDestination)) {
-					transition.entry.z++;
-					transition.ignoreBlockItem = true;
-				}
-			}
-		}
-	}
-	Tile* tile = g_game.map.getTile(transition.entry);
-	if (!tile) return false;
-	if (Teleport* teleport = tile->getTeleportItem()) {
-		transition.destination = teleport->getDestPos();
-		return g_game.map.getTile(transition.destination) != nullptr;
-	}
-	for (uint32_t layer = 0; layer < MAP_MAX_LAYERS; ++layer) {
-		Tile* nextTile = tile->getFloorChangeDestination();
-		if (!nextTile || nextTile == tile) break;
-		tile = nextTile;
-	}
-	transition.destination = tile->getPosition();
-	return true;
+	Tile* targetTile = g_game.map.getTile(getNextPosition(direction, from));
+	return resolveWalkTransitionWithTiles(from, fromTile, direction, targetTile, transition,
+	                                      fixedHeightOnly, assumeOpenDoors, ignoreHeight);
 }
 
 PlayerBotNavigationGoal PlayerBotNavigationGoal::exact(const Position& position)
@@ -579,9 +631,16 @@ std::optional<PlayerBotNavigationResult> PlayerBotNavigator::advance(
 	if (!search.sourceTree && playerBotNavigationExactGoalBlocked(goal, blockedPositions)) {
 		return search.result = PlayerBotNavigationResult::Unreachable;
 	}
-	auto expand = [&](const Position& position) {
-		std::vector<PlayerBotPathSearch::Arc> arcs;
-		arcs.reserve(16);
+	const BlockedLookup blocked(blockedPositions);
+	const bool hasBlocked = !blocked.empty();
+	const bool hasRope = !search.ordinaryOnly && g_game.findItemOfType(&player, ropeItemId, true) != nullptr;
+	const bool hasShovel = !search.ordinaryOnly && g_game.findItemOfType(&player, shovelItemId, true) != nullptr;
+	const uint32_t cardinalStepMs = player.getStepDuration(DIRECTION_NORTH);
+	const uint32_t diagonalStepMs = player.getStepDuration(DIRECTION_NORTHEAST);
+	std::vector<PlayerBotPathSearch::Arc> arcs;
+	arcs.reserve(16);
+	auto expand = [&](const Position& position) -> const std::vector<PlayerBotPathSearch::Arc>& {
+		arcs.clear();
 		auto addCandidate = [&](const Position& to,
 		                        uint32_t movementCost, uint32_t exposureMs, const PlayerBotNavigationStep& step) {
 			if (!search.sourceTree && !search.unbounded && !isInsideSearchBounds(to, start, goal)) return;
@@ -592,46 +651,47 @@ std::optional<PlayerBotNavigationResult> PlayerBotNavigator::advance(
 			const double peak = costPolicy ? costPolicy->dangerAt(to) : 0;
 			arcs.push_back({step, movementCost, costPolicy ? costPolicy->dangerCostForSample(peak, exposureMs) : 0, peak});
 		};
-		for (Direction direction : directions) {
-			Position next;
-			if (!resolveWalk(player, position, direction, blockedPositions, next)) {
-				continue;
-			}
-			if (sameFloorOnly && next.z != start.z) continue;
-			PlayerBotNavigationStep step;
-			step.action = PlayerBotNavigationAction::Move;
-			step.direction = direction;
-			step.target = getNextPosition(direction, position);
-			if (search.ordinaryOnly && next != step.target) continue;
-			step.expectedPosition = next;
-			if (!search.ordinaryOnly && next != step.target) {
-				Tile* entryTile = g_game.map.getTile(step.target);
-				const Item* entryPassage = entryTile ? playerBotShovelPassageItem(*entryTile) : nullptr;
-				const auto shovelPassage = entryPassage ? playerBotShovelPassage(entryPassage->getID()) : std::nullopt;
-				if (shovelPassage && entryPassage->getID() == shovelPassage->openItemId) {
-					// Keep a live-open local move recognizable if the hole closes before dispatch.
-					step.action = PlayerBotNavigationAction::UseShovel;
-					step.itemId = shovelPassage->closedItemId;
-					step.expectedItemId = shovelPassage->openItemId;
-					step.topologyPortal = true;
-				}
-			}
-			addCandidate(next,
-			             (direction & DIRECTION_DIAGONAL_MASK) ? diagonalCost : cardinalCost,
-			             player.getStepDuration(direction), step);
-		}
-
+		Tile* fromTile = g_game.map.getTile(position);
+		if (!fromTile) return arcs;
 		for (Direction direction : directions) {
 			const Position target = getNextPosition(direction, position);
 			Tile* tile = g_game.map.getTile(target);
-			if (!tile) {
-				continue;
+			Position next;
+			if (resolveWalkWithTiles(player, position, fromTile, direction, tile, blocked, next)) {
+				if (!sameFloorOnly || next.z == start.z) {
+					if (!search.ordinaryOnly || next == target) {
+						PlayerBotNavigationStep step;
+						step.action = PlayerBotNavigationAction::Move;
+						step.direction = direction;
+						step.target = target;
+						step.expectedPosition = next;
+						if (!search.ordinaryOnly && next != target) {
+							const Item* entryPassage = tile ? playerBotShovelPassageItem(*tile) : nullptr;
+							const auto shovelPassage = entryPassage ? playerBotShovelPassage(entryPassage->getID()) : std::nullopt;
+							if (shovelPassage && entryPassage->getID() == shovelPassage->openItemId) {
+								// Keep a live-open local move recognizable if the hole closes before dispatch.
+								step.action = PlayerBotNavigationAction::UseShovel;
+								step.itemId = shovelPassage->closedItemId;
+								step.expectedItemId = shovelPassage->openItemId;
+								step.topologyPortal = true;
+							}
+						}
+						const bool diagonal = (direction & DIRECTION_DIAGONAL_MASK) != 0;
+						addCandidate(next,
+						             diagonal ? diagonalCost : cardinalCost,
+						             diagonal ? diagonalStepMs : cardinalStepMs, step);
+					}
+				}
 			}
+
+			if (!tile) continue;
+			// Closed passage doors always set TILESTATE_BLOCKSOLID. In ordinaryOnly
+			// searches, walkable non-blocking tiles have no valid direct-use actions.
+			if (search.ordinaryOnly && !tile->hasFlag(TILESTATE_BLOCKSOLID)) continue;
 
 			auto addDirectUse = [&](uint16_t itemId, PlayerBotNavigationAction action, const Position& expected,
 			                        uint16_t expectedItemId = 0) {
-				if (blockedPositions.find(target) != blockedPositions.end() ||
-				    blockedPositions.find(expected) != blockedPositions.end() ||
+				if ((hasBlocked && (blocked.contains(target) || blocked.contains(expected))) ||
 				    (sameFloorOnly && expected.z != start.z) ||
 				    (search.ordinaryOnly && (action != PlayerBotNavigationAction::UseDoor || expected != target ||
 				                             target.z != start.z))) {
@@ -649,41 +709,55 @@ std::optional<PlayerBotNavigationResult> PlayerBotNavigator::advance(
 			};
 
 			Item* ground = tile->getGround();
-			if (!search.ordinaryOnly && ground && contains(ropeSpotIds, ground->getID()) &&
-			    g_game.findItemOfType(&player, ropeItemId, true)) {
-				Position expected;
-				if (moveUpstairsDestination(player, target, expected)) {
-					addDirectUse(ground->getID(), PlayerBotNavigationAction::UseRope, expected);
-				}
-			}
-			const Item* passageItem = playerBotShovelPassageItem(*tile);
-			const auto shovelPassage = passageItem ? playerBotShovelPassage(passageItem->getID()) : std::nullopt;
-			if (!search.ordinaryOnly && shovelPassage && passageItem->getID() == shovelPassage->closedItemId &&
-			    g_game.findItemOfType(&player, shovelItemId, true) && target.z < MAP_MAX_LAYERS - 1) {
-				addDirectUse(shovelPassage->closedItemId, PlayerBotNavigationAction::UseShovel,
-				             Position(target.x, target.y, target.z + 1), shovelPassage->openItemId);
-			}
-
-			std::vector<Item*> tileItems;
-			if (ground) {
-				tileItems.push_back(ground);
-			}
-			if (TileItemVector* items = tile->getItemList()) {
-				tileItems.insert(tileItems.end(), items->begin(), items->end());
-			}
-			for (Item* item : tileItems) {
-				const uint16_t itemId = item->getID();
-				if (!search.ordinaryOnly && contains(ladderIds, itemId)) {
+			if (!search.ordinaryOnly) {
+				if (hasRope && ground && contains(ropeSpotIds, ground->getID())) {
 					Position expected;
 					if (moveUpstairsDestination(player, target, expected)) {
-						addDirectUse(itemId, PlayerBotNavigationAction::Use, expected);
+						addDirectUse(ground->getID(), PlayerBotNavigationAction::UseRope, expected);
 					}
-				} else if (!search.ordinaryOnly && contains(downUseIds, itemId) && target.z < MAP_MAX_LAYERS - 1) {
-					addDirectUse(itemId, PlayerBotNavigationAction::Use,
-					             Position(target.x, target.y, target.z + 1));
-				} else if (const auto openItemId = playerBotPassageOpenItemId(*item);
-				           openItemId && playerBotCanTraverseDoor(player, *item)) {
-					addDirectUse(itemId, PlayerBotNavigationAction::UseDoor, target, *openItemId);
+				}
+				if (hasShovel && target.z < MAP_MAX_LAYERS - 1) {
+					const Item* passageItem = playerBotShovelPassageItem(*tile);
+					const auto shovelPassage = passageItem ? playerBotShovelPassage(passageItem->getID()) : std::nullopt;
+					if (shovelPassage && passageItem->getID() == shovelPassage->closedItemId) {
+						addDirectUse(shovelPassage->closedItemId, PlayerBotNavigationAction::UseShovel,
+						             Position(target.x, target.y, target.z + 1), shovelPassage->openItemId);
+					}
+				}
+				if (ground) {
+					const uint16_t itemId = ground->getID();
+					if (contains(ladderIds, itemId)) {
+						Position expected;
+						if (moveUpstairsDestination(player, target, expected)) {
+							addDirectUse(itemId, PlayerBotNavigationAction::Use, expected);
+						}
+					} else if (contains(downUseIds, itemId) && target.z < MAP_MAX_LAYERS - 1) {
+						addDirectUse(itemId, PlayerBotNavigationAction::Use,
+						             Position(target.x, target.y, target.z + 1));
+					}
+				}
+			}
+
+			if (TileItemVector* items = tile->getItemList()) {
+				const bool checkDoors = tile->hasFlag(TILESTATE_BLOCKSOLID);
+				if (!search.ordinaryOnly || checkDoors) {
+					for (Item* item : *items) {
+						const uint16_t itemId = item->getID();
+						if (!search.ordinaryOnly && contains(ladderIds, itemId)) {
+							Position expected;
+							if (moveUpstairsDestination(player, target, expected)) {
+								addDirectUse(itemId, PlayerBotNavigationAction::Use, expected);
+							}
+						} else if (!search.ordinaryOnly && contains(downUseIds, itemId) && target.z < MAP_MAX_LAYERS - 1) {
+							addDirectUse(itemId, PlayerBotNavigationAction::Use,
+							             Position(target.x, target.y, target.z + 1));
+						} else if (checkDoors && item->getDoor()) {
+							if (const auto openItemId = playerBotPassageOpenItemId(*item);
+							    openItemId && playerBotCanTraverseDoor(player, *item)) {
+								addDirectUse(itemId, PlayerBotNavigationAction::UseDoor, target, *openItemId);
+							}
+						}
+					}
 				}
 			}
 		}

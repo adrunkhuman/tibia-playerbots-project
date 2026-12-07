@@ -550,17 +550,23 @@ bool PlayerBotController::planSimpleRewardApproach(Player& player, const Positio
 	const PlayerBotNavigationCostPolicy costPolicy = navigationCostPolicy(player);
 	const PlayerBotNavigator navigator;
 	const PlayerBotTopology& topology = PlayerBotTopology::instance();
-	const bool canUseRope = g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr;
-	const bool canUseShovel = g_game.findItemOfType(&player, 2554, true) != nullptr;
+	// Simple reward routes reject UseDoor/UseRope/UseShovel/NpcTravel and >1024 steps.
+	// Pre-filter with cached no-tool coarse reachability before running any Dijkstra.
+	const auto simpleDistancesPtr = topology.cachedDistancesFrom(currentPosition, false, false, player.getLevel());
 	auto completeRoute = [&](const Position& destination, uint64_t nodeBudget) {
 		PlayerBotNavigationRoutePlan plan;
 		plan.metrics.attempted = true;
 		plan.metrics.result = PlayerBotNavigationResult::Reached;
 		plan.metrics.dangerAware = costPolicy.enabled();
+		if (currentPosition != destination &&
+		    !topology.distanceTo(*simpleDistancesPtr, destination).has_value()) {
+			plan.metrics.result = PlayerBotNavigationResult::Unreachable;
+			return plan;
+		}
 		Position segmentStart = currentPosition;
 		std::set<Position> portalDestinations;
 		while (segmentStart != destination) {
-			const auto topologyRoute = topology.route(segmentStart, destination, {}, canUseRope, canUseShovel,
+			const auto topologyRoute = topology.route(segmentStart, destination, {}, false, false,
 			                                                 player.getLevel(), &costPolicy);
 			if (!topologyRoute) { plan.metrics.result = PlayerBotNavigationResult::Unreachable; break; }
 			const Position segmentDestination = topologyRoute->waypoint;

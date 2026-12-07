@@ -102,6 +102,7 @@ void Spells::clearMaps(bool fromLua)
 {
 	for (auto instant = instants.begin(); instant != instants.end(); ) {
 		if (fromLua == instant->second.fromLua) {
+			instantsByName.erase(asLowerCaseString(instant->second.getName()));
 			instant = instants.erase(instant);
 		} else {
 			++instant;
@@ -151,6 +152,8 @@ bool Spells::registerEvent(Event_ptr event, const pugi::xml_node&)
 		auto result = instants.emplace(instant->getWords(), std::move(*instant));
 		if (!result.second) {
 			std::cout << "[Warning - Spells::registerEvent] Duplicate registered instant spell with words: " << instant->getWords() << std::endl;
+		} else {
+			instantsByName.emplace(asLowerCaseString(result.first->second.getName()), &result.first->second);
 		}
 		return result.second;
 	}
@@ -175,6 +178,8 @@ bool Spells::registerInstantLuaEvent(InstantSpell* event)
 		auto result = instants.emplace(instant->getWords(), std::move(*instant));
 		if (!result.second) {
 			std::cout << "[Warning - Spells::registerInstantLuaEvent] Duplicate registered instant spell with words: " << words << std::endl;
+		} else {
+			instantsByName.emplace(asLowerCaseString(result.first->second.getName()), &result.first->second);
 		}
 		return result.second;
 	}
@@ -267,10 +272,9 @@ InstantSpell* Spells::getInstantSpell(const std::string& words)
 
 InstantSpell* Spells::getInstantSpellByName(const std::string& name)
 {
-	for (auto& it : instants) {
-		if (strcasecmp(it.second.getName().c_str(), name.c_str()) == 0) {
-			return &it.second;
-		}
+	auto it = instantsByName.find(asLowerCaseString(name));
+	if (it != instantsByName.end()) {
+		return it->second;
 	}
 	return nullptr;
 }

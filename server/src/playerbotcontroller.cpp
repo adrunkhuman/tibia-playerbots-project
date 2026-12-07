@@ -77,120 +77,6 @@ namespace {
 		}
 		return route;
 	}
-	// Flat open-addressed per-(atlasRevision, combat) cache for static travelDanger
-	// samples. Avoids per-tile 72-byte key hashing, node-based std::unordered_map
-	// pointer chasing, and std::list LRU splicing on the topology/A* hot path.
-	class CombatDangerCache {
-	public:
-		explicit CombatDangerCache(PlayerBotDangerSampleKey profileKey) : profile(profileKey) {}
-
-		bool matches(uint64_t revision, const PlayerBotDangerSampleKey& key) const {
-			return profile.atlasRevision == revision && profile.combatHash == key.combatHash &&
-			       profile.combat == key.combat;
-		}
-
-		double lookupOrCompute(const Position& position, const PlayerBotCombatProfile& combat) {
-			const uint64_t tileKey = (uint64_t(position.z) << 32) | (uint64_t(position.x) << 16) | position.y;
-			if (!slots.empty()) {
-				const size_t mask = slots.size() - 1;
-				size_t idx = PlayerBotRouteChanges::mixTile(tileKey) & mask;
-				while (true) {
-					Slot& slot = slots[idx];
-					if (slot.key == tileKey) {
-						if (slot.watch.valid()) {
-							PlayerBotRouteChanges::absorb(slot.watch);
-							return slot.danger;
-						}
-						PlayerBotRouteChanges::Watch fresh;
-						double danger;
-						{
-							PlayerBotRouteChanges::Scope scope(fresh);
-							danger = PlayerBotHuntRegionAdapter::travelDanger(combat, position);
-						}
-						if (fresh.valid()) {
-							fresh.imports.clear();
-							slot.danger = danger;
-							slot.watch = std::move(fresh);
-						}
-						return danger;
-					}
-					if (slot.key == Empty) break;
-					idx = (idx + 1) & mask;
-				}
-			}
-
-			PlayerBotRouteChanges::Watch fresh;
-			double danger;
-			{
-				PlayerBotRouteChanges::Scope scope(fresh);
-				danger = PlayerBotHuntRegionAdapter::travelDanger(combat, position);
-			}
-			if (fresh.valid()) {
-				fresh.imports.clear();
-				insert(tileKey, danger, std::move(fresh));
-			}
-			return danger;
-		}
-
-	private:
-		static constexpr uint64_t Empty = std::numeric_limits<uint64_t>::max();
-		static constexpr size_t MaxEntries = 65536;
-
-		struct Slot {
-			uint64_t key = Empty;
-			double danger = 0;
-			PlayerBotRouteChanges::Watch watch;
-		};
-
-		void insert(uint64_t tileKey, double danger, PlayerBotRouteChanges::Watch watch) {
-			if (count >= MaxEntries) {
-				slots.clear();
-				count = 0;
-			}
-			if ((count + 1) * 10 >= slots.size() * 6) {
-				rehash(slots.empty() ? 1024 : slots.size() * 2);
-			}
-			insertNoGrow(tileKey, danger, std::move(watch));
-		}
-
-		void insertNoGrow(uint64_t tileKey, double danger, PlayerBotRouteChanges::Watch watch) {
-			const size_t mask = slots.size() - 1;
-			size_t idx = PlayerBotRouteChanges::mixTile(tileKey) & mask;
-			while (slots[idx].key != Empty && slots[idx].key != tileKey) idx = (idx + 1) & mask;
-			if (slots[idx].key == Empty) ++count;
-			slots[idx] = Slot{tileKey, danger, std::move(watch)};
-		}
-
-		void rehash(size_t newCapacity) {
-			std::vector<Slot> old = std::move(slots);
-			slots.resize(newCapacity);
-			count = 0;
-			for (Slot& slot : old) {
-				if (slot.key != Empty) insertNoGrow(slot.key, slot.danger, std::move(slot.watch));
-			}
-		}
-
-		PlayerBotDangerSampleKey profile;
-		std::vector<Slot> slots;
-		size_t count = 0;
-	};
-
-	std::shared_ptr<CombatDangerCache> sharedCombatDangerCache(uint64_t revision, const PlayerBotDangerSampleKey& baseKey)
-	{
-		// Dispatcher-owned pool of active combat profiles.
-		static constexpr size_t MaxProfiles = 16;
-		static std::vector<std::shared_ptr<CombatDangerCache>> pool;
-		for (size_t i = 0; i < pool.size(); ++i) {
-			if (pool[i]->matches(revision, baseKey)) {
-				if (i != 0) std::swap(pool[0], pool[i]);
-				return pool[0];
-			}
-		}
-		auto created = std::make_shared<CombatDangerCache>(baseKey.withTile(revision, Position()));
-		if (pool.size() >= MaxProfiles) pool.pop_back();
-		pool.insert(pool.begin(), created);
-		return created;
-	}
 }
 
 PlayerBotNavigationCostPolicy PlayerBotController::navigationCostPolicy(const Player& player, const PlayerBotCombatProfile* overrideCombat) const
@@ -198,23 +84,11 @@ PlayerBotNavigationCostPolicy PlayerBotController::navigationCostPolicy(const Pl
 	const PlayerBotEquipmentPlayerSnapshot playerFacts = PlayerBotEquipmentAdapter::player(player);
 	const PlayerBotEquipmentLoadout loadout = PlayerBotEquipmentAdapter::loadout(player);
 	const PlayerBotCombatProfile combat = overrideCombat ? *overrideCombat : equipmentPolicy.combatProfile(playerFacts, loadout);
-	const PlayerBotDangerSampleKey baseKey(0, Position(), combat);
-	const uint64_t initialRevision = PlayerBotHuntRegionAdapter::getCacheRevision();
-	auto initialCache = initialRevision != 0 ? sharedCombatDangerCache(initialRevision, baseKey) : nullptr;
 	PlayerBotNavigationCostPolicy policy;
 	policy.risk = riskProfile;
 	policy.topologyExposureMs = static_cast<uint32_t>(std::min<uint64_t>(
 	    static_cast<uint64_t>(player.getStepDuration()) * 16, std::numeric_limits<uint32_t>::max()));
-	policy.expectedHealthLossPerSecond = [combat, baseKey, cachedRevision = initialRevision,
-	                                      cache = std::move(initialCache)](const Position& position) mutable {
-		const uint64_t revision = PlayerBotHuntRegionAdapter::getCacheRevision();
-		if (revision == 0) return PlayerBotHuntRegionAdapter::travelDanger(combat, position);
-		if (!cache || cachedRevision != revision) {
-			cache = sharedCombatDangerCache(revision, baseKey);
-			cachedRevision = revision;
-		}
-		return cache->lookupOrCompute(position, combat);
-	};
+	policy.expectedHealthLossPerSecond = PlayerBotHuntRegionAdapter::travelDangerSampler(combat);
 	// Private, immutable dynamic evidence never enters the shared static-sample cache.
 	const auto dynamic = travelDangerField(combat);
 	policy.transientHealthLossPerSecond = [dynamic](const Position& position) { return dynamic->dangerAt(position); };
@@ -224,6 +98,9 @@ PlayerBotNavigationCostPolicy PlayerBotController::navigationCostPolicy(const Pl
 		policy.expectedHealthLossPerSecond = [baseline, dynamic](const Position& position) {
 			return std::max(baseline(position), dynamic->dangerAt(position));
 		};
+		policy.coarseDanger = PlayerBotHuntRegionAdapter::coarseDangerCache(combat, policy.transientHealthLossPerSecond);
+	} else {
+		policy.coarseDanger = PlayerBotHuntRegionAdapter::coarseDangerCache(combat);
 	}
 	return policy;
 }
@@ -949,6 +826,10 @@ PlayerBotNavigationRoutePlan PlayerBotController::planCompleteNavigationRoute(
 	plan.metrics.result = PlayerBotNavigationResult::Reached;
 	plan.metrics.dangerEvidence = PlayerBotNavigationDangerEvidence::Detailed;
 	plan.metrics.waypoint = destination;
+	if (start != destination && blockedPositions.count(destination) != 0) {
+		plan.metrics.result = PlayerBotNavigationResult::Unreachable;
+		return plan;
+	}
 	const auto startedAt = std::chrono::steady_clock::now();
 	const PlayerBotNavigationCostPolicy costPolicy = navigationCostPolicy(player);
 	plan.metrics.dangerAware = costPolicy.enabled();
@@ -1020,12 +901,13 @@ PlayerBotNavigationRoutePlan PlayerBotController::planCompleteNavigationRoute(
 		plan.steps.push_back(step);
 		const uint32_t portalExposureMs = stepDuration(step);
 		travelMs += portalExposureMs;
+		const double portalDanger = costPolicy.dangerAt(portal.destination);
 		plan.metrics.dangerCost = static_cast<uint32_t>(std::min<uint64_t>(
 		    static_cast<uint64_t>(plan.metrics.dangerCost) +
-		        costPolicy.dangerCost(portal.destination, portalExposureMs),
+		        costPolicy.dangerCostForSample(portalDanger, portalExposureMs),
 		    std::numeric_limits<uint32_t>::max()));
 		plan.metrics.maximumHealthLossPerSecond = std::max(
-		    plan.metrics.maximumHealthLossPerSecond, costPolicy.dangerAt(portal.destination));
+		    plan.metrics.maximumHealthLossPerSecond, portalDanger);
 		segmentStart = portal.destination;
 		if (plan.metrics.expandedNodes >= maximumExpandedNodes) {
 			plan.metrics.result = PlayerBotNavigationResult::NodeLimit;
@@ -1082,9 +964,9 @@ PlayerBotNavigationRoutePlan PlayerBotController::planNavigationRoute(Player& pl
 	const std::optional<PlayerBotTopologyRoute> topologyRoute =
 	    plannedTopologyRoute(topology, currentPosition, destination, blockedPositions, canUseRope, canUseShovel,
 	                         player.getLevel(), costPolicy);
-	const PlayerBotTopologyDistances coarseDistances = topology.distancesFrom(
+	const auto coarseDistancesPtr = topology.cachedDistancesFrom(
 	    currentPosition, canUseRope, canUseShovel, player.getLevel());
-	const std::optional<uint32_t> coarseDistance = topology.distanceTo(coarseDistances, destination);
+	const std::optional<uint32_t> coarseDistance = topology.distanceTo(*coarseDistancesPtr, destination);
 	if (travelEligible && (!topologyRoute || (coarseDistance && *coarseDistance > maximumNpcTravelApproachPortals))) {
 		if (auto travelRoute = planNpcTravelRoute(player, destination, blockedPositions, maximumExpandedNodes)) {
 			const size_t directSteps = coarseDistance ?
@@ -1276,7 +1158,6 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::planNpcTravelRo
 	constexpr uint64_t segmentNodeBudget = 30000;
 	uint64_t graphExpandedNodes = 0;
 	std::map<std::pair<size_t, uint32_t>, std::optional<SegmentEstimate>> connections;
-	std::vector<std::optional<PlayerBotTopologyDistances>> coarseDistanceCache;
 	auto travelSeconds = [&player](const std::deque<PlayerBotNavigationStep>& steps) {
 		double seconds = 0;
 		for (const PlayerBotNavigationStep& step : steps) {
@@ -1284,6 +1165,9 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::planNpcTravelRo
 		}
 		return seconds;
 	};
+	const bool canUseRope = g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr;
+	const bool canUseShovel = g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr;
+	std::vector<std::shared_ptr<const PlayerBotTopologyDistances>> coarseDistanceCache;
 	auto movementCost = [](const std::deque<PlayerBotNavigationStep>& steps) {
 		uint32_t cost = 0;
 		for (const PlayerBotNavigationStep& step : steps) {
@@ -1298,9 +1182,8 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::planNpcTravelRo
 		if (auto cached = connections.find(key); cached != connections.end()) return cached->second;
 		if (coarseDistanceCache.size() <= stateIndex) coarseDistanceCache.resize(stateIndex + 1);
 		if (!coarseDistanceCache[stateIndex]) {
-			coarseDistanceCache[stateIndex] = PlayerBotTopology::instance().distancesFrom(
-			    states[stateIndex], g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr,
-			    g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr, player.getLevel());
+			coarseDistanceCache[stateIndex] = PlayerBotTopology::instance().cachedDistancesFrom(
+			    states[stateIndex], canUseRope, canUseShovel, player.getLevel());
 		}
 		for (int32_t xOffset = -1; xOffset <= 1; ++xOffset) {
 			for (int32_t yOffset = -1; yOffset <= 1; ++yOffset) {
@@ -1315,9 +1198,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::planNpcTravelRo
 				if (portalDistance) {
 					const auto topologyRoute = PlayerBotTopology::instance().route(
 					    states[stateIndex], approach, blockedPositions,
-					    g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr,
-					    g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr,
-					    player.getLevel(), &costPolicy);
+					    canUseRope, canUseShovel, player.getLevel(), &costPolicy);
 					if (!topologyRoute) continue;
 					const uint32_t estimatedSteps = std::max(playerBotNavigationDistance(states[stateIndex], approach),
 					                                         *portalDistance * 32);
@@ -1365,18 +1246,15 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::planNpcTravelRo
 		if (current.state != 0) {
 			if (coarseDistanceCache.size() <= current.state) coarseDistanceCache.resize(current.state + 1);
 			if (!coarseDistanceCache[current.state]) {
-				coarseDistanceCache[current.state] = PlayerBotTopology::instance().distancesFrom(
-				    states[current.state], g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr,
-				    g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr, player.getLevel());
+				coarseDistanceCache[current.state] = PlayerBotTopology::instance().cachedDistancesFrom(
+				    states[current.state], canUseRope, canUseShovel, player.getLevel());
 			}
 			const std::optional<uint32_t> destinationPortals = PlayerBotTopology::instance().distanceTo(
 			    *coarseDistanceCache[current.state], destination);
 			if (destinationPortals) {
 				const auto topologyRoute = PlayerBotTopology::instance().route(
 				    states[current.state], destination, blockedPositions,
-				    g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr,
-				    g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr,
-				    player.getLevel(), &costPolicy);
+				    canUseRope, canUseShovel, player.getLevel(), &costPolicy);
 				if (!topologyRoute) continue;
 				const uint32_t finalSteps = std::max(playerBotNavigationDistance(states[current.state], destination),
 				                                     *destinationPortals * 32);
@@ -1648,8 +1526,9 @@ std::vector<Position> PlayerBotController::huntDepotExitCandidates(Player& playe
 	};
 	const bool canUseRope = g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr;
 	const bool canUseShovel = g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr;
-	const PlayerBotTopologyDistances distances = PlayerBotTopology::instance().distancesFrom(
+	const auto distancesPtr = PlayerBotTopology::instance().cachedDistancesFrom(
 	    source, canUseRope, canUseShovel, player.getLevel());
+	const PlayerBotTopologyDistances& distances = *distancesPtr;
 	std::vector<Candidate> candidates;
 	for (const auto& entry : g_game.map.getDepotLockerPositions()) {
 		std::optional<Candidate> bestForDepot;
@@ -1694,8 +1573,9 @@ std::vector<Position> PlayerBotController::huntSupplyExitCandidates(Player& play
 	};
 	const bool canUseRope = g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr;
 	const bool canUseShovel = g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr;
-	const PlayerBotTopologyDistances distances = PlayerBotTopology::instance().distancesFrom(
+	const auto distancesPtr = PlayerBotTopology::instance().cachedDistancesFrom(
 	    source, canUseRope, canUseShovel, player.getLevel());
+	const PlayerBotTopologyDistances& distances = *distancesPtr;
 	if (itemId == 0) itemId = playerbot::recoveryPotionItemId(player.getVocationId());
 	std::vector<Candidate> candidates;
 	for (Npc* npc : playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::Shop, source)) {

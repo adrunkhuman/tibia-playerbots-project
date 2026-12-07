@@ -55,7 +55,13 @@ public:
 			         << ':' << std::setprecision(17) << policy.risk.healthLossCost << ':'
 			         << policy.risk.maximumRouteHealthLoss << ':' << policy.risk.maximumHealthLossPerSecond;
 			treeKey = key(source, {}, identity.str(), topology.generation(), riskRevision);
-			const auto geometryKey = key(source, {}, profile, topology.generation(), 0);
+			// distancesFrom depends only on (startNode, rope, shovel, level, generation),
+			// not combat stats, exact tile within the sector, or private travel safety.
+			const auto sourceNode = topology.walkNode(source);
+			const std::string geometryProfile = std::to_string(rope ? 1 : 0) + ':' +
+			    std::to_string(shovel ? 1 : 0) + ':' + std::to_string(player.getLevel()) + ':' +
+			    (sourceNode ? std::to_string(*sourceNode) : std::string("off"));
+			const auto geometryKey = key(sourceNode ? Position() : source, {}, geometryProfile, topology.generation(), 0);
 			std::shared_ptr<const PlayerBotTopologyDistances> distances;
 			if (const auto* cached = geometry().lookup(geometryKey)) {
 				distances = *cached;
@@ -209,7 +215,7 @@ public:
 
 private:
 	static PlayerBotRouteCache<std::string, std::shared_ptr<const PlayerBotTopologyDistances>>& geometry() {
-		static PlayerBotRouteCache<std::string, std::shared_ptr<const PlayerBotTopologyDistances>> shared(16 * 1024 * 1024, 64);
+		static PlayerBotRouteCache<std::string, std::shared_ptr<const PlayerBotTopologyDistances>> shared(64 * 1024 * 1024, 256);
 		return shared;
 	}
 	struct SourceTree {
@@ -222,7 +228,7 @@ private:
 		}
 	};
 	static PlayerBotRouteCache<std::string, std::shared_ptr<SourceTree>>& trees() {
-		static PlayerBotRouteCache<std::string, std::shared_ptr<SourceTree>> shared(256 * 1024 * 1024, 8);
+		static PlayerBotRouteCache<std::string, std::shared_ptr<SourceTree>> shared(256 * 1024 * 1024, 64);
 		return shared;
 	}
 	void ensureHeuristic(PlayerBotHuntRouteTiming& timing) {
@@ -356,7 +362,7 @@ private:
 		return result;
 	}
 	static PlayerBotRouteCache<std::string, std::deque<PlayerBotNavigationStep>>& cache() {
-		static PlayerBotRouteCache<std::string, std::deque<PlayerBotNavigationStep>> shared;
+		static PlayerBotRouteCache<std::string, std::deque<PlayerBotNavigationStep>> shared(128 * 1024 * 1024, 2048);
 		return shared;
 	}
 	static std::string key(Position from, const std::vector<Position>& goals, const std::string& profile,
@@ -387,9 +393,10 @@ private:
 			    ConfigManager::EX_ACTIONS_DELAY_INTERVAL : ConfigManager::ACTIONS_DELAY_INTERVAL));
 			const uint32_t exposure = move ? movementMs : playerBotHuntActionMilliseconds(movementMs, actionMs);
 			seconds += exposure / 1000.0;
+			const double stepDanger = policy.dangerAt(step.expectedPosition);
 			summary.movementCost = add(summary.movementCost, move ? ((step.direction & DIRECTION_DIAGONAL_MASK) ? 30 : 10) : 20);
-			summary.dangerCost = add(summary.dangerCost, policy.dangerCost(step.expectedPosition, exposure));
-			summary.maximumHealthLossPerSecond = std::max(summary.maximumHealthLossPerSecond, policy.dangerAt(step.expectedPosition));
+			summary.dangerCost = add(summary.dangerCost, policy.dangerCostForSample(stepDanger, exposure));
+			summary.maximumHealthLossPerSecond = std::max(summary.maximumHealthLossPerSecond, stepDanger);
 			steps.push_back(step); current = step.expectedPosition;
 		}
 	}

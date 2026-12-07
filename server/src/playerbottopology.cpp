@@ -7,6 +7,8 @@
 #include "playerbotroutechanges.h"
 #include "playerbottopologycache.h"
 
+#include <cstring>
+
 #include "housetile.h"
 #include "item.h"
 #include "map.h"
@@ -54,6 +56,31 @@ namespace {
 		return (static_cast<uint64_t>(position.z) << 32) |
 		       (static_cast<uint64_t>(position.x) << 16) | position.y;
 	}
+
+	struct TopologyBlockedLookup {
+		std::vector<uint64_t> keys;
+
+		explicit TopologyBlockedLookup(const std::set<Position>& positions) {
+			if (positions.empty()) return;
+			keys.reserve(positions.size());
+			for (const Position& p : positions) keys.push_back(positionKey(p));
+			if (keys.size() > 16) std::sort(keys.begin(), keys.end());
+		}
+
+		bool empty() const { return keys.empty(); }
+
+		bool contains(const Position& p) const {
+			if (keys.empty()) return false;
+			const uint64_t k = positionKey(p);
+			if (keys.size() <= 16) {
+				for (uint64_t v : keys) {
+					if (v == k) return true;
+				}
+				return false;
+			}
+			return std::binary_search(keys.begin(), keys.end(), k);
+		}
+	};
 
 	uint64_t sectorKey(const Position& position)
 	{
@@ -137,13 +164,91 @@ void PlayerBotTopology::invalidate()
 	++topologyGeneration;
 	shortcutIndex.invalidate();
 	liveMap = nullptr;
-	walkNodes.clear();
+	graph_ = std::make_shared<PlayerBotTopologyGraph>();
+	graph_->generation = topologyGeneration;
 	nodeComponents.clear();
-	edges.clear();
 	componentEdges.clear();
+	shovelTiles_.clear();
+	shovelLiveItemId_.clear();
+	shovelEpoch_ = std::numeric_limits<uint64_t>::max();
+	shovelRevision_ = 0;
+	++shovelVersion_;
+	routeCache_.clear();
 	reachabilityCache.clear();
+	distancesCache.clear();
+	heuristicToCache.clear();
 	topologyPortals.clear();
 	components = 0;
+}
+
+void PlayerBotTopology::syncShovelCache() const
+{
+	if (!liveMap || shovelTiles_.empty()) return;
+	bool changed = false;
+	const bool incremental = PlayerBotRouteChanges::forEachChangeSince(
+	    shovelEpoch_, shovelRevision_, [this, &changed](uint64_t tileKey) {
+		    if (!shovelTiles_.count(tileKey)) return;
+		    changed = true;
+		    const Position pos(static_cast<uint16_t>(tileKey >> 16), static_cast<uint16_t>(tileKey),
+		                       static_cast<uint8_t>(tileKey >> 32));
+		    PlayerBotRouteChanges::IgnoreReads ignore;
+		    const Tile* t = liveMap->getTile(pos);
+		    const Item* passage = t ? playerBotShovelPassageItem(*t) : nullptr;
+		    shovelLiveItemId_[tileKey] = passage ? passage->getID() : 0;
+	    });
+	if (!incremental) {
+		changed = true;
+		PlayerBotRouteChanges::IgnoreReads ignore;
+		shovelTiles_.forEach([this](uint64_t tileKey) {
+			const Position pos(static_cast<uint16_t>(tileKey >> 16), static_cast<uint16_t>(tileKey),
+			                   static_cast<uint8_t>(tileKey >> 32));
+			const Tile* t = liveMap->getTile(pos);
+			const Item* passage = t ? playerBotShovelPassageItem(*t) : nullptr;
+			shovelLiveItemId_[tileKey] = passage ? passage->getID() : 0;
+		});
+	}
+	if (changed) {
+		++shovelVersion_;
+		routeCache_.clear();
+	}
+}
+
+void PlayerBotTopology::buildPortalEndpointIndex()
+{
+	auto& edges = graph_->edges;
+	auto& portalEndpoints = graph_->portalEndpoints;
+	auto& edgeEndpoints = graph_->edgeEndpoints;
+	auto& portalTiles = graph_->portalTiles;
+	portalEndpoints.clear();
+	portalTiles.clear();
+	shovelTiles_.clear();
+	shovelLiveItemId_.clear();
+	edgeEndpoints.assign(edges.size(), {});
+	std::unordered_map<uint64_t, uint32_t> endpointIds;
+	endpointIds.reserve(topologyPortals.size() * 2);
+	auto idFor = [&portalEndpoints, &endpointIds](const Position& position) -> uint32_t {
+		const uint64_t key = positionKey(position);
+		const auto [it, inserted] = endpointIds.emplace(key, static_cast<uint32_t>(portalEndpoints.size()));
+		if (inserted) portalEndpoints.push_back(position);
+		return it->second;
+	};
+	for (size_t node = 0; node < edges.size(); ++node) {
+		const auto& outgoing = edges[node];
+		auto& ids = edgeEndpoints[node];
+		ids.reserve(outgoing.size());
+		for (const Edge& edge : outgoing) {
+			ids.push_back({idFor(edge.portal.approach), idFor(edge.portal.destination)});
+			portalTiles.insert(positionKey(edge.portal.approach));
+			portalTiles.insert(positionKey(edge.portal.target));
+			portalTiles.insert(positionKey(edge.portal.destination));
+			if (edge.portal.action == PlayerBotTopologyPortalAction::UseShovel) {
+				shovelTiles_.insert(positionKey(edge.portal.target));
+			}
+		}
+	}
+	shovelEpoch_ = std::numeric_limits<uint64_t>::max();
+	shovelRevision_ = 0;
+	syncShovelCache();
 }
 
 void PlayerBotTopology::build(const Map& map)
@@ -155,10 +260,15 @@ void PlayerBotTopology::build(const Map& map)
 		if (all) index.invalidate();
 		else index.changed(position);
 	});
+	auto& minimumPosition = graph_->minimumPosition;
+	auto& maximumPosition = graph_->maximumPosition;
+	auto& walkNodes = graph_->walkNodes;
+	auto& edges = graph_->edges;
+	graph_->generation = topologyGeneration;
 	minimumPosition = Position(UINT16_MAX, UINT16_MAX, 0);
 	maximumPosition = Position(0, 0, 0);
 	size_t walkableTiles = 0;
-	map.forEachTile([this, &walkableTiles](const Tile& tile) {
+	map.forEachTile([&minimumPosition, &maximumPosition, &walkableTiles](const Tile& tile) {
 		const Position& p = tile.getPosition();
 		minimumPosition.x = std::min(minimumPosition.x, p.x);
 		minimumPosition.y = std::min(minimumPosition.y, p.y);
@@ -184,7 +294,7 @@ void PlayerBotTopology::build(const Map& map)
 	std::vector<uint8_t> ranks;
 	parents.reserve(walkableTiles + redirectedDestinations.size());
 	ranks.reserve(walkableTiles + redirectedDestinations.size());
-	map.forEachTile([this, &redirectedDestinations, &parents, &ranks](const Tile& tile) {
+	map.forEachTile([&walkNodes, &redirectedDestinations, &parents, &ranks](const Tile& tile) {
 		if (!isStaticWalkTile(tile) &&
 		    redirectedDestinations.find(positionKey(tile.getPosition())) == redirectedDestinations.end()) return;
 		const uint32_t index = static_cast<uint32_t>(parents.size());
@@ -211,7 +321,7 @@ void PlayerBotTopology::build(const Map& map)
 		parents[right] = left;
 		if (ranks[left] == ranks[right]) ++ranks[left];
 	};
-	map.forEachTile([this, &map, &join](const Tile& tile) {
+	map.forEachTile([&walkNodes, &map, &join](const Tile& tile) {
 		if (!isStaticWalkTile(tile)) return;
 		if (staticDoor(tile)) return;
 		const Position& position = tile.getPosition();
@@ -255,7 +365,7 @@ void PlayerBotTopology::build(const Map& map)
 	}
 	edges.resize(nodeCount);
 
-	auto addEdge = [this](uint32_t from, uint32_t to, const PlayerBotTopologyPortal& portal) {
+	auto addEdge = [this, &edges](uint32_t from, uint32_t to, const PlayerBotTopologyPortal& portal) {
 		auto& outgoing = edges[from];
 		if (std::none_of(outgoing.begin(), outgoing.end(), [to, &portal](const Edge& edge) {
 			return edge.destinationNode == to && edge.portal.target == portal.target &&
@@ -266,7 +376,7 @@ void PlayerBotTopology::build(const Map& map)
 			topologyPortals.push_back(portal);
 		}
 	};
-	map.forEachTile([this, &map, &addEdge](const Tile& tile) {
+	map.forEachTile([&walkNodes, &map, &addEdge](const Tile& tile) {
 		const Position& position = tile.getPosition();
 		const auto current = walkNodes.find(positionKey(position));
 		if (current == walkNodes.end()) return;
@@ -316,7 +426,7 @@ void PlayerBotTopology::build(const Map& map)
 	}
 	const std::vector<uint32_t> nodeRoots =
 	    playerBotTopologyBidirectionalComponents(nodeCount, walkArcs);
-	auto upperDestinations = [this](const Position& target) -> std::vector<Position> {
+	auto upperDestinations = [&walkNodes](const Position& target) -> std::vector<Position> {
 		std::vector<Position> result;
 		if (target.z == 0) return result;
 		const Position upper(target.x, target.y, target.z - 1);
@@ -330,7 +440,7 @@ void PlayerBotTopology::build(const Map& map)
 		}
 		return result;
 	};
-	map.forEachTile([this, &addEdge, &upperDestinations](const Tile& tile) {
+	map.forEachTile([&walkNodes, &addEdge, &upperDestinations](const Tile& tile) {
 		const Position& target = tile.getPosition();
 		struct Transition {
 			uint16_t itemId;
@@ -400,6 +510,7 @@ void PlayerBotTopology::build(const Map& map)
 			componentEdges[sourceComponent].push_back({destinationComponent, edge.portal});
 		}
 	}
+	buildPortalEndpointIndex();
 	synchronizeShortcuts();
 }
 
@@ -438,8 +549,26 @@ PlayerBotTopologyHeuristic PlayerBotTopology::heuristicTo(const std::vector<Posi
 	result.generation = topologyGeneration;
 	if (!liveMap) return result; // A stable zero potential still permits live fallback.
 	result.shortcutRevision = shortcutIndex.revision();
+	std::vector<Position> canonical = exactGoals;
+	std::sort(canonical.begin(), canonical.end());
+	canonical.erase(std::unique(canonical.begin(), canonical.end()), canonical.end());
+	for (size_t i = 0; i < heuristicToCache.size(); ++i) {
+		auto& entry = heuristicToCache[i];
+		if (entry.generation == topologyGeneration && entry.shortcutRevision == result.shortcutRevision &&
+		    entry.goals == canonical) {
+			result.potential = entry.potential;
+			if (i != 0) std::swap(heuristicToCache[0], heuristicToCache[i]);
+			return result;
+		}
+	}
 	result.potential = std::make_shared<const PlayerBotShortcutHeuristic>(
-	    exactGoals, shortcutIndex.shortcuts(), minimumPosition, maximumPosition);
+	    canonical, shortcutIndex.shortcuts(), graph_->minimumPosition, graph_->maximumPosition);
+	constexpr size_t maximumHeuristicCacheEntries = 16;
+	if (heuristicToCache.size() >= maximumHeuristicCacheEntries) {
+		heuristicToCache.pop_back();
+	}
+	heuristicToCache.insert(heuristicToCache.begin(),
+	    HeuristicCacheEntry{topologyGeneration, result.shortcutRevision, std::move(canonical), result.potential});
 	return result;
 }
 
@@ -456,7 +585,7 @@ PlayerBotTopologyHeuristic PlayerBotTopology::heuristicFrom(const Position& star
 	for (const auto& shortcut : shortcutIndex.shortcuts()) reversed.push_back({shortcut.destination, shortcut.source});
 	for (const auto& shortcut : extraShortcuts) reversed.push_back({shortcut.destination, shortcut.source});
 	result.potential = std::make_shared<const PlayerBotShortcutHeuristic>(
-	    std::vector<Position>{start}, reversed, minimumPosition, maximumPosition);
+	    std::vector<Position>{start}, reversed, graph_->minimumPosition, graph_->maximumPosition);
 	return result;
 }
 
@@ -476,6 +605,7 @@ uint32_t PlayerBotTopologyHeuristic::estimate(Position position) const
 
 std::optional<uint32_t> PlayerBotTopology::walkNode(const Position& position) const
 {
+	const auto& walkNodes = graph_->walkNodes;
 	const auto node = walkNodes.find(positionKey(position));
 	if (node == walkNodes.end()) return std::nullopt;
 	return node->second;
@@ -484,11 +614,13 @@ std::optional<uint32_t> PlayerBotTopology::walkNode(const Position& position) co
 const std::vector<PlayerBotTopologyEdge>& PlayerBotTopology::outgoing(uint32_t node) const
 {
 	static const std::vector<PlayerBotTopologyEdge> empty;
+	const auto& edges = graph_->edges;
 	return node < edges.size() ? edges[node] : empty;
 }
 
 std::optional<uint32_t> PlayerBotTopology::walkComponent(const Position& position) const
 {
+	const auto& walkNodes = graph_->walkNodes;
 	const auto node = walkNodes.find(positionKey(position));
 	if (node == walkNodes.end()) return std::nullopt;
 	return nodeComponents[node->second];
@@ -503,6 +635,7 @@ bool PlayerBotTopology::sameWalkComponent(const Position& left, const Position& 
 
 bool PlayerBotTopology::sameWalkNode(const Position& left, const Position& right) const
 {
+	const auto& walkNodes = graph_->walkNodes;
 	const auto leftNode = walkNodes.find(positionKey(left));
 	const auto rightNode = walkNodes.find(positionKey(right));
 	return leftNode != walkNodes.end() && rightNode != walkNodes.end() && leftNode->second == rightNode->second;
@@ -512,6 +645,8 @@ PlayerBotTopologyDistances PlayerBotTopology::distancesFrom(const Position& star
 	                                                         bool canUseShovel, uint32_t playerLevel,
 	                                                         uint64_t* expandedNodes) const
 {
+	const auto& walkNodes = graph_->walkNodes;
+	const auto& edges = graph_->edges;
 	PlayerBotTopologyDistances result;
 	result.generation = topologyGeneration;
 	result.costs.assign(edges.size(), std::numeric_limits<uint32_t>::max());
@@ -535,10 +670,36 @@ PlayerBotTopologyDistances PlayerBotTopology::distancesFrom(const Position& star
 	return result;
 }
 
+std::shared_ptr<const PlayerBotTopologyDistances> PlayerBotTopology::cachedDistancesFrom(
+	const Position& start, bool canUseRope, bool canUseShovel, uint32_t playerLevel, uint64_t* expandedNodes) const
+{
+	if (canUseShovel) {
+		const auto& walkNodes = graph_->walkNodes;
+		const auto startNode = walkNodes.find(positionKey(start));
+		if (startNode != walkNodes.end()) {
+			const auto key = std::make_tuple(startNode->second, canUseRope, canUseShovel, playerLevel);
+			if (auto found = distancesCache.find(key); found != distancesCache.end()) {
+				return found->second;
+			}
+			constexpr size_t maximumDistancesCacheEntries = 256;
+			if (distancesCache.size() >= maximumDistancesCacheEntries) {
+				distancesCache.erase(distancesCache.begin());
+			}
+			auto computed = std::make_shared<PlayerBotTopologyDistances>(
+			    distancesFrom(start, canUseRope, canUseShovel, playerLevel, expandedNodes));
+			distancesCache.emplace(key, computed);
+			return computed;
+		}
+	}
+	return std::make_shared<PlayerBotTopologyDistances>(
+	    distancesFrom(start, canUseRope, canUseShovel, playerLevel, expandedNodes));
+}
+
 std::optional<uint32_t> PlayerBotTopology::distanceTo(const PlayerBotTopologyDistances& distances,
 	                                                    const Position& destination) const
 {
 	if (distances.generation != topologyGeneration) return std::nullopt;
+	const auto& walkNodes = graph_->walkNodes;
 	const auto destinationEntry = walkNodes.find(positionKey(destination));
 	if (destinationEntry == walkNodes.end() || destinationEntry->second >= distances.costs.size()) return std::nullopt;
 	const uint32_t cost = distances.costs[destinationEntry->second];
@@ -579,6 +740,7 @@ std::optional<uint32_t> PlayerBotTopology::distanceTo(const PlayerBotTopologyDis
 std::shared_ptr<const PlayerBotTopologyReachability> PlayerBotTopology::reachabilityFrom(
 	const Position& start, bool canUseRope, bool canUseShovel, uint32_t playerLevel) const
 {
+	const auto& walkNodes = graph_->walkNodes;
 	const auto startNode = walkNodes.find(positionKey(start));
 	if (startNode == walkNodes.end()) return {};
 	const uint32_t startComponent = nodeComponents[startNode->second];
@@ -623,6 +785,7 @@ bool PlayerBotTopology::reachable(
 	const PlayerBotTopologyReachability& reachability, const Position& destination) const
 {
 	if (reachability.generation != topologyGeneration) return false;
+	const auto& walkNodes = graph_->walkNodes;
 	const auto node = walkNodes.find(positionKey(destination));
 	return node != walkNodes.end() && nodeComponents[node->second] < reachability.components.size() &&
 	       reachability.components[nodeComponents[node->second]] != 0;
@@ -633,6 +796,11 @@ std::optional<PlayerBotTopologyRoute> PlayerBotTopology::route(
 	bool canUseRope, bool canUseShovel, uint32_t playerLevel,
 	const PlayerBotNavigationCostPolicy* costPolicy, uint64_t* expandedNodes) const
 {
+	const auto& walkNodes = graph_->walkNodes;
+	const auto& edges = graph_->edges;
+	const auto& portalEndpoints = graph_->portalEndpoints;
+	const auto& edgeEndpoints = graph_->edgeEndpoints;
+	const auto& portalTiles = graph_->portalTiles;
 	const auto startEntry = walkNodes.find(positionKey(start));
 	const auto destinationEntry = walkNodes.find(positionKey(destination));
 	if (startEntry == walkNodes.end() || destinationEntry == walkNodes.end()) return std::nullopt;
@@ -643,53 +811,180 @@ std::optional<PlayerBotTopologyRoute> PlayerBotTopology::route(
 		return PlayerBotTopologyRoute{destination, std::nullopt, 0, danger};
 	}
 
+	syncShovelCache();
+	PlayerBotCoarseDangerCache* coarseDanger = costPolicy ? costPolicy->coarseDanger.get() : nullptr;
+	if (coarseDanger) coarseDanger->prepare(topologyGeneration, portalEndpoints);
+
+	// Ordinary floor blockers (e.g. crowded NPC approach tiles) do not intersect
+	// any topology portal; skip blocked checking and reuse the static route cache.
+	std::vector<uint64_t> activeBlocked;
+	if (!blockedPositions.empty()) {
+		for (const Position& p : blockedPositions) {
+			const uint64_t k = positionKey(p);
+			if (portalTiles.count(k)) activeBlocked.push_back(k);
+		}
+		if (activeBlocked.size() > 16) std::sort(activeBlocked.begin(), activeBlocked.end());
+	}
+	const bool hasBlocked = !activeBlocked.empty();
+	auto blockedContains = [&activeBlocked](const Position& p) -> bool {
+		if (activeBlocked.empty()) return false;
+		const uint64_t k = positionKey(p);
+		if (activeBlocked.size() <= 16) {
+			for (uint64_t v : activeBlocked) if (v == k) return true;
+			return false;
+		}
+		return std::binary_search(activeBlocked.begin(), activeBlocked.end(), k);
+	};
+
+	const bool cacheEligible = !hasBlocked && expandedNodes == nullptr &&
+	    (!costPolicy || (coarseDanger && !coarseDanger->dynamicDanger && coarseDanger->cacheIdentity() != 0));
+	RouteCacheKey cacheKey{};
+	if (cacheEligible) {
+		if (routeCacheShovelVersion_ != shovelVersion_) {
+			routeCache_.clear();
+			routeCacheShovelVersion_ = shovelVersion_;
+		}
+		cacheKey.startNode = startNode;
+		cacheKey.destNode = destinationNode;
+		cacheKey.playerLevel = playerLevel;
+		cacheKey.canUseRope = canUseRope;
+		cacheKey.canUseShovel = canUseShovel;
+		if (costPolicy && coarseDanger) {
+			cacheKey.dangerIdentity = coarseDanger->cacheIdentity();
+			cacheKey.dangerVersion = coarseDanger->cacheVersion();
+			cacheKey.topologyExposureMs = costPolicy->topologyExposureMs;
+			std::memcpy(&cacheKey.riskCostBits, &costPolicy->risk.healthLossCost, sizeof(uint64_t));
+		}
+		if (auto found = routeCache_.find(cacheKey); found != routeCache_.end()) {
+			const CachedRouteValue& cached = found->second;
+			if (!cached.found) return std::nullopt;
+			const double destinationDanger = costPolicy ? costPolicy->dangerAt(destination) : 0;
+			return PlayerBotTopologyRoute{cached.firstPortal.approach, cached.firstPortal,
+			    static_cast<uint32_t>(std::min<uint64_t>(static_cast<uint64_t>(cached.pathDangerCost) +
+			        (costPolicy ? costPolicy->dangerCostForSample(destinationDanger, 1000) : 0),
+			        std::numeric_limits<uint32_t>::max())),
+			    std::max(cached.pathMaxDanger, destinationDanger)};
+		}
+	}
+
+	auto canTraverseCached = [this, canUseRope, canUseShovel](const PlayerBotTopologyPortal& portal) -> bool {
+		if (portal.action == PlayerBotTopologyPortalAction::UseRope) return canUseRope;
+		if (portal.action != PlayerBotTopologyPortalAction::UseShovel) return true;
+		if (!liveMap) return false;
+		const auto it = shovelLiveItemId_.find(positionKey(portal.target));
+		if (it == shovelLiveItemId_.end() || it->second == 0) return false;
+		return playerBotResolveShovelPassageAction(portal.itemId, it->second, canUseShovel).has_value();
+	};
+
 	struct QueueEntry {
 		uint64_t cost;
 		uint32_t node;
 		bool operator>(const QueueEntry& other) const { return cost > other.cost; }
 	};
-	std::priority_queue<QueueEntry, std::vector<QueueEntry>, std::greater<QueueEntry>> open;
-	std::vector<uint64_t> costs(edges.size(), std::numeric_limits<uint64_t>::max());
-	std::vector<uint32_t> dangerCosts(edges.size(), 0);
-	std::vector<double> maximumDangers(edges.size(), 0);
-	std::vector<std::optional<PlayerBotTopologyPortal>> firstPortals(edges.size());
+	struct RouteScratch {
+		uint32_t stamp = 0;
+		std::vector<uint32_t> seen;
+		std::vector<uint64_t> costs;
+		std::vector<uint32_t> dangerCosts;
+		std::vector<double> maximumDangers;
+		std::vector<PlayerBotTopologyPortal> firstPortals;
+		std::vector<uint8_t> hasFirstPortal;
+		std::vector<QueueEntry> heap;
+	};
+	thread_local RouteScratch scratch;
+	const size_t n = edges.size();
+	if (scratch.seen.size() < n) {
+		scratch.seen.assign(n, 0);
+		scratch.costs.resize(n);
+		scratch.dangerCosts.resize(n);
+		scratch.maximumDangers.resize(n);
+		scratch.firstPortals.resize(n);
+		scratch.hasFirstPortal.resize(n);
+		scratch.stamp = 0;
+	}
+	if (++scratch.stamp == 0) {
+		std::fill(scratch.seen.begin(), scratch.seen.end(), 0);
+		scratch.stamp = 1;
+	}
+	const uint32_t stamp = scratch.stamp;
+	scratch.heap.clear();
+	auto& costs = scratch.costs;
+	auto& dangerCosts = scratch.dangerCosts;
+	auto& maximumDangers = scratch.maximumDangers;
+	auto& firstPortals = scratch.firstPortals;
+	auto& hasFirstPortal = scratch.hasFirstPortal;
+	auto& seen = scratch.seen;
+	auto& heap = scratch.heap;
+	auto cmp = std::greater<QueueEntry>{};
+	seen[startNode] = stamp;
 	costs[startNode] = 0;
-	open.push({0, startNode});
-	while (!open.empty()) {
-		const QueueEntry currentEntry = open.top();
-		open.pop();
+	dangerCosts[startNode] = 0;
+	maximumDangers[startNode] = 0;
+	hasFirstPortal[startNode] = 0;
+	heap.push_back({0, startNode});
+	while (!heap.empty()) {
+		std::pop_heap(heap.begin(), heap.end(), cmp);
+		const QueueEntry currentEntry = heap.back();
+		heap.pop_back();
 		if (currentEntry.cost != costs[currentEntry.node]) continue;
 		if (expandedNodes) ++*expandedNodes;
 		const uint32_t current = currentEntry.node;
 		if (current == destinationNode) break;
-		for (const Edge& edge : edges[current]) {
+		const auto& outgoing = edges[current];
+		const auto& endpointIds = edgeEndpoints[current];
+		for (size_t edgeIndex = 0; edgeIndex < outgoing.size(); ++edgeIndex) {
+			const Edge& edge = outgoing[edgeIndex];
 			// The local navigator must first reach this approach before executing the portal.
 			// Returning a blocked approach creates an impossible local subgoal.
-			if (blockedPositions.find(edge.portal.approach) != blockedPositions.end() ||
-			    blockedPositions.find(edge.portal.target) != blockedPositions.end() ||
-			    blockedPositions.find(edge.portal.destination) != blockedPositions.end()) continue;
-			if (!edge.portal.expectedLanding || !canTraversePortal(liveMap, edge.portal, canUseRope, canUseShovel) ||
+			if (hasBlocked &&
+			    (blockedContains(edge.portal.approach) ||
+			     blockedContains(edge.portal.target) ||
+			     blockedContains(edge.portal.destination))) continue;
+			if (!edge.portal.expectedLanding || !canTraverseCached(edge.portal) ||
 			    edge.portal.minimumLevel > playerLevel) continue;
-			const double approachDanger = costPolicy ? costPolicy->dangerAt(edge.portal.approach) : 0;
-			const double destinationDanger = costPolicy ? costPolicy->dangerAt(edge.portal.destination) : 0;
+			const double approachDanger = coarseDanger ?
+			    coarseDanger->dangerAtEndpoint(endpointIds[edgeIndex].approach, edge.portal.approach) :
+			    (costPolicy ? costPolicy->dangerAt(edge.portal.approach) : 0);
+			const double destinationDanger = coarseDanger ?
+			    coarseDanger->dangerAtEndpoint(endpointIds[edgeIndex].destination, edge.portal.destination) :
+			    (costPolicy ? costPolicy->dangerAt(edge.portal.destination) : 0);
 			const uint64_t edgeDanger = costPolicy ?
 			    static_cast<uint64_t>(costPolicy->dangerCostForSample(approachDanger, costPolicy->topologyExposureMs)) +
 			        costPolicy->dangerCostForSample(destinationDanger, costPolicy->topologyExposureMs) : 0;
 			const uint32_t dangerCost = static_cast<uint32_t>(std::min<uint64_t>(
 			    edgeDanger, std::numeric_limits<uint32_t>::max()));
 			const uint64_t newCost = currentEntry.cost + topologyEdgeMovementCost + dangerCost;
-			if (newCost >= costs[edge.destinationNode]) continue;
-			costs[edge.destinationNode] = newCost;
-			dangerCosts[edge.destinationNode] = static_cast<uint32_t>(std::min<uint64_t>(
+			const uint32_t dest = edge.destinationNode;
+			if (seen[dest] == stamp && newCost >= costs[dest]) continue;
+			seen[dest] = stamp;
+			costs[dest] = newCost;
+			dangerCosts[dest] = static_cast<uint32_t>(std::min<uint64_t>(
 			    static_cast<uint64_t>(dangerCosts[current]) + dangerCost, std::numeric_limits<uint32_t>::max()));
-			maximumDangers[edge.destinationNode] = std::max(maximumDangers[current],
+			maximumDangers[dest] = std::max(maximumDangers[current],
 			    std::max(approachDanger, destinationDanger));
-			firstPortals[edge.destinationNode] = current == startNode ? edge.portal : firstPortals[current];
-			open.push({newCost, edge.destinationNode});
+			if (current == startNode) {
+				firstPortals[dest] = edge.portal;
+				hasFirstPortal[dest] = 1;
+			} else {
+				firstPortals[dest] = firstPortals[current];
+				hasFirstPortal[dest] = hasFirstPortal[current];
+			}
+			heap.push_back({newCost, dest});
+			std::push_heap(heap.begin(), heap.end(), cmp);
 		}
 	}
-	if (costs[destinationNode] == std::numeric_limits<uint64_t>::max() || !firstPortals[destinationNode]) return std::nullopt;
-	const PlayerBotTopologyPortal& portal = *firstPortals[destinationNode];
+	if (seen[destinationNode] != stamp || !hasFirstPortal[destinationNode]) {
+		if (cacheEligible) {
+			if (routeCache_.size() >= 4096) routeCache_.clear();
+			routeCache_.emplace(cacheKey, CachedRouteValue{false, {}, 0, 0});
+		}
+		return std::nullopt;
+	}
+	const PlayerBotTopologyPortal& portal = firstPortals[destinationNode];
+	if (cacheEligible) {
+		if (routeCache_.size() >= 4096) routeCache_.clear();
+		routeCache_.emplace(cacheKey, CachedRouteValue{true, portal, dangerCosts[destinationNode], maximumDangers[destinationNode]});
+	}
 	const double destinationDanger = costPolicy ? costPolicy->dangerAt(destination) : 0;
 	return PlayerBotTopologyRoute{portal.approach, portal,
 	    static_cast<uint32_t>(std::min<uint64_t>(static_cast<uint64_t>(dangerCosts[destinationNode]) +
@@ -703,6 +998,11 @@ std::optional<PlayerBotTopologyItinerary> PlayerBotTopology::routeToAny(
 	const PlayerBotNavigationCostPolicy* costPolicy, uint64_t* expandedNodes,
 	const std::set<std::pair<uint32_t, uint32_t>>* excludedArcs) const
 {
+	const auto& walkNodes = graph_->walkNodes;
+	const auto& edges = graph_->edges;
+	const auto& portalEndpoints = graph_->portalEndpoints;
+	const auto& edgeEndpoints = graph_->edgeEndpoints;
+	const auto& portalTiles = graph_->portalTiles;
 	const auto startEntry = walkNodes.find(positionKey(start));
 	if (startEntry == walkNodes.end()) return std::nullopt;
 	std::map<uint32_t, Position> goals;
@@ -718,25 +1018,89 @@ std::optional<PlayerBotTopologyItinerary> PlayerBotTopology::routeToAny(
 		return PlayerBotTopologyItinerary{same->second, {}, 0, danger, {startNode}};
 	}
 	using QueueEntry = std::pair<uint64_t, uint32_t>;
-	std::priority_queue<QueueEntry, std::vector<QueueEntry>, std::greater<QueueEntry>> open;
-	std::vector<uint64_t> costs(edges.size(), UINT64_MAX);
-	std::vector<uint32_t> dangerCosts(edges.size(), 0);
-	std::vector<double> maximumDangers(edges.size(), 0);
 	struct Parent { uint32_t node; PlayerBotTopologyPortal portal; };
-	std::vector<std::optional<Parent>> parents(edges.size());
+	struct RouteToAnyScratch {
+		uint32_t stamp = 0;
+		std::vector<uint32_t> seen;
+		std::vector<uint64_t> costs;
+		std::vector<uint32_t> dangerCosts;
+		std::vector<double> maximumDangers;
+		std::vector<Parent> parents;
+		std::vector<QueueEntry> heap;
+	};
+	thread_local RouteToAnyScratch scratch;
+	const size_t n = edges.size();
+	if (scratch.seen.size() < n) {
+		scratch.seen.assign(n, 0);
+		scratch.costs.resize(n);
+		scratch.dangerCosts.resize(n);
+		scratch.maximumDangers.resize(n);
+		scratch.parents.resize(n);
+		scratch.stamp = 0;
+	}
+	if (++scratch.stamp == 0) {
+		std::fill(scratch.seen.begin(), scratch.seen.end(), 0);
+		scratch.stamp = 1;
+	}
+	const uint32_t stamp = scratch.stamp;
+	scratch.heap.clear();
+	auto& seen = scratch.seen;
+	auto& costs = scratch.costs;
+	auto& dangerCosts = scratch.dangerCosts;
+	auto& maximumDangers = scratch.maximumDangers;
+	auto& parents = scratch.parents;
+	auto& heap = scratch.heap;
+	auto cmp = std::greater<QueueEntry>{};
+	seen[startNode] = stamp;
 	costs[startNode] = 0;
-	open.emplace(0, startNode);
-	while (!open.empty()) {
-		const auto [cost, current] = open.top();
-		open.pop();
+	dangerCosts[startNode] = 0;
+	maximumDangers[startNode] = 0;
+	heap.emplace_back(0, startNode);
+	std::vector<uint64_t> activeBlocked;
+	if (!blockedPositions.empty()) {
+		for (const Position& p : blockedPositions) {
+			const uint64_t k = positionKey(p);
+			if (portalTiles.count(k)) activeBlocked.push_back(k);
+		}
+		if (activeBlocked.size() > 16) std::sort(activeBlocked.begin(), activeBlocked.end());
+	}
+	const bool hasBlocked = !activeBlocked.empty();
+	auto blockedContains = [&activeBlocked](const Position& p) -> bool {
+		if (activeBlocked.empty()) return false;
+		const uint64_t k = positionKey(p);
+		if (activeBlocked.size() <= 16) {
+			for (uint64_t v : activeBlocked) if (v == k) return true;
+			return false;
+		}
+		return std::binary_search(activeBlocked.begin(), activeBlocked.end(), k);
+	};
+	const bool hasExcluded = excludedArcs && !excludedArcs->empty();
+	PlayerBotCoarseDangerCache* coarseDanger = costPolicy ? costPolicy->coarseDanger.get() : nullptr;
+	if (coarseDanger) coarseDanger->prepare(topologyGeneration, portalEndpoints);
+	syncShovelCache();
+	auto canTraverseCached = [this, canUseRope, canUseShovel](const PlayerBotTopologyPortal& portal) -> bool {
+		if (portal.action == PlayerBotTopologyPortalAction::UseRope) return canUseRope;
+		if (portal.action != PlayerBotTopologyPortalAction::UseShovel) return true;
+		if (!liveMap) return false;
+		if (PlayerBotRouteChanges::hasObserver() && !canUseShovel) {
+			PlayerBotRouteChanges::read(portal.target);
+		}
+		const auto it = shovelLiveItemId_.find(positionKey(portal.target));
+		if (it == shovelLiveItemId_.end() || it->second == 0) return false;
+		return playerBotResolveShovelPassageAction(portal.itemId, it->second, canUseShovel).has_value();
+	};
+	while (!heap.empty()) {
+		std::pop_heap(heap.begin(), heap.end(), cmp);
+		const auto [cost, current] = heap.back();
+		heap.pop_back();
 		if (cost != costs[current]) continue;
 		if (expandedNodes) ++*expandedNodes;
 		if (auto goal = goals.find(current); goal != goals.end()) {
 			std::vector<PlayerBotTopologyPortal> portals;
 			std::vector<uint32_t> nodes{current};
-			for (uint32_t node = current; node != startNode; node = parents[node]->node) {
-				portals.push_back(parents[node]->portal);
-				nodes.push_back(parents[node]->node);
+			for (uint32_t node = current; node != startNode; node = parents[node].node) {
+				portals.push_back(parents[node].portal);
+				nodes.push_back(parents[node].node);
 			}
 			std::reverse(portals.begin(), portals.end());
 			std::reverse(nodes.begin(), nodes.end());
@@ -748,32 +1112,42 @@ std::optional<PlayerBotTopologyItinerary> PlayerBotTopology::routeToAny(
 			    static_cast<uint32_t>(std::min<uint64_t>(finalDanger, UINT32_MAX)),
 			    std::max(maximumDangers[current], destinationDanger), std::move(nodes)};
 		}
-		for (const Edge& edge : edges[current]) {
-			if (excludedArcs && excludedArcs->count({current, edge.destinationNode})) continue;
+		const auto& outgoing = edges[current];
+		const auto& endpointIds = edgeEndpoints[current];
+		for (size_t edgeIndex = 0; edgeIndex < outgoing.size(); ++edgeIndex) {
+			const Edge& edge = outgoing[edgeIndex];
+			if (hasExcluded && excludedArcs->count({current, edge.destinationNode})) continue;
 			const auto& portal = edge.portal;
-			if (blockedPositions.count(portal.approach) || blockedPositions.count(portal.target) ||
-			    blockedPositions.count(portal.destination) ||
-			    !portal.expectedLanding || !canTraversePortal(liveMap, portal, canUseRope, canUseShovel) ||
+			if ((hasBlocked && (blockedContains(portal.approach) || blockedContains(portal.target) ||
+			                    blockedContains(portal.destination))) ||
+			    !portal.expectedLanding || !canTraverseCached(portal) ||
 			    portal.minimumLevel > playerLevel) continue;
 			// These endpoints must actually be visited. Their peak danger is a
 			// necessary safety test, unlike estimated exposure over a whole sector.
-			const double approachDanger = costPolicy ? costPolicy->dangerAt(portal.approach) : 0;
+			const double approachDanger = coarseDanger ?
+			    coarseDanger->dangerAtEndpoint(endpointIds[edgeIndex].approach, portal.approach) :
+			    (costPolicy ? costPolicy->dangerAt(portal.approach) : 0);
 			if (costPolicy && approachDanger > costPolicy->risk.maximumHealthLossPerSecond) continue;
-			const double destinationDanger = costPolicy ? costPolicy->dangerAt(portal.destination) : 0;
+			const double destinationDanger = coarseDanger ?
+			    coarseDanger->dangerAtEndpoint(endpointIds[edgeIndex].destination, portal.destination) :
+			    (costPolicy ? costPolicy->dangerAt(portal.destination) : 0);
 			if (costPolicy && destinationDanger > costPolicy->risk.maximumHealthLossPerSecond) continue;
 			const uint64_t edgeDanger = costPolicy ?
 			    uint64_t(costPolicy->dangerCostForSample(approachDanger, costPolicy->topologyExposureMs)) +
 			        costPolicy->dangerCostForSample(destinationDanger, costPolicy->topologyExposureMs) : 0;
 			const uint32_t danger = static_cast<uint32_t>(std::min<uint64_t>(edgeDanger, UINT32_MAX));
 			const uint64_t next = cost + topologyEdgeMovementCost + danger;
-			if (next >= costs[edge.destinationNode]) continue;
-			costs[edge.destinationNode] = next;
-			dangerCosts[edge.destinationNode] = static_cast<uint32_t>(std::min<uint64_t>(
+			const uint32_t dest = edge.destinationNode;
+			if (seen[dest] == stamp && next >= costs[dest]) continue;
+			seen[dest] = stamp;
+			costs[dest] = next;
+			dangerCosts[dest] = static_cast<uint32_t>(std::min<uint64_t>(
 			    uint64_t(dangerCosts[current]) + danger, UINT32_MAX));
-			maximumDangers[edge.destinationNode] = std::max(maximumDangers[current],
+			maximumDangers[dest] = std::max(maximumDangers[current],
 			    std::max(approachDanger, destinationDanger));
-			parents[edge.destinationNode] = Parent{current, portal};
-			open.emplace(next, edge.destinationNode);
+			parents[dest] = Parent{current, portal};
+			heap.emplace_back(next, dest);
+			std::push_heap(heap.begin(), heap.end(), cmp);
 		}
 	}
 	return std::nullopt;
@@ -788,8 +1162,8 @@ bool PlayerBotTopology::saveCache(const std::string& cachePath, uint64_t fingerp
 {
 	return playerbot::topologycache::save(
 	    cachePath, fingerprint,
-	    {minimumPosition, maximumPosition, components, walkNodes, nodeComponents, edges, componentEdges,
-	     topologyPortals});
+	    {graph_->minimumPosition, graph_->maximumPosition, components, graph_->walkNodes, nodeComponents,
+	     graph_->edges, componentEdges, topologyPortals});
 }
 
 bool PlayerBotTopology::loadCache(const Map& map, const std::string& cachePath, uint64_t fingerprint)
@@ -806,14 +1180,16 @@ bool PlayerBotTopology::loadCache(const Map& map, const std::string& cachePath, 
 		if (all) index.invalidate();
 		else index.changed(position);
 	});
-	minimumPosition = snapshot.minimumPosition;
-	maximumPosition = snapshot.maximumPosition;
+	graph_->generation = topologyGeneration;
+	graph_->minimumPosition = snapshot.minimumPosition;
+	graph_->maximumPosition = snapshot.maximumPosition;
 	components = snapshot.components;
-	walkNodes = std::move(snapshot.walkNodes);
+	graph_->walkNodes = std::move(snapshot.walkNodes);
 	nodeComponents = std::move(snapshot.nodeComponents);
-	edges = std::move(snapshot.edges);
+	graph_->edges = std::move(snapshot.edges);
 	componentEdges = std::move(snapshot.componentEdges);
 	topologyPortals = std::move(snapshot.topologyPortals);
+	buildPortalEndpointIndex();
 	synchronizeShortcuts();
 	return true;
 }

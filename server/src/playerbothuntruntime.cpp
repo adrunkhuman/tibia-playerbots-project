@@ -117,11 +117,28 @@ PlayerBotHuntRuntimeOutcome PlayerBotHuntRuntime::advancePlanning(const PlayerBo
 		return outcome;
 	}
 	if (planning->scoring()) {
+		std::shared_ptr<const std::set<uint64_t>> sharedExcluded;
+		std::shared_ptr<const std::map<uint64_t, PlayerBotHuntRegionPerformance>> sharedPerformance;
+		std::vector<std::shared_ptr<const PlayerBotHuntPlanningProfile>> sharedProfiles;
+		const auto sharedTopology = planning->topology();
+		const uint64_t cacheRevision = planning->snapshot().cacheRevision;
 		while (const auto work = planning->nextScoringWork(256)) {
+			if (!sharedExcluded) {
+				sharedExcluded = std::make_shared<std::set<uint64_t>>(planning->snapshot().excludedVariants);
+				sharedPerformance = std::make_shared<std::map<uint64_t, PlayerBotHuntRegionPerformance>>(
+				    policy.regionPerformance());
+				outcome.scoreWork.reserve(256);
+			}
+			if (work->loadoutIndex >= sharedProfiles.size()) {
+				sharedProfiles.resize(work->loadoutIndex + 1);
+			}
+			auto& sharedProfile = sharedProfiles[work->loadoutIndex];
+			if (!sharedProfile) {
+				sharedProfile = std::make_shared<PlayerBotHuntPlanningProfile>(planning->scoreProfile(work->loadoutIndex));
+			}
 			pendingScoreCandidates.push_back(work->candidateIndex);
-			outcome.scoreWork.push_back({work->candidateIndex, planning->scoreProfile(work->loadoutIndex), planning->snapshot().cacheRevision,
-				planning->snapshot().excludedVariants, policy.regionPerformance(), planning->topology(),
-				plannedHuntDurationSeconds});
+			outcome.scoreWork.push_back({work->candidateIndex, sharedProfile, cacheRevision,
+				sharedExcluded, sharedPerformance, sharedTopology, plannedHuntDurationSeconds});
 		}
 		if (outcome.scoreWork.empty()) {
 			if (planning->completeScoring() == PlayerBotHuntPlanningProgress::ScoringYield) {

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "position.h"
+#include "playerbotroutechanges.h"
 #include "playerbotshortcutheuristic.h"
 
 class Map;
@@ -95,6 +96,22 @@ struct PlayerBotTopologyEdge {
 	PlayerBotTopologyPortal portal;
 };
 
+struct PlayerBotTopologyEdgeEndpoints {
+	uint32_t approach = 0;
+	uint32_t destination = 0;
+};
+
+// Coarse topology graph data owned by PlayerBotTopology.
+struct PlayerBotTopologyGraph {
+	uint64_t generation = 0;
+	Position minimumPosition;
+	Position maximumPosition;
+	std::unordered_map<uint64_t, uint32_t> walkNodes;
+	std::vector<std::vector<PlayerBotTopologyEdge>> edges;
+	std::vector<Position> portalEndpoints;
+	std::vector<std::vector<PlayerBotTopologyEdgeEndpoints>> edgeEndpoints;
+	PlayerBotRouteChanges::TileSet portalTiles;
+};
 struct PlayerBotTopologyComponentEdge {
 	uint32_t destination = 0;
 	PlayerBotTopologyPortal portal;
@@ -184,6 +201,10 @@ class PlayerBotTopology
 		                                               bool canUseShovel = true,
 		                                               uint32_t playerLevel = std::numeric_limits<uint32_t>::max(),
 		                                               uint64_t* expandedNodes = nullptr) const;
+		std::shared_ptr<const PlayerBotTopologyDistances> cachedDistancesFrom(
+		    const Position& start, bool canUseRope = true, bool canUseShovel = true,
+		    uint32_t playerLevel = std::numeric_limits<uint32_t>::max(),
+		    uint64_t* expandedNodes = nullptr) const;
 		std::optional<uint32_t> distanceTo(const PlayerBotTopologyDistances& distances,
 		                                   const Position& destination) const;
 		std::optional<uint32_t> distanceTo(const PlayerBotTopologyDistances& distances,
@@ -193,26 +214,76 @@ class PlayerBotTopology
 		    uint32_t playerLevel = std::numeric_limits<uint32_t>::max()) const;
 		bool reachable(const PlayerBotTopologyReachability& reachability, const Position& destination) const;
 		const std::vector<PlayerBotTopologyPortal>& portals() const { return topologyPortals; }
-		size_t tileCount() const { return walkNodes.size(); }
+		size_t tileCount() const { return graph_ ? graph_->walkNodes.size() : 0; }
 		uint32_t componentCount() const { return components; }
-		uint32_t nodeCount() const { return static_cast<uint32_t>(edges.size()); }
+		uint32_t nodeCount() const { return graph_ ? static_cast<uint32_t>(graph_->edges.size()) : 0; }
 		uint64_t generation() const { return topologyGeneration; }
 
 	private:
 		friend class PlayerBotTopologyHeuristic;
 		using Edge = PlayerBotTopologyEdge;
+		using EdgeEndpoints = PlayerBotTopologyEdgeEndpoints;
+		struct HeuristicCacheEntry {
+			uint64_t generation = 0;
+			uint64_t shortcutRevision = 0;
+			std::vector<Position> goals;
+			std::shared_ptr<const PlayerBotShortcutHeuristic> potential;
+		};
+		struct RouteCacheKey {
+			uint32_t startNode = 0;
+			uint32_t destNode = 0;
+			uint32_t playerLevel = 0;
+			bool canUseRope = false;
+			bool canUseShovel = false;
+			uint64_t dangerIdentity = 0;
+			uint64_t dangerVersion = 0;
+			uint32_t topologyExposureMs = 0;
+			uint64_t riskCostBits = 0;
+			bool operator==(const RouteCacheKey& o) const {
+				return startNode == o.startNode && destNode == o.destNode && playerLevel == o.playerLevel &&
+				       canUseRope == o.canUseRope && canUseShovel == o.canUseShovel &&
+				       dangerIdentity == o.dangerIdentity && dangerVersion == o.dangerVersion &&
+				       topologyExposureMs == o.topologyExposureMs && riskCostBits == o.riskCostBits;
+			}
+		};
+		struct RouteCacheKeyHash {
+			size_t operator()(const RouteCacheKey& k) const {
+				uint64_t h = (uint64_t(k.startNode) << 32) | k.destNode;
+				h ^= uint64_t(k.playerLevel) * 0x9e3779b97f4a7c15ULL;
+				h ^= k.dangerIdentity * 0xbf58476d1ce4e5b9ULL;
+				h ^= k.dangerVersion * 0x94d049bb133111ebULL;
+				h ^= k.riskCostBits ^ (uint64_t(k.topologyExposureMs) << 2) ^ (k.canUseRope ? 1ULL : 0ULL) ^ (k.canUseShovel ? 2ULL : 0ULL);
+				return PlayerBotRouteChanges::mixTile(h);
+			}
+		};
+		struct CachedRouteValue {
+			bool found = false;
+			PlayerBotTopologyPortal firstPortal;
+			uint32_t pathDangerCost = 0;
+			double pathMaxDanger = 0;
+		};
 		void synchronizeShortcuts() const;
+		void syncShovelCache() const;
+		void buildPortalEndpointIndex();
 		mutable PlayerBotShortcutIndex shortcutIndex;
-		Position minimumPosition, maximumPosition;
 		using ComponentEdge = PlayerBotTopologyComponentEdge;
 
 		const Map* liveMap = nullptr;
-		std::unordered_map<uint64_t, uint32_t> walkNodes;
+		std::shared_ptr<PlayerBotTopologyGraph> graph_ = std::make_shared<PlayerBotTopologyGraph>();
 		std::vector<uint32_t> nodeComponents;
-		std::vector<std::vector<Edge>> edges;
 		std::vector<std::vector<ComponentEdge>> componentEdges;
+		mutable PlayerBotRouteChanges::TileSet shovelTiles_;
+		mutable std::unordered_map<uint64_t, uint16_t> shovelLiveItemId_;
+		mutable uint64_t shovelEpoch_ = std::numeric_limits<uint64_t>::max();
+		mutable uint64_t shovelRevision_ = 0;
+		mutable uint64_t shovelVersion_ = 1;
+		mutable std::unordered_map<RouteCacheKey, CachedRouteValue, RouteCacheKeyHash> routeCache_;
+		mutable uint64_t routeCacheShovelVersion_ = 0;
 		mutable std::map<std::tuple<uint32_t, bool, bool, uint32_t>,
 		                 std::weak_ptr<const PlayerBotTopologyReachability>> reachabilityCache;
+		mutable std::map<std::tuple<uint32_t, bool, bool, uint32_t>,
+		                 std::shared_ptr<const PlayerBotTopologyDistances>> distancesCache;
+		mutable std::vector<HeuristicCacheEntry> heuristicToCache;
 		std::vector<PlayerBotTopologyPortal> topologyPortals;
 		uint32_t components = 0;
 		uint64_t topologyGeneration = 0;

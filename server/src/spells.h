@@ -71,6 +71,7 @@ class Spells final : public BaseEvents
 
 		std::map<uint16_t, RuneSpell> runes;
 		std::map<std::string, InstantSpell> instants;
+		std::unordered_map<std::string, InstantSpell*> instantsByName;
 
 		friend class CombatSpell;
 		LuaScriptInterface scriptInterface { "Spell Interface" };

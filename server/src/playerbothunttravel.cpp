@@ -12,6 +12,7 @@
 #include "playerbothunttravelevidence.h"
 #include "groups.h"
 #include "guild.h"
+#include "house.h"
 
 using namespace playerbot;
 
@@ -35,17 +36,41 @@ namespace {
 	}
 
 	using UnavailableOffers = std::map<std::pair<uint32_t, Position>, GameClock::time_point>;
+	const std::vector<Npc*>& cachedTravelNpcs() {
+		static uint64_t cachedGeneration = std::numeric_limits<uint64_t>::max();
+		static std::vector<Npc*> travelNpcs;
+		const uint64_t generation = g_game.getNpcGeneration();
+		if (cachedGeneration != generation) {
+			travelNpcs.clear();
+			for (const auto& entry : g_game.getNpcs()) {
+				Npc* npc = entry.second;
+				if (npc && !npc->getTravelOffers().empty()) {
+					travelNpcs.push_back(npc);
+				}
+			}
+			cachedGeneration = generation;
+		}
+		return travelNpcs;
+	}
+
 	std::vector<OfferFact> offerFacts(Player& player, Position source, uint64_t money, bool walkingOnly,
 	                                  const UnavailableOffers& unavailableOffers) {
 		std::vector<OfferFact> offers;
 		if (!walkingOnly && !player.isPzLocked()) {
-			for (Npc* npc : playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::Travel, source)) {
+			const auto now = GameClock::now();
+			const bool hasUnavailable = !unavailableOffers.empty();
+			for (Npc* npc : cachedTravelNpcs()) {
+				if (!playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Travel)) continue;
+				const uint32_t npcId = npc->getID();
+				const Position npcPos = npc->getPosition();
 				for (const auto& offer : npc->getTravelOffers()) {
 					if (!playerBotNpcTravelOfferEligible(player.getLevel(), player.isPremium(), money, offer.level,
 					    offer.premium, offer.price, offer.hasOpaqueCondition, offer.hasOpaqueAction) || offer.destination == source) continue;
-					const auto unavailable = unavailableOffers.find({npc->getID(), offer.destination});
-					if (unavailable != unavailableOffers.end() && unavailable->second > GameClock::now()) continue;
-					offers.emplace_back(npc->getID(), npc->getPosition(), offer.destination, offer.price, offer.level,
+					if (hasUnavailable) {
+						const auto unavailable = unavailableOffers.find({npcId, offer.destination});
+						if (unavailable != unavailableOffers.end() && unavailable->second > now) continue;
+					}
+					offers.emplace_back(npcId, npcPos, offer.destination, offer.price, offer.level,
 					                    offer.premium, offer.dialogue);
 				}
 			}
@@ -60,6 +85,14 @@ namespace {
 	}
 	double cost(const PlayerBotNavigationRoutePlan& p, bool sellEconomy) {
 		return playerBotTransportRouteCost(p.metrics.estimatedTravelSeconds, p.metrics.fare, p.metrics.dangerCost, sellEconomy);
+	}
+
+	bool playerHasHouseAccess(const Player& player) {
+		for (const auto& entry : g_game.map.houses.getHouses()) {
+			House* house = entry.second;
+			if (house && house->isInvited(&player)) return true;
+		}
+		return false;
 	}
 
 	PlayerBotTransportDefinitiveCache& definitiveTransportSegments() {
@@ -244,7 +277,6 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 	const uint64_t money = playerBotHuntTransportFunds(funds, transportReserve);
 	timing.transportSpendableFunds = money;
 	const ActorFact actor = actorFacts(player, combat, rope, shovel);
-	const auto offers = offerFacts(player, source, money, request.walkingOnly, unavailableTravelOffers);
 	const uint64_t generation = PlayerBotTopology::instance().generation();
 	const uint64_t riskRevision = PlayerBotHuntRegionPlanner::getCacheRevision();
 	const std::string safetyIdentity = travelPlanningIdentity();
@@ -294,16 +326,18 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		key << std::setprecision(17);
 		std::apply([&](const auto&... fields) { ((key << fields << ';'), ...); }, profile);
 		w.travelSafetyIdentity = safetyIdentity;
-		// The frontier keeps this immutable observation snapshot for its entire
-		// request. Shared caches still require the EXACT private field identity.
-		w.profile = key.str() + ";safety:" + safetyIdentity + ":" + travelSafetyIdentity();
+		// Bots with no private travel threats or house access share static
+		// walking/transport caches across identical capability profiles.
+		const std::string obsSafety = travelSafetyIdentity();
+		const bool shareAcrossBots = obsSafety.empty() && !playerHasHouseAccess(player);
+		w.profile = key.str() + ";safety:" + (shareAcrossBots ? std::string("shared:0") : safetyIdentity + ":" + obsSafety);
 		w.restartBudget = restartBudget;
 		w.riskRevision = riskRevision;
 		w.policy = navigationCostPolicy(player, request.combat ? &*request.combat : nullptr);
 		w.policy.risk = riskProfile;
 		w.riskProfile = riskProfile;
 		w.transportCachePrefix = playerBotTransportSegmentContextPrefix(
-		    w.profile, w.blockedPositions, w.riskProfile, player.getGUID(),
+		    w.profile, w.blockedPositions, w.riskProfile, shareAcrossBots ? 0u : player.getGUID(),
 		    player.getVocationId(), static_cast<const Creature&>(player).getStepSpeed(),
 		    w.topologyGeneration, w.riskRevision);
 		w.walking.metrics.attempted = true;
@@ -351,10 +385,8 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		lastCompletedTravelEvidence = evidence;
 		if (completedEvidence) *completedEvidence = std::move(evidence);
 	};
-	if (!w.transport) {
-		// NPC movement/offers cannot invalidate the independent walking frontier.
-		w.offers = offers;
-	} else {
+	if (w.transport) {
+		const auto offers = offerFacts(player, source, money, request.walkingOnly, unavailableTravelOffers);
 		std::map<uint32_t, Position> live;
 		for (const auto& offer : offers) live[std::get<0>(offer)] = std::get<1>(offer);
 		// Compare offer semantics separately from positions. Canonical order is
@@ -485,6 +517,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 			w.walking.metrics.waypoint = w.walking.steps.empty() ? source : w.walking.steps.back().expectedPosition;
 		w.walkingDone = true;
 		timing.walkingReached += *result == PlayerBotNavigationResult::Reached;
+		w.offers = offerFacts(player, source, money, request.walkingOnly, unavailableTravelOffers);
 		const bool allDestinationsBlocked = !w.destinations.empty() && !w.blockedPositions.empty() &&
 		    std::all_of(w.destinations.begin(), w.destinations.end(), [&](const Position& goal) {
 			    return goal != source && w.blockedPositions.count(goal) != 0;

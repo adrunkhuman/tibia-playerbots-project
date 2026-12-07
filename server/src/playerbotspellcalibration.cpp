@@ -58,10 +58,27 @@ namespace {
 
 const PlayerBotSpellDescriptor* playerBotSpellDescriptor(const char* name)
 {
-	auto it = std::find_if(descriptors.begin(), descriptors.end(), [name](const PlayerBotSpellDescriptor& descriptor) {
-		return std::strcmp(descriptor.name, name) == 0;
-	});
-	return it == descriptors.end() ? nullptr : &*it;
+	if (!name || !name[0]) return nullptr;
+	switch (name[0]) {
+		case 'L':
+			if (std::strcmp(name, descriptors[0].name) == 0) return &descriptors[0]; // Light Healing
+			if (std::strcmp(name, descriptors[5].name) == 0) return &descriptors[5]; // Light
+			return nullptr;
+		case 'I':
+			if (std::strcmp(name, descriptors[1].name) == 0) return &descriptors[1]; // Intense Healing
+			if (std::strcmp(name, descriptors[11].name) == 0) return &descriptors[11]; // Ice Strike
+			return nullptr;
+		case 'U': return std::strcmp(name, descriptors[2].name) == 0 ? &descriptors[2] : nullptr; // Ultimate Healing
+		case 'H': return std::strcmp(name, descriptors[3].name) == 0 ? &descriptors[3] : nullptr; // Haste
+		case 'G': return std::strcmp(name, descriptors[4].name) == 0 ? &descriptors[4] : nullptr; // Great Light
+		case 'B': return std::strcmp(name, descriptors[6].name) == 0 ? &descriptors[6] : nullptr; // Berserk
+		case 'W': return std::strcmp(name, descriptors[7].name) == 0 ? &descriptors[7] : nullptr; // Whirlwind Throw
+		case 'E': return std::strcmp(name, descriptors[8].name) == 0 ? &descriptors[8] : nullptr; // Energy Strike
+		case 'T': return std::strcmp(name, descriptors[9].name) == 0 ? &descriptors[9] : nullptr; // Terra Strike
+		case 'F': return std::strcmp(name, descriptors[10].name) == 0 ? &descriptors[10] : nullptr; // Flame Strike
+		case 'D': return std::strcmp(name, descriptors[12].name) == 0 ? &descriptors[12] : nullptr; // Death Strike
+		default: return nullptr;
+	}
 }
 
 const std::array<PlayerBotSpellDescriptor, 13>& playerBotSpellDescriptors()

@@ -72,11 +72,17 @@ public:
 				*this = other;
 				return;
 			}
-			reserve(count_ + other.count_);
-			for (uint64_t slot : other.slots) {
-				if (slot != Empty) insertNoGrow(slot);
+			if (other.count_ > 64) {
+				reserve(count_ + other.count_);
+				for (uint64_t slot : other.slots) {
+					if (slot != Empty) insertNoGrow(slot);
+				}
+				bloom |= other.bloom;
+				return;
 			}
-			bloom |= other.bloom;
+			for (uint64_t slot : other.slots) {
+				if (slot != Empty) insert(slot);
+			}
 		}
 
 		bool operator==(const TileSet& other) const {
@@ -85,6 +91,13 @@ public:
 				if (slot != Empty && !other.count(slot)) return false;
 			}
 			return true;
+		}
+
+		template<typename Callback>
+		void forEach(Callback&& fn) const {
+			for (uint64_t slot : slots) {
+				if (slot != Empty) fn(slot);
+			}
 		}
 
 	private:
@@ -245,17 +258,28 @@ public:
 			revision = PlayerBotRouteChanges::revision;
 			return Reason::None;
 		}
-		bool valid() { return check() == Reason::None; }
+		bool valid() {
+			if (epoch == PlayerBotRouteChanges::epoch && revision == PlayerBotRouteChanges::revision) return true;
+			return check() == Reason::None;
+		}
 	};
 	class Scope {
 	public:
-		explicit Scope(Watch& watch) : watch(watch), previous(observer) { observer = this; }
-		~Scope() { observer = previous; }
+		explicit Scope(Watch& watch, bool isolate = false)
+		    : watch(watch), previous(observer), isolated(isolate) {
+			observer = this;
+			lastReadObserver = nullptr;
+		}
+		~Scope() {
+			observer = previous;
+			lastReadObserver = nullptr;
+		}
 		Scope(const Scope&) = delete;
 		Scope& operator=(const Scope&) = delete;
 	private:
 		Watch& watch;
 		Scope* previous;
+		bool isolated = false;
 		friend class PlayerBotRouteChanges;
 	};
 	class Suppress {
@@ -280,10 +304,37 @@ public:
 		++epoch;
 		if (geometryObserver) geometryObserver({}, true);
 	}
+	static bool hasObserver() { return observer != nullptr && !ignoredReads; }
+	// Incremental journal consumer for shared caches that track per-tile reverse
+	// dependencies. Returns false when epoch/overflow requires a full reset.
+	template<typename Callback>
+	static bool forEachChangeSince(uint64_t& lastEpoch, uint64_t& lastRevision, Callback&& onTile) {
+		if (lastEpoch != epoch) {
+			lastEpoch = epoch;
+			lastRevision = revision;
+			return false;
+		}
+		if (lastRevision == revision) return true;
+		if (!changes.empty() && lastRevision < changes.front().revision - 1) {
+			lastRevision = revision;
+			return false;
+		}
+		for (auto it = changes.rbegin(); it != changes.rend() && it->revision > lastRevision; ++it) {
+			onTile(it->tile);
+		}
+		lastRevision = revision;
+		return true;
+	}
 	static void read(Position position) {
 		if (!observer || ignoredReads) return;
 		const uint64_t tile = key(position);
-		for (Scope* scope = observer; scope; scope = scope->previous) scope->watch.tiles.insert(tile);
+		if (tile == lastReadTile && observer == lastReadObserver) return;
+		lastReadTile = tile;
+		lastReadObserver = observer;
+		for (Scope* scope = observer; scope; scope = scope->previous) {
+			scope->watch.tiles.insert(tile);
+			if (scope->isolated) break;
+		}
 	}
 	// A cached computation must remain a dependency of each enclosing resumed search.
 	static void absorb(const Watch& watch) {
@@ -291,9 +342,10 @@ public:
 		const size_t tileCount = watch.tiles.size();
 		for (Scope* scope = observer; scope; scope = scope->previous) {
 			auto& destination = scope->watch;
-			if (&destination == &watch) continue;
-			if (destination.imports.matchesOrRecord(watch.identity, tileCount)) continue;
-			destination.tiles.insertAll(watch.tiles);
+			if (&destination != &watch && !destination.imports.matchesOrRecord(watch.identity, tileCount)) {
+				destination.tiles.insertAll(watch.tiles);
+			}
+			if (scope->isolated) break;
 		}
 	}
 	static void changed(Position position, Cause cause = Cause::Other) {
@@ -314,6 +366,8 @@ private:
 	struct Change { uint64_t revision, tile, bit; Cause cause; };
 	inline static std::deque<Change> changes;
 	inline static Scope* observer = nullptr;
+	inline static Scope* lastReadObserver = nullptr;
+	inline static uint64_t lastReadTile = std::numeric_limits<uint64_t>::max();
 };
 
 #endif
