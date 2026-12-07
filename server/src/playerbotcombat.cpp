@@ -2052,11 +2052,11 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 		if (huntCoordinator.planningStartRequired(now)) {
 			PlayerBotHuntRegionPlanner planner;
 			const auto topologyStarted = std::chrono::steady_clock::now();
-			std::shared_ptr<PlayerBotTopologyDistances> topologyDistances;
+			std::shared_ptr<const PlayerBotTopologyDistances> topologyDistances;
 			std::shared_ptr<const PlayerBotTopologyReachability> topologyReachability;
 			if (PlayerBotTopology::instance().walkComponent(player.getPosition())) {
-				topologyDistances = std::make_shared<PlayerBotTopologyDistances>(PlayerBotTopology::instance().distancesFrom(
-				    player.getPosition(), input.player.canUseRope, input.player.canUseShovel, player.getLevel()));
+				topologyDistances = PlayerBotTopology::instance().cachedDistancesFrom(
+				    player.getPosition(), input.player.canUseRope, input.player.canUseShovel, player.getLevel());
 				topologyReachability = PlayerBotTopology::instance().reachabilityFrom(
 				    player.getPosition(), input.player.canUseRope, input.player.canUseShovel, player.getLevel());
 			}
@@ -2175,8 +2175,8 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 		scores.reserve(outcome.scoreWork.size());
 		PlayerBotHuntRegionPlanner planner;
 		for (const PlayerBotHuntRuntimeScoreWork& work : outcome.scoreWork) {
-				auto score = planner.score(player, work.profile, work.cacheRevision, work.candidateIndex,
-				                          work.excludedVariants, work.performance, work.huntDurationSeconds,
+				auto score = planner.score(player, *work.profile, work.cacheRevision, work.candidateIndex,
+				                          *work.excludedVariants, *work.performance, work.huntDurationSeconds,
 			                          work.topologyDistances.get());
 			scores.push_back({work.candidateIndex, score.valid, score.candidateFactsAvailable,
 			                  score.withinPlanningScope, std::move(score.region)});

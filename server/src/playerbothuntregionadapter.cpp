@@ -7,6 +7,7 @@
 #include "playerbothunttriptiming.h"
 #include "playerbotphysicaldamage.h"
 #include "playerbotencounterforecast.h"
+#include "playerbotdangersamplekey.h"
 
 #include "playerbottopology.h"
 #include "playerbotroutechanges.h"
@@ -142,7 +143,8 @@ namespace {
 	}
 
 	std::optional<Position> nearestApproach(Player& player, const PlayerBotCombatProfile& combat, const Position& spawnPosition,
-	                                       const PlayerBotTopologyDistances* topologyDistances = nullptr)
+	                                       const PlayerBotTopologyDistances* topologyDistances = nullptr,
+	                                       const std::function<double(const Position&)>* dangerSampler = nullptr)
 	{
 		return playerBotHuntApproach(spawnPosition, PlayerBotNavigationRiskProfile{}.maximumHealthLossPerSecond,
 		    [&](const Position& candidate) -> std::optional<uint32_t> {
@@ -153,7 +155,9 @@ namespace {
 			    const uint32_t geometricDistance = Position::getDistanceX(player.getPosition(), candidate) +
 			        Position::getDistanceY(player.getPosition(), candidate);
 			    return topologyDistance ? std::max(geometricDistance, *topologyDistance * topologySectorSize) : geometricDistance;
-		    }, [&](const Position& candidate) { return PlayerBotHuntRegionAdapter::travelDanger(combat, candidate); });
+		    }, [&](const Position& candidate) {
+			    return dangerSampler ? (*dangerSampler)(candidate) : PlayerBotHuntRegionAdapter::travelDanger(combat, candidate);
+		    });
 	}
 
 	double projectedStaminaExperienceMultiplier(const Player& player, double availableHuntSeconds)
@@ -194,6 +198,7 @@ namespace {
 		std::vector<CachedPocket> pockets;
 		std::vector<CachedVariant> variants;
 		std::unordered_map<uint64_t, std::vector<size_t>> spawnBuckets;
+		PlayerBotRouteChanges::TileSet activeSpawnNeighborhoods;
 		uint64_t spawnGeneration = 0;
 		uint64_t topologyGeneration = 0;
 		uint64_t buildTimeUs = 0;
@@ -275,72 +280,20 @@ namespace {
 		uint8_t distance;
 	};
 
+	struct VisibleSpawnsHit {
+		const std::vector<VisibleSpawn>* spawns = nullptr;
+		uint64_t version = 0;
+		uint64_t clearGeneration = 0;
+		uint32_t entryIndex = std::numeric_limits<uint32_t>::max();
+	};
+
 	// Geometry-only cache of spawns with clear sight to a tile, shared across
 	// all bots and combat-profile changes (level-ups, skills, equipment).
+	// Split into a compact 16-byte probe table (L2/L3 friendly) plus a dense side
+	// vector for entries that actually watched tiles or have visible spawns.
 	class VisibleSpawnsCache {
 	public:
-		const std::vector<VisibleSpawn>& lookupOrCompute(uint64_t atlasRevision, const Position& position) {
-			if (revision != atlasRevision) {
-				slots.clear();
-				count = 0;
-				revision = atlasRevision;
-			}
-			const uint64_t tileKey = (uint64_t(position.z) << 32) | (uint64_t(position.x) << 16) | position.y;
-			if (!slots.empty()) {
-				const size_t mask = slots.size() - 1;
-				size_t idx = PlayerBotRouteChanges::mixTile(tileKey) & mask;
-				while (true) {
-					Slot& slot = slots[idx];
-					if (slot.key == tileKey) {
-						if (slot.watch.valid()) {
-							PlayerBotRouteChanges::absorb(slot.watch);
-							return slot.spawns;
-						}
-						PlayerBotRouteChanges::Watch fresh;
-						std::vector<VisibleSpawn> computed;
-						{
-							PlayerBotRouteChanges::Scope scope(fresh);
-							computed = compute(position);
-						}
-						if (fresh.valid()) {
-							fresh.imports.clear();
-							slot.spawns = std::move(computed);
-							slot.watch = std::move(fresh);
-							return slot.spawns;
-						}
-						transient = std::move(computed);
-						return transient;
-					}
-					if (slot.key == Empty) break;
-					idx = (idx + 1) & mask;
-				}
-			}
-
-			PlayerBotRouteChanges::Watch fresh;
-			std::vector<VisibleSpawn> computed;
-			{
-				PlayerBotRouteChanges::Scope scope(fresh);
-				computed = compute(position);
-			}
-			if (fresh.valid()) {
-				fresh.imports.clear();
-				return insert(tileKey, std::move(computed), std::move(fresh));
-			}
-			transient = std::move(computed);
-			return transient;
-		}
-
-	private:
-		static constexpr uint64_t Empty = std::numeric_limits<uint64_t>::max();
-		static constexpr size_t MaxEntries = 131072;
-
-		struct Slot {
-			uint64_t key = Empty;
-			std::vector<VisibleSpawn> spawns;
-			PlayerBotRouteChanges::Watch watch;
-		};
-
-		static std::vector<VisibleSpawn> compute(const Position& position) {
+		static std::vector<VisibleSpawn> computeVisibleSpawns(const Position& position) {
 			std::vector<VisibleSpawn> result;
 			const int32_t bucketX = position.x / spawnBucketSize;
 			const int32_t bucketY = position.y / spawnBucketSize;
@@ -363,11 +316,89 @@ namespace {
 			return result;
 		}
 
-		const std::vector<VisibleSpawn>& insert(uint64_t tileKey, std::vector<VisibleSpawn> spawns,
-		                                        PlayerBotRouteChanges::Watch watch) {
+		VisibleSpawnsHit lookupOrCompute(uint64_t atlasRevision, const Position& position) {
+			if (revision != atlasRevision) {
+				slots.clear();
+				entries.clear();
+				count = 0;
+				revision = atlasRevision;
+				++clearGeneration;
+			}
+			const uint64_t tileKey = (uint64_t(position.z) << 32) | (uint64_t(position.x) << 16) | position.y;
+			if (!slots.empty()) {
+				const size_t mask = slots.size() - 1;
+				size_t idx = PlayerBotRouteChanges::mixTile(tileKey) & mask;
+				while (true) {
+					Slot& slot = slots[idx];
+					if (slot.key == tileKey) {
+						if (slot.entryIndex == NoEntry) return {nullptr, 0, clearGeneration, NoEntry};
+						Entry& entry = entries[slot.entryIndex];
+						if (!entry.hasWatch) return {&entry.spawns, entry.version, clearGeneration, slot.entryIndex};
+						if (entry.watch.valid()) {
+							if (PlayerBotRouteChanges::hasObserver()) PlayerBotRouteChanges::absorb(entry.watch);
+							return {&entry.spawns, entry.version, clearGeneration, slot.entryIndex};
+						}
+						PlayerBotRouteChanges::Watch fresh;
+						std::vector<VisibleSpawn> computed;
+						{
+							PlayerBotRouteChanges::Scope scope(fresh);
+							computed = computeVisibleSpawns(position);
+						}
+						if (fresh.valid()) {
+							fresh.imports.clear();
+							entry.spawns = std::move(computed);
+							entry.hasWatch = !fresh.tiles.empty();
+							entry.watch = std::move(fresh);
+							entry.version = ++nextVersion;
+							return {&entry.spawns, entry.version, clearGeneration, slot.entryIndex};
+						}
+						transient = std::move(computed);
+						return {&transient, 0, clearGeneration, NoEntry};
+					}
+					if (slot.key == Empty) break;
+					idx = (idx + 1) & mask;
+				}
+			}
+
+			PlayerBotRouteChanges::Watch fresh;
+			std::vector<VisibleSpawn> computed;
+			{
+				PlayerBotRouteChanges::Scope scope(fresh);
+				computed = computeVisibleSpawns(position);
+			}
+			if (fresh.valid()) {
+				fresh.imports.clear();
+				return insert(tileKey, std::move(computed), std::move(fresh));
+			}
+			transient = std::move(computed);
+			return {&transient, 0, clearGeneration, NoEntry};
+		}
+
+	private:
+		static constexpr uint64_t Empty = std::numeric_limits<uint64_t>::max();
+		static constexpr uint32_t NoEntry = std::numeric_limits<uint32_t>::max();
+		static constexpr size_t MaxEntries = 262144;
+
+		struct Slot {
+			uint64_t key = Empty;
+			uint32_t entryIndex = NoEntry;
+			uint32_t reserved = 0;
+		};
+
+		struct Entry {
+			uint64_t version = 0;
+			bool hasWatch = false;
+			std::vector<VisibleSpawn> spawns;
+			PlayerBotRouteChanges::Watch watch;
+		};
+
+		VisibleSpawnsHit insert(uint64_t tileKey, std::vector<VisibleSpawn> spawns,
+		                        PlayerBotRouteChanges::Watch watch) {
 			if (count >= MaxEntries) {
 				slots.clear();
+				entries.clear();
 				count = 0;
+				++clearGeneration;
 			}
 			if ((count + 1) * 10 >= slots.size() * 6) {
 				rehash(slots.empty() ? 2048 : slots.size() * 2);
@@ -375,57 +406,374 @@ namespace {
 			return insertNoGrow(tileKey, std::move(spawns), std::move(watch));
 		}
 
-		const std::vector<VisibleSpawn>& insertNoGrow(uint64_t tileKey, std::vector<VisibleSpawn> spawns,
-		                                              PlayerBotRouteChanges::Watch watch) {
+		VisibleSpawnsHit insertNoGrow(uint64_t tileKey, std::vector<VisibleSpawn> spawns,
+		                              PlayerBotRouteChanges::Watch watch) {
 			const size_t mask = slots.size() - 1;
 			size_t idx = PlayerBotRouteChanges::mixTile(tileKey) & mask;
 			while (slots[idx].key != Empty && slots[idx].key != tileKey) idx = (idx + 1) & mask;
 			if (slots[idx].key == Empty) ++count;
-			slots[idx] = Slot{tileKey, std::move(spawns), std::move(watch)};
-			return slots[idx].spawns;
+			const bool hasWatch = !watch.tiles.empty();
+			if (spawns.empty() && !hasWatch) {
+				slots[idx] = Slot{tileKey, NoEntry, 0};
+				return {nullptr, 0, clearGeneration, NoEntry};
+			}
+			const uint64_t ver = ++nextVersion;
+			const uint32_t entryIdx = static_cast<uint32_t>(entries.size());
+			entries.push_back(Entry{ver, hasWatch, std::move(spawns), std::move(watch)});
+			slots[idx] = Slot{tileKey, entryIdx, 0};
+			return {&entries[entryIdx].spawns, ver, clearGeneration, entryIdx};
 		}
 
 		void rehash(size_t newCapacity) {
 			std::vector<Slot> old = std::move(slots);
 			slots.resize(newCapacity);
 			count = 0;
-			for (Slot& slot : old) {
-				if (slot.key != Empty) insertNoGrow(slot.key, std::move(slot.spawns), std::move(slot.watch));
+			for (const Slot& slot : old) {
+				if (slot.key != Empty) {
+					const size_t mask = slots.size() - 1;
+					size_t idx = PlayerBotRouteChanges::mixTile(slot.key) & mask;
+					while (slots[idx].key != Empty) idx = (idx + 1) & mask;
+					slots[idx] = slot;
+					++count;
+				}
 			}
 		}
 
 		uint64_t revision = 0;
+		uint64_t nextVersion = 1;
+		uint64_t clearGeneration = 1;
 		std::vector<Slot> slots;
+		std::vector<Entry> entries;
 		size_t count = 0;
 		std::vector<VisibleSpawn> transient;
 	};
+
+	VisibleSpawnsCache& sharedVisibleSpawnsCache()
+	{
+		static VisibleSpawnsCache cache;
+		return cache;
+	}
+
+	// Compact per-(atlasRevision, combat) danger cache indexed directly by
+	// VisibleSpawnsCache entryIndex (O(1) array load, no second hash probe), plus
+	// a flat coarse portal-endpoint cache shared by all bots with this profile.
+	class DangerProfileCache {
+	public:
+		explicit DangerProfileCache(PlayerBotDangerSampleKey profileKey)
+		    : profile(profileKey), cacheId(++nextProfileCacheId) {}
+
+		uint64_t id() const { return cacheId; }
+
+		bool matches(uint64_t revision, const PlayerBotDangerSampleKey& key) const {
+			return profile.atlasRevision == revision && profile.combatHash == key.combatHash &&
+			       profile.combat == key.combat;
+		}
+
+		double computeDanger(const std::vector<VisibleSpawn>& spawns, const PlayerBotCombatProfile& combat) {
+			if (spawns.empty()) return 0.0;
+			std::array<PlayerBotDamageRates, maximumModeledAttackers> strongest{};
+			for (const VisibleSpawn& entry : spawns) {
+				const CachedSpawnBlock& spawn = huntAtlas.spawns[entry.spawnIndex];
+				constexpr uint8_t fullExposureRadius = 3;
+				const double reach = entry.distance <= fullExposureRadius ? 1.0 :
+				    static_cast<double>(heatRadius + 1 - entry.distance) / (heatRadius + 1);
+				PlayerBotDamageRates damage;
+				damage.merge(cachedSpawnDamageRates(spawn, combat), reach);
+				for (auto& current : strongest) {
+					if (damage.unshieldedTotal() <= current.unshieldedTotal()) continue;
+					std::swap(current, damage);
+				}
+			}
+			PlayerBotDamageRates combined;
+			for (const auto& attacker : strongest) combined.merge(attacker);
+			return combined.total() / std::max<int32_t>(combat.maximumHealth, 1);
+		}
+
+		double dangerForVisible(const VisibleSpawnsHit& hit, const PlayerBotCombatProfile& combat) {
+			if (!hit.spawns || hit.spawns->empty()) return 0.0;
+			if (hit.version != 0 && hit.entryIndex != NoEntry) {
+				if (visibleClearGen != hit.clearGeneration) {
+					entryDangers.clear();
+					visibleClearGen = hit.clearGeneration;
+				}
+				if (hit.entryIndex < entryDangers.size() && entryDangers[hit.entryIndex].visibleVersion == hit.version) {
+					return entryDangers[hit.entryIndex].danger;
+				}
+			}
+			const double danger = computeDanger(*hit.spawns, combat);
+			if (hit.version != 0 && hit.entryIndex != NoEntry) {
+				if (hit.entryIndex >= entryDangers.size()) {
+					entryDangers.resize(hit.entryIndex + 1);
+				}
+				entryDangers[hit.entryIndex] = {hit.version, danger};
+			}
+			return danger;
+		}
+
+		void ensureCoarseLayout(uint64_t structureRevision, size_t endpointCount) {
+			if (coarseStructureRevision == structureRevision && coarseVersions.size() == endpointCount) return;
+			coarseStructureRevision = structureRevision;
+			coarseVersions.assign(endpointCount, 0);
+			coarseDangers.assign(endpointCount, 0.0);
+		}
+
+		uint64_t coarseStructureRevision = 0;
+		std::vector<uint64_t> coarseVersions;
+		std::vector<double> coarseDangers;
+
+	private:
+		static constexpr uint32_t NoEntry = std::numeric_limits<uint32_t>::max();
+
+		struct EntryDanger {
+			uint64_t visibleVersion = 0;
+			double danger = 0.0;
+		};
+
+		const PlayerBotDamageRates& cachedMonsterDamageRates(const MonsterType& monster, const PlayerBotCombatProfile& combat) {
+			for (const auto& entry : monsterRates) {
+				if (entry.first == &monster) return entry.second;
+			}
+			monsterRates.emplace_back(&monster, monsterDamageRates(monster, combat));
+			return monsterRates.back().second;
+		}
+
+		PlayerBotDamageRates cachedSpawnDamageRates(const CachedSpawnBlock& spawn, const PlayerBotCombatProfile& combat) {
+			if (spawn.monsters.empty()) return {};
+			if (spawn.monsters.size() == 1) return cachedMonsterDamageRates(*spawn.monsters.front().first, combat);
+			PlayerBotDamageRates damage;
+			double noSelectionProbability = 1;
+			for (const auto& [monster, chance] : spawn.monsters) {
+				const double selectionProbability = noSelectionProbability * std::min(chance / 100.0, 1.0);
+				damage.addAlternative(cachedMonsterDamageRates(*monster, combat), selectionProbability);
+				noSelectionProbability -= selectionProbability;
+			}
+			damage.addAlternative(cachedMonsterDamageRates(*spawn.monsters.front().first, combat), noSelectionProbability);
+			return damage;
+		}
+
+		PlayerBotDangerSampleKey profile;
+		uint64_t cacheId = 0;
+		inline static uint64_t nextProfileCacheId = 0;
+		std::vector<std::pair<const MonsterType*, PlayerBotDamageRates>> monsterRates;
+		uint64_t visibleClearGen = 0;
+		std::vector<EntryDanger> entryDangers;
+	};
+
+	std::shared_ptr<DangerProfileCache> sharedDangerProfileCache(uint64_t revision, const PlayerBotDangerSampleKey& baseKey)
+	{
+		static constexpr size_t MaxProfiles = 64;
+		static std::vector<std::shared_ptr<DangerProfileCache>> pool;
+		for (size_t i = 0; i < pool.size(); ++i) {
+			if (pool[i]->matches(revision, baseKey)) {
+				if (i != 0) std::swap(pool[0], pool[i]);
+				return pool[0];
+			}
+		}
+		auto created = std::make_shared<DangerProfileCache>(baseKey.withTile(revision, Position()));
+		if (pool.size() >= MaxProfiles) pool.pop_back();
+		pool.insert(pool.begin(), created);
+		return created;
+	}
+
+	inline bool tileHasNearbySpawns(const Position& position)
+	{
+		// Exact 8x8 cell coverage of [spawn.x - heatRadius, spawn.x + heatRadius].
+		return huntAtlas.activeSpawnNeighborhoods.count(
+		    spawnBucketKey(static_cast<uint16_t>(position.x >> 3), static_cast<uint16_t>(position.y >> 3), position.z));
+	}
+
+	// Shared portal-endpoint LOS cache for coarse topology routing. Maintained
+	// incrementally against PlayerBotRouteChanges without absorbing unrelated
+	// continent-wide portal rays into per-route watches.
+	class CoarsePortalSightCache {
+	public:
+		void sync(uint64_t topoGen, const std::vector<Position>& endpoints) {
+			const size_t n = endpoints.size();
+			if (topologyGeneration != topoGen || atlasRevision != huntAtlasRevision || nearSpawnMask.size() != n) {
+				topologyGeneration = topoGen;
+				atlasRevision = huntAtlasRevision;
+				nearSpawnMask.resize(n);
+				for (size_t i = 0; i < n; ++i) {
+					nearSpawnMask[i] = tileHasNearbySpawns(endpoints[i]) ? 1 : 0;
+				}
+				resetComputed(n);
+				PlayerBotRouteChanges::forEachChangeSince(lastEpoch, lastRevision, [](uint64_t) {});
+				return;
+			}
+			const bool incremental = PlayerBotRouteChanges::forEachChangeSince(
+			    lastEpoch, lastRevision, [this](uint64_t tileKey) {
+				    const auto it = tileToEndpoints.find(tileKey);
+				    if (it == tileToEndpoints.end()) return;
+				    for (uint32_t id : it->second) {
+					    if (id < endpointComputed.size()) {
+						    endpointComputed[id] = 0;
+						    sightVersions[id] = ++nextSightVersion;
+					    }
+				    }
+				    ++invalidationCounter;
+				    tileToEndpoints.erase(it);
+			    });
+			if (!incremental) {
+				resetComputed(n);
+			}
+		}
+
+		const std::vector<VisibleSpawn>& spawnsFor(uint32_t id, const Position& position, bool& cacheable) {
+			if (endpointComputed[id]) {
+				cacheable = true;
+				return endpointSpawns[id];
+			}
+			PlayerBotRouteChanges::Watch fresh;
+			std::vector<VisibleSpawn> computed;
+			{
+				PlayerBotRouteChanges::Scope scope(fresh, /*isolate=*/true);
+				computed = VisibleSpawnsCache::computeVisibleSpawns(position);
+			}
+			if (fresh.valid()) {
+				fresh.tiles.forEach([this, id](uint64_t tileKey) {
+					auto& list = tileToEndpoints[tileKey];
+					if (std::find(list.begin(), list.end(), id) == list.end()) {
+						list.push_back(id);
+					}
+				});
+				endpointSpawns[id] = std::move(computed);
+				endpointComputed[id] = 1;
+				cacheable = true;
+				return endpointSpawns[id];
+			}
+			transient = std::move(computed);
+			cacheable = false;
+			return transient;
+		}
+
+		uint64_t structureRevision = 0;
+		uint64_t invalidationCounter = 1;
+		std::vector<uint8_t> nearSpawnMask;
+		std::vector<uint64_t> sightVersions;
+
+	private:
+		void resetComputed(size_t n) {
+			++structureRevision;
+			++invalidationCounter;
+			const uint64_t initialVersion = ++nextSightVersion;
+			endpointComputed.assign(n, 0);
+			endpointSpawns.assign(n, {});
+			sightVersions.assign(n, initialVersion);
+			tileToEndpoints.clear();
+		}
+
+		uint64_t topologyGeneration = 0;
+		uint64_t atlasRevision = 0;
+		uint64_t lastEpoch = std::numeric_limits<uint64_t>::max();
+		uint64_t lastRevision = 0;
+		uint64_t nextSightVersion = 1;
+		std::vector<uint8_t> endpointComputed;
+		std::vector<std::vector<VisibleSpawn>> endpointSpawns;
+		std::unordered_map<uint64_t, std::vector<uint32_t>> tileToEndpoints;
+		std::vector<VisibleSpawn> transient;
+	};
+
+	CoarsePortalSightCache& sharedCoarsePortalSightCache()
+	{
+		static CoarsePortalSightCache cache;
+		return cache;
+	}
+
+	class CoarsePortalDangerAdapter final : public PlayerBotCoarseDangerCache {
+	public:
+		CoarsePortalDangerAdapter(const PlayerBotCombatProfile& combat, const PlayerBotDangerSampleKey& baseKey,
+		                          uint64_t initialRevision, std::shared_ptr<DangerProfileCache> initialCache,
+		                          std::function<double(const Position&)> dynamic)
+		    : combat(combat), baseKey(baseKey), cachedRevision(initialRevision), profileCache(std::move(initialCache))
+		{
+			dynamicDanger = std::move(dynamic);
+		}
+
+		uint64_t cacheIdentity() const override {
+			return profileCache ? profileCache->id() : 0;
+		}
+
+		uint64_t cacheVersion() const override {
+			if (endpointCount == 0 || !profileCache) return 0;
+			const CoarsePortalSightCache& sight = sharedCoarsePortalSightCache();
+			return (cachedRevision << 24) ^ sight.invalidationCounter;
+		}
+
+		void prepare(uint64_t topologyGeneration, const std::vector<Position>& endpoints) override {
+			if (!huntAtlas.initialized || combat.maximumHealth <= 0 ||
+			    huntAtlas.spawnGeneration != g_game.map.spawns.getGeneration() ||
+			    huntAtlas.topologyGeneration != topologyGeneration) {
+				endpointCount = 0;
+				nearSpawnMask = nullptr;
+				sightVersions = nullptr;
+				cachedVersions = nullptr;
+				cachedDangers = nullptr;
+				return;
+			}
+			CoarsePortalSightCache& sight = sharedCoarsePortalSightCache();
+			sight.sync(topologyGeneration, endpoints);
+			if (!profileCache || cachedRevision != huntAtlasRevision) {
+				profileCache = sharedDangerProfileCache(huntAtlasRevision, baseKey);
+				cachedRevision = huntAtlasRevision;
+			}
+			profileCache->ensureCoarseLayout(sight.structureRevision, endpoints.size());
+			endpointCount = endpoints.size();
+			nearSpawnMask = sight.nearSpawnMask.data();
+			sightVersions = sight.sightVersions.data();
+			cachedVersions = profileCache->coarseVersions.data();
+			cachedDangers = profileCache->coarseDangers.data();
+		}
+
+		double computeEndpoint(uint32_t endpointId, const Position& position) override {
+			if (endpointCount == 0 || endpointId >= endpointCount || !profileCache) {
+				return dynamicDanger ? dynamicDanger(position) : 0.0;
+			}
+			CoarsePortalSightCache& sight = sharedCoarsePortalSightCache();
+			bool cacheable = false;
+			const auto& spawns = sight.spawnsFor(endpointId, position, cacheable);
+			const double staticDanger = spawns.empty() ? 0.0 : profileCache->computeDanger(spawns, combat);
+			if (cacheable) {
+				profileCache->coarseDangers[endpointId] = staticDanger;
+				profileCache->coarseVersions[endpointId] = sight.sightVersions[endpointId];
+			}
+			return dynamicDanger ? std::max(staticDanger, dynamicDanger(position)) : staticDanger;
+		}
+
+	private:
+		PlayerBotCombatProfile combat;
+		PlayerBotDangerSampleKey baseKey;
+		uint64_t cachedRevision = 0;
+		std::shared_ptr<DangerProfileCache> profileCache;
+	};
+
+	double travelDangerWithCache(const PlayerBotCombatProfile& combat, const PlayerBotDangerSampleKey& baseKey,
+	                             uint64_t& cachedRevision, std::shared_ptr<DangerProfileCache>& cache,
+	                             const Position& position)
+	{
+		if (!huntAtlas.initialized || combat.maximumHealth <= 0 ||
+		    huntAtlas.spawnGeneration != g_game.map.spawns.getGeneration() ||
+		    huntAtlas.topologyGeneration != PlayerBotTopology::instance().generation()) return 0.0;
+		if (!tileHasNearbySpawns(position)) return 0.0;
+		const VisibleSpawnsHit hit = sharedVisibleSpawnsCache().lookupOrCompute(huntAtlasRevision, position);
+		if (!hit.spawns || hit.spawns->empty()) return 0.0;
+		if (!cache || cachedRevision != huntAtlasRevision) {
+			cache = sharedDangerProfileCache(huntAtlasRevision, baseKey);
+			cachedRevision = huntAtlasRevision;
+		}
+		return cache->dangerForVisible(hit, combat);
+	}
 
 	double expectedDamagePerSecondAt(const PlayerBotCombatProfile& combat, const Position& position)
 	{
 		if (!huntAtlas.initialized || combat.maximumHealth <= 0 ||
 		    huntAtlas.spawnGeneration != g_game.map.spawns.getGeneration() ||
 		    huntAtlas.topologyGeneration != PlayerBotTopology::instance().generation()) return 0;
-		static VisibleSpawnsCache visibleSpawns;
-		const auto& visible = visibleSpawns.lookupOrCompute(huntAtlasRevision, position);
-		if (visible.empty()) return 0;
-		std::array<PlayerBotDamageRates, maximumModeledAttackers> strongest{};
-		for (const VisibleSpawn& entry : visible) {
-			const CachedSpawnBlock& spawn = huntAtlas.spawns[entry.spawnIndex];
-			// Monsters spawned within 3 tiles easily roam onto or shoot across narrow
-			// chokepoints (e.g., Dwarven Bridge); apply full reach inside that band.
-			constexpr uint8_t fullExposureRadius = 3;
-			const double reach = entry.distance <= fullExposureRadius ? 1.0 :
-			    static_cast<double>(heatRadius + 1 - entry.distance) / (heatRadius + 1);
-			PlayerBotDamageRates damage;
-			damage.merge(spawnDamageRates(spawn, combat), reach);
-			for (auto& current : strongest) {
-				if (damage.unshieldedTotal() <= current.unshieldedTotal()) continue;
-				std::swap(current, damage);
-			}
-		}
-		PlayerBotDamageRates combined;
-		for (const auto& attacker : strongest) combined.merge(attacker);
-		return combined.total();
+		if (!tileHasNearbySpawns(position)) return 0;
+		const VisibleSpawnsHit hit = sharedVisibleSpawnsCache().lookupOrCompute(huntAtlasRevision, position);
+		if (!hit.spawns || hit.spawns->empty()) return 0;
+		const PlayerBotDangerSampleKey baseKey(0, Position(), combat);
+		auto cache = sharedDangerProfileCache(huntAtlasRevision, baseKey);
+		return cache->dangerForVisible(hit, combat) * std::max<int32_t>(combat.maximumHealth, 1);
 	}
 
 	bool topologyRegionReachable(Player& player, const PlayerBotCombatProfile& combat, const CachedVariant& variant,
@@ -467,7 +815,19 @@ namespace {
 		const auto clusteringStarted = std::chrono::steady_clock::now();
 		for (size_t index = 0; index < huntAtlas.spawns.size(); ++index) {
 			const Position& position = huntAtlas.spawns[index].position;
-			huntAtlas.spawnBuckets[spawnBucketKey(position.x / spawnBucketSize, position.y / spawnBucketSize, position.z)].push_back(index);
+			const int32_t bx = position.x / spawnBucketSize;
+			const int32_t by = position.y / spawnBucketSize;
+			huntAtlas.spawnBuckets[spawnBucketKey(static_cast<uint16_t>(bx), static_cast<uint16_t>(by), position.z)].push_back(index);
+			const int32_t minCx = std::max<int32_t>(0, static_cast<int32_t>(position.x) - heatRadius) >> 3;
+			const int32_t maxCx = (static_cast<int32_t>(position.x) + heatRadius) >> 3;
+			const int32_t minCy = std::max<int32_t>(0, static_cast<int32_t>(position.y) - heatRadius) >> 3;
+			const int32_t maxCy = (static_cast<int32_t>(position.y) + heatRadius) >> 3;
+			for (int32_t cx = minCx; cx <= maxCx; ++cx) {
+				for (int32_t cy = minCy; cy <= maxCy; ++cy) {
+					huntAtlas.activeSpawnNeighborhoods.insert(
+					    spawnBucketKey(static_cast<uint16_t>(cx), static_cast<uint16_t>(cy), position.z));
+				}
+			}
 		}
 		for (CachedSpawnBlock& spawn : huntAtlas.spawns) {
 			const int32_t bucketX = spawn.position.x / spawnBucketSize;
@@ -688,9 +1048,10 @@ namespace {
 		double expectedClearSeconds = 0;
 		std::vector<size_t> replenishmentMembers;
 		double routineDamagePerSecond = 0;
+		const auto dangerSampler = PlayerBotHuntRegionAdapter::travelDangerSampler(profile);
 		for (size_t member : cached.members) {
 			const CachedSpawnBlock& spawn = huntAtlas.spawns[member];
-			const auto approach = nearestApproach(player, profile, spawn.position, memberDistances);
+			const auto approach = nearestApproach(player, profile, spawn.position, memberDistances, &dangerSampler);
 			if (!approach) continue;
 			reachableMembers.insert(member);
 			region.patrolPoints.push_back(*approach);
@@ -1106,7 +1467,31 @@ PlayerBotHuntPlanningProfile PlayerBotHuntRegionAdapter::planningProfile(const P
 
 double PlayerBotHuntRegionAdapter::travelDanger(const PlayerBotCombatProfile& combat, const Position& position)
 {
-	return expectedDamagePerSecondAt(combat, position) / std::max<int32_t>(combat.maximumHealth, 1);
+	const PlayerBotDangerSampleKey baseKey(0, Position(), combat);
+	uint64_t rev = 0;
+	std::shared_ptr<DangerProfileCache> cache;
+	return travelDangerWithCache(combat, baseKey, rev, cache, position);
+}
+
+std::function<double(const Position&)> PlayerBotHuntRegionAdapter::travelDangerSampler(const PlayerBotCombatProfile& combat)
+{
+	const PlayerBotDangerSampleKey baseKey(0, Position(), combat);
+	const uint64_t initialRevision = huntAtlas.initialized ? huntAtlasRevision : 0;
+	auto initialCache = initialRevision != 0 ? sharedDangerProfileCache(initialRevision, baseKey) : nullptr;
+	return [combat, baseKey, cachedRevision = initialRevision,
+	        cache = std::move(initialCache)](const Position& position) mutable {
+		return travelDangerWithCache(combat, baseKey, cachedRevision, cache, position);
+	};
+}
+
+std::shared_ptr<PlayerBotCoarseDangerCache> PlayerBotHuntRegionAdapter::coarseDangerCache(
+	const PlayerBotCombatProfile& combat, std::function<double(const Position&)> dynamicDanger)
+{
+	const PlayerBotDangerSampleKey baseKey(0, Position(), combat);
+	const uint64_t initialRevision = huntAtlas.initialized ? huntAtlasRevision : 0;
+	auto initialCache = initialRevision != 0 ? sharedDangerProfileCache(initialRevision, baseKey) : nullptr;
+	return std::make_shared<CoarsePortalDangerAdapter>(
+	    combat, baseKey, initialRevision, std::move(initialCache), std::move(dynamicDanger));
 }
 
 PlayerBotDamageRates PlayerBotHuntRegionAdapter::damageRates(const PlayerBotCombatProfile& combat,

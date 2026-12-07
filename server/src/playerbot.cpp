@@ -58,15 +58,45 @@ namespace playerbot {
 		gmtime_r(&time, &utcTime);
 #endif
 
-		std::ostringstream timestamp;
-		timestamp << std::put_time(&utcTime, "%Y-%m-%dT%H:%M:%S") << '.'
-		          << std::setw(3) << std::setfill('0') << milliseconds << 'Z';
-		return timestamp.str();
+		char buffer[64];
+		std::snprintf(buffer, sizeof(buffer), "%04d-%02d-%02dT%02d:%02d:%02d.%03lldZ",
+		              utcTime.tm_year + 1900, utcTime.tm_mon + 1, utcTime.tm_mday,
+		              utcTime.tm_hour, utcTime.tm_min, utcTime.tm_sec,
+		              static_cast<long long>(milliseconds));
+		return std::string(buffer);
+	}
+
+	bool compactLogMode()
+	{
+		static const bool compact = [] {
+			const char* value = std::getenv("PLAYERBOT_LOG_MODE");
+			return value && std::strcmp(value, "compact") == 0;
+		}();
+		return compact;
+	}
+
+	bool suppressedInCompactMode(const char* event)
+	{
+		if (!event) return false;
+		return std::strcmp(event, "strategy_candidate") == 0 ||
+		       std::strcmp(event, "reward_inspection") == 0 ||
+		       std::strcmp(event, "spell_candidate") == 0 ||
+		       std::strcmp(event, "equipment_offer_candidate") == 0 ||
+		       std::strcmp(event, "hunt_region_candidate") == 0 ||
+		       std::strcmp(event, "sell_loot_candidate") == 0 ||
+		       std::strcmp(event, "hunt_route_connection") == 0 ||
+		       std::strcmp(event, "hunt_planning_slice") == 0 ||
+		       std::strcmp(event, "navigation_progress") == 0 ||
+		       std::strcmp(event, "ranged_position") == 0 ||
+		       std::strcmp(event, "state_transition") == 0 ||
+		       std::strcmp(event, "spell_trainer_discovered") == 0;
 	}
 
 	void emitPlayerbotEvent(const std::string& playerName, uint32_t playerGuid, const std::string& controllerId,
 	                        const char* event, const Position& position, const std::string& fields)
 	{
+		const bool compact = compactLogMode();
+		if (compact && suppressedInCompactMode(event)) return;
 		static const std::string serverRunId = [] {
 			std::ostringstream id;
 			id << std::hex << std::chrono::duration_cast<std::chrono::microseconds>(
@@ -75,6 +105,7 @@ namespace playerbot {
 		}();
 		static std::mutex outputMutex;
 		static uint64_t sequence = 0;
+		static std::string compactBuffer;
 		std::lock_guard<std::mutex> lock(outputMutex);
 		std::ostringstream output;
 		output << "{\"schema\":1,\"ts\":" << jsonString(utcTimestamp())
@@ -90,6 +121,15 @@ namespace playerbot {
 			output << ',' << fields;
 		}
 		output << "}\n";
+		if (compact) {
+			compactBuffer += output.str();
+			const bool urgent = std::strcmp(event, "lifecycle") == 0 || std::strcmp(event, "summary") == 0;
+			if (urgent || compactBuffer.size() >= 16384) {
+				std::cout << compactBuffer << std::flush;
+				compactBuffer.clear();
+			}
+			return;
+		}
 		std::cout << output.str() << std::flush;
 	}
 }
@@ -108,10 +148,22 @@ PlayerBotManager::RecordPtr PlayerBotManager::byName(const std::string& name) co
 
 PlayerBotManager::RecordPtr PlayerBotManager::byPlayerId(uint32_t id) const
 {
-	for (const auto& entry : records) {
-		if (entry.second->state.managed() && entry.second->controller && entry.second->controller->playerId == id) return entry.second;
+	if (id == 0) return {};
+	const auto it = recordsByPlayerId.find(id);
+	if (it == recordsByPlayerId.end()) return {};
+	const RecordPtr& record = it->second;
+	return record && record->state.managed() && record->controller && record->controller->playerId == id ? record : RecordPtr{};
+}
+
+void PlayerBotManager::clearController(Record& record)
+{
+	if (record.controller) {
+		const auto it = recordsByPlayerId.find(record.controller->playerId);
+		if (it != recordsByPlayerId.end() && it->second.get() == &record) {
+			recordsByPlayerId.erase(it);
+		}
+		record.controller.reset();
 	}
-	return {};
 }
 
 bool PlayerBotManager::owns(const std::string& name) const { return !!byName(name); }
@@ -269,7 +321,9 @@ bool PlayerBotManager::load(const RecordPtr& record, bool recovered)
 	if (speedBonus) g_game.changeSpeed(player, speedBonus);
 	if (!record->state.managed() || record->lifecycleGeneration != placementGeneration || player->isRemoved()) return false;
 	record->activeControllerId = std::to_string(record->guid) + "-" + std::to_string(++nextControllerGeneration);
+	clearController(*record);
 	record->controller = std::make_shared<PlayerBotController>(*player, record->activeControllerId, record->huntRegionCooldowns, record->travelSafety);
+	recordsByPlayerId[player->getID()] = record;
 	record->lastSpawnedAt = GameClock::now();
 	const uint64_t generation = record->lifecycleGeneration;
 	const auto startingController = record->controller;
@@ -295,7 +349,7 @@ bool PlayerBotManager::remove(uint32_t guid)
 	Player* player = g_game.getPlayerByGUID(guid);
 	const Position position = player ? player->getPosition() : record->controller ? record->controller->lastPosition : Position();
 	if (record->controller) record->controller->stop("manager_removed", position);
-	record->controller.reset();
+	clearController(*record);
 	if (!record->removingForRecovery && player && player->isPlayerBot() && player->getAccount() == record->accountId) {
 		g_game.removeCreature(player);
 	}
@@ -328,7 +382,7 @@ void PlayerBotManager::onPlayerRemoved(const Player& player)
 	cancelEvent(*record);
 	const Position position = player.getPosition();
 	record->controller->stop("controlled_player_removed", position);
-	record->controller.reset();
+	clearController(*record);
 	if (!stopping) emitLifecycle(*record, "removed", position);
 }
 
@@ -394,19 +448,33 @@ void PlayerBotManager::onLevelRestoration(const Player& player, uint32_t health,
 
 void PlayerBotManager::onCombatDamage(Creature* attacker, const Creature& target, uint32_t damage)
 {
-	for (const auto& entry : records) {
-		auto& controller = entry.second->controller;
-		if (entry.second->state.active() && controller && controller->turnRouter.running())
-			controller->onCombatDamage(attacker, target, damage);
+	const uint32_t attackerId = attacker ? attacker->getID() : 0;
+	const uint32_t targetId = target.getID();
+	if (attackerId != 0) {
+		if (RecordPtr record = byPlayerId(attackerId); record && record->state.active() && record->controller->turnRouter.running()) {
+			record->controller->onCombatDamage(attacker, target, damage);
+		}
+	}
+	if (targetId != attackerId) {
+		if (RecordPtr record = byPlayerId(targetId); record && record->state.active() && record->controller->turnRouter.running()) {
+			record->controller->onCombatDamage(attacker, target, damage);
+		}
 	}
 }
 
 void PlayerBotManager::onHealthGain(Creature* healer, const Creature& target, uint32_t gain)
 {
-	for (const auto& entry : records) {
-		auto& controller = entry.second->controller;
-		if (entry.second->state.active() && controller && controller->turnRouter.running())
-			controller->onHealthGain(healer, target, gain);
+	const uint32_t healerId = healer ? healer->getID() : 0;
+	const uint32_t targetId = target.getID();
+	if (healerId != 0) {
+		if (RecordPtr record = byPlayerId(healerId); record && record->state.active() && record->controller->turnRouter.running()) {
+			record->controller->onHealthGain(healer, target, gain);
+		}
+	}
+	if (targetId != healerId) {
+		if (RecordPtr record = byPlayerId(targetId); record && record->state.active() && record->controller->turnRouter.running()) {
+			record->controller->onHealthGain(healer, target, gain);
+		}
 	}
 }
 
@@ -438,7 +506,7 @@ void PlayerBotManager::recover(uint32_t guid, uint64_t generation, uint32_t atte
 	auto abandonOwnershipConflict = [&] {
 		emitLifecycle(*record, "recovery_abandoned", position, "\"reason\":\"ownership_conflict\"");
 		if (record->controller) record->controller->stop("ownership_conflict", position);
-		record->controller.reset();
+		clearController(*record);
 		record->state.suspend();
 	};
 	if (!registered(*record)) {
@@ -458,7 +526,7 @@ void PlayerBotManager::recover(uint32_t guid, uint64_t generation, uint32_t atte
 		if (!removed) emitLifecycle(*record, "recovery_failed", position, "\"reason\":\"player_removal_failed\"");
 	}
 	if (record->controller) record->controller->stop("controlled_player_dead", position);
-	record->controller.reset();
+	clearController(*record);
 	if (records.find(guid) == records.end() || record->lifecycleGeneration != generation) return;
 	if (load(record, true)) return;
 	if (records.find(guid) == records.end() || record->lifecycleGeneration != generation) return;
@@ -495,6 +563,6 @@ void PlayerBotManager::finalizeAbandonedDeath(uint32_t guid, uint64_t generation
 		g_game.removeCreature(existing, false);
 		record->removingForRecovery = false;
 	}
-	record->controller.reset();
+	clearController(*record);
 	record->state.suspend();
 }

@@ -561,17 +561,22 @@ std::optional<PlayerBotController::EquipmentOfferEvaluation> PlayerBotController
 	};
 	std::vector<Npc*> shopProviders = playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::Shop, position);
 	const PlayerBotTopology& topology = PlayerBotTopology::instance();
-	const PlayerBotTopologyDistances coarseDistances = topology.distancesFrom(
+	const auto coarseDistancesPtr = topology.cachedDistancesFrom(
 	    position, g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr,
 	    g_game.findItemOfType(&player, 2554, true) != nullptr, player.getLevel());
-	std::stable_sort(shopProviders.begin(), shopProviders.end(), [&topology, &coarseDistances](const Npc* left, const Npc* right) {
-		const std::optional<uint32_t> leftCost = topology.distanceTo(
-		    coarseDistances, PlayerBotNavigationGoal::withinRange(left->getPosition(), 3, 3));
-		const std::optional<uint32_t> rightCost = topology.distanceTo(
-		    coarseDistances, PlayerBotNavigationGoal::withinRange(right->getPosition(), 3, 3));
-		if (leftCost.has_value() != rightCost.has_value()) return leftCost.has_value();
-		return leftCost && rightCost && *leftCost != *rightCost && *leftCost < *rightCost;
+	const PlayerBotTopologyDistances& coarseDistances = *coarseDistancesPtr;
+	std::vector<std::pair<Npc*, uint32_t>> rankedProviders;
+	rankedProviders.reserve(shopProviders.size());
+	for (Npc* npc : shopProviders) {
+		const std::optional<uint32_t> cost = topology.distanceTo(
+		    coarseDistances, PlayerBotNavigationGoal::withinRange(npc->getPosition(), 3, 3));
+		rankedProviders.emplace_back(npc, cost.value_or(std::numeric_limits<uint32_t>::max()));
+	}
+	std::stable_sort(rankedProviders.begin(), rankedProviders.end(), [](const auto& left, const auto& right) {
+		return left.second < right.second;
 	});
+	shopProviders.clear();
+	for (const auto& entry : rankedProviders) shopProviders.push_back(entry.first);
 	Npc* backpackProvider = nullptr;
 	Npc* toolProvider = nullptr;
 	for (Npc* provider : shopProviders) {

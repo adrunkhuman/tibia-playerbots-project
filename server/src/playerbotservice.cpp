@@ -236,7 +236,8 @@ bool PlayerBotController::planSellLootTrip(Player& player, uint16_t currentDepot
 			}
 			if (sourceDistance == std::numeric_limits<uint32_t>::max()) continue;
 			const Position sellerStart = depotEntry.first == currentDepotId ? position : sourceApproach;
-			const auto sellerDistances = topology.distancesFrom(sellerStart, canUseRope, canUseShovel, player.getLevel());
+			const auto sellerDistancesPtr = topology.cachedDistancesFrom(sellerStart, canUseRope, canUseShovel, player.getLevel());
+			const auto& sellerDistances = *sellerDistancesPtr;
 			struct DepotItem { uint32_t count = 0; const Item* exemplar = nullptr; bool compatible = true; };
 			std::map<uint16_t, DepotItem> depotItems;
 			const ItemDeque& items = chest->getItemList();
@@ -571,8 +572,8 @@ bool PlayerBotController::planSellLootTrip(Player& player, uint16_t currentDepot
 		}
 		auto refreshApproaches = [&]() {
 			candidate.providerPosition = seller->getPosition();
-			const auto distances = topology.distancesFrom(sellerStart, canUseRope, canUseShovel, player.getLevel());
-			candidate.approach.offer(conversationApproaches(sellerStart, candidate.providerPosition, distances));
+			const auto distancesPtr = topology.cachedDistancesFrom(sellerStart, canUseRope, canUseShovel, player.getLevel());
+			candidate.approach.offer(conversationApproaches(sellerStart, candidate.providerPosition, *distancesPtr));
 		};
 		if (!Position::areInRange<3, 3, 0>(candidate.providerApproach, seller->getPosition())) {
 			refreshApproaches();
@@ -1379,41 +1380,94 @@ void PlayerBotController::processService(Player* player, const Position& current
 		observation.inventoryCounts.emplace(supply.itemId, inventoryPolicy.inventoryItemCount(*player, supply.itemId));
 		observation.backpackSaleCounts.emplace(supply.itemId, inventoryPolicy.backpackSaleItemCount(*player, supply.itemId));
 	}
-	std::vector<Npc*> serviceNpcs = playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::Shop, currentPosition);
-	for (const auto& entry : g_game.getNpcs()) {
-		Npc* npc = entry.second;
-		if (npc && playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Banker) &&
-		    std::find(serviceNpcs.begin(), serviceNpcs.end(), npc) == serviceNpcs.end()) serviceNpcs.push_back(npc);
+	// Cache Shop/Banker NPCs across turns by npcGeneration and pre-filter
+	// irrelevant NPCs before running topology distance queries or sorting.
+	static uint64_t cachedServiceNpcGen = std::numeric_limits<uint64_t>::max();
+	static std::vector<Npc*> cachedServiceNpcs;
+	if (cachedServiceNpcGen != g_game.getNpcGeneration()) {
+		cachedServiceNpcs.clear();
+		for (const auto& entry : g_game.getNpcs()) {
+			Npc* npc = entry.second;
+			if (npc && (!npc->getShopOffers().empty() || npc->isBanker())) {
+				cachedServiceNpcs.push_back(npc);
+			}
+		}
+		cachedServiceNpcGen = g_game.getNpcGeneration();
 	}
-	std::sort(serviceNpcs.begin(), serviceNpcs.end(), [&currentPosition](const Npc* left, const Npc* right) {
-		const uint32_t leftDistance = playerBotNpcDistance(currentPosition, left->getPosition());
-		const uint32_t rightDistance = playerBotNpcDistance(currentPosition, right->getPosition());
-		return leftDistance != rightDistance ? leftDistance < rightDistance : left->getID() < right->getID();
-	});
 	const uint32_t approachProviderId = serviceWorkflow.snapshot().npcId;
 	const std::set<uint32_t>& unavailableProviderIds = serviceWorkflow.unavailableProviders();
+	std::vector<Npc*> candidateNpcs;
+	if (preparationPurchase) {
+		if (unavailableProviderIds.find(preparationFoodProvider) == unavailableProviderIds.end()) {
+			if (Npc* npc = g_game.getNpcByID(preparationFoodProvider);
+			    npc && (playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Shop) ||
+			            playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Banker))) {
+				candidateNpcs.push_back(npc);
+			}
+		}
+	} else if (sellingLocalLoot) {
+		const uint32_t targetId = serviceWorkflow.liquidation()->providerId;
+		if (unavailableProviderIds.find(targetId) == unavailableProviderIds.end()) {
+			if (Npc* npc = g_game.getNpcByID(targetId);
+			    npc && (playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Shop) ||
+			            playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Banker))) {
+				candidateNpcs.push_back(npc);
+			}
+		}
+	} else {
+		candidateNpcs.reserve(64);
+		for (Npc* npc : cachedServiceNpcs) {
+			const uint32_t id = npc->getID();
+			if (unavailableProviderIds.find(id) != unavailableProviderIds.end()) continue;
+			const bool shop = playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Shop);
+			const bool banker = playerBotNpcHasCapability(*npc, PlayerBotNpcCapability::Banker);
+			if (!shop && !banker) continue;
+			const bool active = id == approachProviderId || Position::areInRange<3, 3, 0>(currentPosition, npc->getPosition());
+			if (active || banker) {
+				candidateNpcs.push_back(npc);
+				continue;
+			}
+			bool hasMatchingOffer = false;
+			if (shop && !relevantItemIds.empty()) {
+				for (const ShopInfo& offer : npc->getShopOffers()) {
+					if (offer.buyPrice == 0 || relevantItemIds.find(offer.itemId) == relevantItemIds.end()) continue;
+					if (std::any_of(observation.supplies.begin(), observation.supplies.end(),
+					    [&offer](const PlayerBotServiceSupply& supply) { return supply.itemId == offer.itemId; })) {
+						hasMatchingOffer = true;
+						break;
+					}
+				}
+			}
+			if (hasMatchingOffer) candidateNpcs.push_back(npc);
+		}
+	}
 	const PlayerBotTopology& topology = PlayerBotTopology::instance();
 	const bool canUseRope = g_game.findItemOfType(player, playerbot::ropeItemId, true) != nullptr;
 	const bool canUseShovel = g_game.findItemOfType(player, 2554, true) != nullptr;
-	if (!serviceTopologyDistances || !topology.sameWalkNode(serviceTopologyOrigin, currentPosition) ||
-	    serviceTopologyCanUseRope != canUseRope || serviceTopologyCanUseShovel != canUseShovel ||
-	    serviceTopologyLevel != player->getLevel() || serviceTopologyGeneration != topology.generation()) {
-		serviceTopologyDistances = topology.distancesFrom(currentPosition, canUseRope, canUseShovel, player->getLevel());
-		serviceTopologyOrigin = currentPosition;
-		serviceTopologyCanUseRope = canUseRope;
-		serviceTopologyCanUseShovel = canUseShovel;
-		serviceTopologyLevel = player->getLevel();
-		serviceTopologyGeneration = topology.generation();
+	std::vector<Npc*> serviceNpcs;
+	if (candidateNpcs.size() > 1) {
+		std::sort(candidateNpcs.begin(), candidateNpcs.end(), [&currentPosition](const Npc* left, const Npc* right) {
+			const uint32_t leftDistance = playerBotNpcDistance(currentPosition, left->getPosition());
+			const uint32_t rightDistance = playerBotNpcDistance(currentPosition, right->getPosition());
+			return leftDistance != rightDistance ? leftDistance < rightDistance : left->getID() < right->getID();
+		});
+		const auto coarseDistancesPtr = topology.cachedDistancesFrom(currentPosition, canUseRope, canUseShovel, player->getLevel());
+		const PlayerBotTopologyDistances& coarseDistances = *coarseDistancesPtr;
+		std::vector<std::pair<Npc*, uint32_t>> rankedNpcs;
+		rankedNpcs.reserve(candidateNpcs.size());
+		for (Npc* npc : candidateNpcs) {
+			const std::optional<uint32_t> cost = topology.distanceTo(
+			    coarseDistances, PlayerBotNavigationGoal::withinRange(npc->getPosition(), 3, 3));
+			rankedNpcs.emplace_back(npc, cost.value_or(std::numeric_limits<uint32_t>::max()));
+		}
+		std::stable_sort(rankedNpcs.begin(), rankedNpcs.end(), [](const auto& left, const auto& right) {
+			return left.second < right.second;
+		});
+		serviceNpcs.reserve(rankedNpcs.size());
+		for (const auto& entry : rankedNpcs) serviceNpcs.push_back(entry.first);
+	} else {
+		serviceNpcs = std::move(candidateNpcs);
 	}
-	const PlayerBotTopologyDistances& coarseDistances = *serviceTopologyDistances;
-	std::stable_sort(serviceNpcs.begin(), serviceNpcs.end(), [&topology, &coarseDistances](const Npc* left, const Npc* right) {
-		const std::optional<uint32_t> leftCost = topology.distanceTo(
-		    coarseDistances, PlayerBotNavigationGoal::withinRange(left->getPosition(), 3, 3));
-		const std::optional<uint32_t> rightCost = topology.distanceTo(
-		    coarseDistances, PlayerBotNavigationGoal::withinRange(right->getPosition(), 3, 3));
-		if (leftCost.has_value() != rightCost.has_value()) return leftCost.has_value();
-		return leftCost && rightCost && *leftCost != *rightCost && *leftCost < *rightCost;
-	});
 	std::map<uint16_t, size_t> retainedProviders;
 	size_t retainedBankers = 0;
 	std::vector<Npc*> matchingNpcs;
@@ -1726,7 +1780,8 @@ void PlayerBotController::processService(Player* player, const Position& current
 			PlayerBotNavigationRoutePlan detour;
 			// Sales already searched around these exclusions with the sliced
 			// engine. Never replace that proof with a legacy walking detour.
-			if (!sellingLocalLoot) {
+			// If the exact destination itself is blocked, no detour can land on it.
+			if (!sellingLocalLoot && blockedPositions.count(command.destination) == 0) {
 				detour = preparationPurchase ? planNavigationRoute(*player,
 				    PlayerBotNavigationGoal::exact(command.destination), blockedPositions, 4096, false, &detourRisk) :
 				    planCompleteNavigationRoute(*player, command.destination, blockedPositions);
@@ -2420,8 +2475,9 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 		const PlayerBotTopology& topology = PlayerBotTopology::instance();
 		const bool canUseRope = g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr;
 		const bool canUseShovel = g_game.findItemOfType(&player, 2554, true) != nullptr;
-		const PlayerBotTopologyDistances distances = topology.distancesFrom(
+		const auto distancesPtr = topology.cachedDistancesFrom(
 			currentPosition, canUseRope, canUseShovel, player.getLevel());
+		const PlayerBotTopologyDistances& distances = *distancesPtr;
 		for (const auto& entry : g_game.map.getDepotLockerPositions()) {
 			if (backpackUpgradeDepotId != 0 && entry.first != backpackUpgradeDepotId) continue;
 			if (sellLootPlan && entry.first != sellLootPlan->sourceDepotId) continue;

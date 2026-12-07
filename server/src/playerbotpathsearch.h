@@ -6,8 +6,7 @@
 #include <algorithm>
 #include <limits>
 #include <queue>
-#include <unordered_map>
-#include <unordered_set>
+#include <vector>
 
 // A dispatcher-owned frontier. Callbacks are borrowed for one advance only;
 // no Player, Tile, or cost-policy closure survives a yield.
@@ -41,7 +40,8 @@ public:
 	                    bool sourceTree = false)
 	    : start(start), goal(std::move(goal)), allowance(allowance), closest(start), ordinaryOnly(ordinaryOnly), sourceTree(sourceTree)
 	{
-		costs[key(start)] = 0;
+		Slot& root = upsertSlot(key(start));
+		root.cost = 0;
 		open.push({0, 0, start});
 	}
 
@@ -113,10 +113,11 @@ public:
 		while (slice-- && !open.empty() && expanded < allowance) {
 			const auto current = open.top();
 			open.pop();
-			if (costs.at(key(current.position)) != current.cost) continue;
+			Slot* currentSlot = findSlot(key(current.position));
+			if (!currentSlot || currentSlot->cost != current.cost) continue;
 			++expanded;
 			if (sourceTree) {
-				settled.insert(key(current.position));
+				currentSlot->settled = true;
 			} else {
 				if (distance(current.position) < distance(closest)) closest = current.position;
 				if (reached(current.position)) {
@@ -129,10 +130,15 @@ public:
 				    (zeroDangerOnly && arc.danger != 0) || !playerBotNavigationPeakAccepts(maximumPeakDanger, arc.peak)) continue;
 				const Position to = arc.step.expectedPosition;
 				const uint32_t cost = add(current.cost, add(arc.movement, arc.danger));
-				const auto found = costs.find(key(to));
-				if (found != costs.end() && found->second <= cost) continue;
-				costs[key(to)] = cost;
-				parents[key(to)] = {current.position, arc};
+				const uint64_t toKey = key(to);
+				Slot& slot = upsertSlot(toKey);
+				if (slot.cost <= cost) continue;
+				slot.cost = cost;
+				slot.from = current.position;
+				slot.movement = arc.movement;
+				slot.danger = arc.danger;
+				slot.peak = arc.peak;
+				slot.step = CompactStep::from(arc.step);
 				const uint32_t remaining = sourceTree && goal.positions.empty() ? 0u : heuristic(to);
 				open.push({add(cost, remaining), cost, to});
 			}
@@ -158,7 +164,8 @@ public:
 		goal = std::move(nextGoal);
 		auto& nodes = open.entries();
 		nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [&](const Node& node) {
-			return costs.at(key(node.position)) != node.cost;
+			const Slot* slot = findSlot(key(node.position));
+			return !slot || slot->cost != node.cost;
 		}), nodes.end());
 		for (auto& node : nodes) node.estimate = add(node.cost, heuristic(node.position));
 		open.rebuild();
@@ -179,12 +186,11 @@ public:
 		uint32_t bestCost = UINT32_MAX;
 		bool found = false;
 		for (const Position& candidate : goals) {
-			const uint64_t candidateKey = key(candidate);
-			if (candidate != start && !settled.count(candidateKey)) continue;
-			const auto label = costs.find(candidateKey);
-			if (label != costs.end() && (!found || label->second < bestCost)) {
+			const Slot* slot = findSlot(key(candidate));
+			if (!slot || (candidate != start && !slot->settled)) continue;
+			if (!found || slot->cost < bestCost) {
 				best = candidate;
-				bestCost = label->second;
+				bestCost = slot->cost;
 				found = true;
 			}
 		}
@@ -198,9 +204,7 @@ public:
 	size_t memoryBytes() const
 	{
 		return sizeof(*this) +
-		    costs.bucket_count() * sizeof(void*) + costs.size() * (sizeof(decltype(costs)::value_type) + 3 * sizeof(void*)) +
-		    parents.bucket_count() * sizeof(void*) + parents.size() * (sizeof(decltype(parents)::value_type) + 3 * sizeof(void*) + 256) +
-		    settled.bucket_count() * sizeof(void*) + settled.size() * (sizeof(uint64_t) + 3 * sizeof(void*)) +
+		    table.capacity() * sizeof(Slot) +
 		    open.capacityBytes() * 2 + goal.positions.capacity() * sizeof(Position) +
 		    steps.size() * sizeof(PlayerBotNavigationStep) * 2;
 	}
@@ -230,6 +234,9 @@ public:
 	bool zeroDangerOnly = false;
 
 private:
+	static constexpr uint64_t EmptyKey = std::numeric_limits<uint64_t>::max();
+	static constexpr uint32_t UnsetCost = std::numeric_limits<uint32_t>::max();
+
 	bool transientRiskRejected = false;
 	double transientRejectedPeak = 0;
 	struct Node {
@@ -240,18 +247,111 @@ private:
 			return estimate != other.estimate ? estimate > other.estimate : cost < other.cost;
 		}
 	};
-	struct Parent { Position from; Arc arc; };
+	// Trivially copyable step representation for local A* (which never emits
+	// NpcTravel dialogue steps), avoiding std::vector<std::string> per tile.
+	struct CompactStep {
+		Position target;
+		Position expectedPosition;
+		uint16_t itemId = 0;
+		uint16_t expectedItemId = 0;
+		Direction direction = DIRECTION_NONE;
+		PlayerBotNavigationAction action = PlayerBotNavigationAction::Move;
+		bool topologyPortal = false;
+
+		static CompactStep from(const PlayerBotNavigationStep& s) {
+			return {s.target, s.expectedPosition, s.itemId, s.expectedItemId, s.direction, s.action, s.topologyPortal};
+		}
+		PlayerBotNavigationStep toStep() const {
+			PlayerBotNavigationStep s;
+			s.action = action;
+			s.direction = direction;
+			s.target = target;
+			s.expectedPosition = expectedPosition;
+			s.itemId = itemId;
+			s.expectedItemId = expectedItemId;
+			s.topologyPortal = topologyPortal;
+			return s;
+		}
+	};
+	struct Slot {
+		uint64_t tileKey = EmptyKey;
+		uint32_t cost = UnsetCost;
+		uint32_t movement = 0;
+		uint32_t danger = 0;
+		double peak = 0;
+		Position from;
+		CompactStep step;
+		bool settled = false;
+	};
 	struct Frontier : std::priority_queue<Node, std::vector<Node>, std::greater<Node>> {
 		size_t capacityBytes() const { return this->c.capacity() * sizeof(Node); }
 		std::vector<Node>& entries() { return this->c; }
 		void rebuild() { std::make_heap(this->c.begin(), this->c.end(), this->comp); }
 	};
+	static size_t mixKey(uint64_t k) {
+		k ^= k >> 30;
+		k *= 0xbf58476d1ce4e5b9ULL;
+		k ^= k >> 27;
+		return static_cast<size_t>(k);
+	}
+	Slot* findSlot(uint64_t k) {
+		if (table.empty()) return nullptr;
+		const size_t mask = table.size() - 1;
+		size_t idx = mixKey(k) & mask;
+		while (true) {
+			Slot& slot = table[idx];
+			if (slot.tileKey == k) return &slot;
+			if (slot.tileKey == EmptyKey) return nullptr;
+			idx = (idx + 1) & mask;
+		}
+	}
+	const Slot* findSlot(uint64_t k) const {
+		if (table.empty()) return nullptr;
+		const size_t mask = table.size() - 1;
+		size_t idx = mixKey(k) & mask;
+		while (true) {
+			const Slot& slot = table[idx];
+			if (slot.tileKey == k) return &slot;
+			if (slot.tileKey == EmptyKey) return nullptr;
+			idx = (idx + 1) & mask;
+		}
+	}
+	Slot& upsertSlot(uint64_t k) {
+		if ((tableCount + 1) * 10 >= table.size() * 6) {
+			rehashTable(table.empty() ? 64 : table.size() * 2);
+		}
+		const size_t mask = table.size() - 1;
+		size_t idx = mixKey(k) & mask;
+		while (true) {
+			Slot& slot = table[idx];
+			if (slot.tileKey == k) return slot;
+			if (slot.tileKey == EmptyKey) {
+				slot.tileKey = k;
+				slot.cost = UnsetCost;
+				slot.settled = false;
+				++tableCount;
+				return slot;
+			}
+			idx = (idx + 1) & mask;
+		}
+	}
+	void rehashTable(size_t newCapacity) {
+		std::vector<Slot> old = std::move(table);
+		table.assign(newCapacity, Slot{});
+		const size_t mask = newCapacity - 1;
+		for (const Slot& entry : old) {
+			if (entry.tileKey == EmptyKey) continue;
+			size_t idx = mixKey(entry.tileKey) & mask;
+			while (table[idx].tileKey != EmptyKey) idx = (idx + 1) & mask;
+			table[idx] = entry;
+		}
+	}
 	bool targetSettled() const {
 		if (goal.type != PlayerBotNavigationGoalType::AnyOf || goal.positions.empty()) return false;
 		for (Position candidate : goal.positions) {
-			const auto label = costs.find(key(candidate));
-			if ((candidate == start || settled.count(key(candidate))) && label != costs.end() &&
-			    (open.empty() || label->second <= open.top().estimate)) return true;
+			const Slot* slot = findSlot(key(candidate));
+			if (slot && (candidate == start || slot->settled) &&
+			    (open.empty() || slot->cost <= open.top().estimate)) return true;
 		}
 		return false;
 	}
@@ -260,20 +360,19 @@ private:
 	{
 		Position cursor = goalPosition;
 		while (cursor != start) {
-			const auto& parent = parents.at(key(cursor));
-			outSteps.push_front(parent.arc.step);
-			outSummary.movementCost = add(outSummary.movementCost, parent.arc.movement);
-			outSummary.dangerCost = add(outSummary.dangerCost, parent.arc.danger);
-			outSummary.maximumHealthLossPerSecond = std::max(outSummary.maximumHealthLossPerSecond, parent.arc.peak);
-			cursor = parent.from;
+			const Slot* slot = findSlot(key(cursor));
+			outSteps.push_front(slot->step.toStep());
+			outSummary.movementCost = add(outSummary.movementCost, slot->movement);
+			outSummary.dangerCost = add(outSummary.dangerCost, slot->danger);
+			outSummary.maximumHealthLossPerSecond = std::max(outSummary.maximumHealthLossPerSecond, slot->peak);
+			cursor = slot->from;
 		}
 	}
 	static uint64_t key(Position p) { return (uint64_t(p.z) << 32) | (uint64_t(p.x) << 16) | p.y; }
 	static uint32_t add(uint32_t a, uint32_t b) { return a > UINT32_MAX - b ? UINT32_MAX : a + b; }
 	Frontier open;
-	std::unordered_map<uint64_t, uint32_t> costs;
-	std::unordered_map<uint64_t, Parent> parents;
-	std::unordered_set<uint64_t> settled;
+	std::vector<Slot> table;
+	size_t tableCount = 0;
 };
 
 #endif

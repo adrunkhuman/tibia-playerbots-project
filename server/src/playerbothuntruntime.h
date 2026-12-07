@@ -95,10 +95,10 @@ struct PlayerBotHuntRuntimeTransportObservation {
 
 struct PlayerBotHuntRuntimeScoreWork {
 	size_t candidateIndex = 0;
-	PlayerBotHuntPlanningProfile profile;
+	std::shared_ptr<const PlayerBotHuntPlanningProfile> profile;
 	uint64_t cacheRevision = 0;
-	std::set<uint64_t> excludedVariants;
-	std::map<uint64_t, PlayerBotHuntRegionPerformance> performance;
+	std::shared_ptr<const std::set<uint64_t>> excludedVariants;
+	std::shared_ptr<const std::map<uint64_t, PlayerBotHuntRegionPerformance>> performance;
 	std::shared_ptr<const PlayerBotTopologyDistances> topologyDistances;
 	uint32_t huntDurationSeconds = 0;
 };

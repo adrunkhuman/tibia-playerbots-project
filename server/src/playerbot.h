@@ -99,6 +99,7 @@ class PlayerBotManager
 		using RecordPtr = std::shared_ptr<Record>;
 		RecordPtr byName(const std::string& name) const;
 		RecordPtr byPlayerId(uint32_t id) const;
+		void clearController(Record& record);
 		bool registered(const Record& record) const;
 		bool load(const RecordPtr& record, bool recovered);
 		void activate(uint32_t guid, uint64_t generation);
@@ -112,6 +113,7 @@ class PlayerBotManager
 		                   const std::string& fields = {}) const;
 
 		std::map<uint32_t, RecordPtr> records;
+		std::unordered_map<uint32_t, RecordPtr> recordsByPlayerId;
 		playerbot::PlayerBotAnnouncementSettings announcementSettings;
 		PlayerBotLifecycleClock lifecycleClock;
 		uint64_t nextControllerGeneration = 0;

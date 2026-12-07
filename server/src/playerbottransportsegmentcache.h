@@ -58,8 +58,8 @@ inline std::string playerBotTransportSegmentPassKey(const std::string& definitiv
 // Unknown (NodeLimit) outcomes are never stored here.
 class PlayerBotTransportDefinitiveCache {
 public:
-	static constexpr size_t DefaultMaxBytes = 64 * 1024 * 1024;
-	static constexpr size_t DefaultMaxEntries = 8192;
+	static constexpr size_t DefaultMaxBytes = 128 * 1024 * 1024;
+	static constexpr size_t DefaultMaxEntries = 32768;
 
 	explicit PlayerBotTransportDefinitiveCache(size_t maxBytes = DefaultMaxBytes,
 	                                           size_t maxEntries = DefaultMaxEntries)

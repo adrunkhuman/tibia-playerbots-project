@@ -6,6 +6,9 @@
 #include "playerbotnavigation.h"
 #include "playerbotdamagemodel.h"
 
+#include <functional>
+#include <memory>
+
 struct PlayerBotFightEstimate {
 	double incomingDamagePerSecond = 0;
 	double fightSeconds = 0;
@@ -36,6 +39,10 @@ class PlayerBotHuntRegionAdapter
 		static PlayerBotHuntPlanningProfile planningProfile(const Player& player, const PlayerBotCombatProfile& combat,
 		                                                     double challengeFrontier);
 		static double travelDanger(const PlayerBotCombatProfile& combat, const Position& position);
+		static std::function<double(const Position&)> travelDangerSampler(const PlayerBotCombatProfile& combat);
+		static std::shared_ptr<PlayerBotCoarseDangerCache> coarseDangerCache(
+		    const PlayerBotCombatProfile& combat,
+		    std::function<double(const Position&)> dynamicDanger = {});
 		static PlayerBotDamageRates damageRates(const PlayerBotCombatProfile& combat, const std::string& monsterName);
 		static PlayerBotFightEstimate fightEstimate(const PlayerBotCombatProfile& combat,
 		                                              const std::string& monsterName,
