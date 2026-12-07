@@ -12,6 +12,8 @@
 
 
 #include "playerbotcontroller.h"
+#include "playerbotnavsnapshot.h"
+#include "playerbotplanningpool.h"
 #include "gameclock.h"
 
 #include <mutex>
@@ -360,6 +362,8 @@ void PlayerBotManager::shutdown()
 {
 	stopping = true;
 	for (const auto& entry : records) remove(entry.first);
+	PlayerBotPlanningPool::instance().shutdown();
+	PlayerBotNavSnapshot::invalidate();
 }
 
 void PlayerBotManager::onPlayerRemoved(const Player& player)

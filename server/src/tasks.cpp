@@ -131,7 +131,11 @@ void Dispatcher::waitForWork(std::unique_lock<std::mutex>& lock)
 
 		const int64_t due = timers.begin()->first.first;
 		if (GameClock::unbounded()) {
-			if (pendingExternalWork != 0) {
+			if (due <= GameClock::milliseconds()) {
+				return;
+			}
+			if (pendingExternalWork != 0 ||
+			    (!externalWorkBarriers.empty() && due > *externalWorkBarriers.begin())) {
 				taskSignal.wait(lock);
 				continue;
 			}
@@ -231,6 +235,24 @@ void Dispatcher::endExternalWork()
 	{
 		std::lock_guard<std::mutex> lockClass(taskLock);
 		--pendingExternalWork;
+	}
+	taskSignal.notify_one();
+}
+
+void Dispatcher::beginBoundedExternalWork(int64_t barrierGameMs)
+{
+	std::lock_guard<std::mutex> lockClass(taskLock);
+	externalWorkBarriers.insert(barrierGameMs);
+}
+
+void Dispatcher::endBoundedExternalWork(int64_t barrierGameMs)
+{
+	{
+		std::lock_guard<std::mutex> lockClass(taskLock);
+		auto it = externalWorkBarriers.find(barrierGameMs);
+		if (it != externalWorkBarriers.end()) {
+			externalWorkBarriers.erase(it);
+		}
 	}
 	taskSignal.notify_one();
 }

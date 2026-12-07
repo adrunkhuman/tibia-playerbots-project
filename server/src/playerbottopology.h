@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -20,8 +21,10 @@
 #include "playerbotshortcutheuristic.h"
 
 class Map;
+class PlayerBotNavSnapshot;
 struct PlayerBotNavigationGoal;
 struct PlayerBotNavigationCostPolicy;
+struct PlayerBotNavigationRiskProfile;
 
 // A snapshot owns only values. valid()/estimate() synchronize pending map
 // notifications; ordinary changes retain validity. After a shortcut change,
@@ -101,7 +104,8 @@ struct PlayerBotTopologyEdgeEndpoints {
 	uint32_t destination = 0;
 };
 
-// Coarse topology graph data owned by PlayerBotTopology.
+// Immutable topology snapshot shared lock-free with planning worker threads.
+// Replaced only on topology build/load/invalidate on the dispatcher.
 struct PlayerBotTopologyGraph {
 	uint64_t generation = 0;
 	Position minimumPosition;
@@ -110,7 +114,16 @@ struct PlayerBotTopologyGraph {
 	std::vector<std::vector<PlayerBotTopologyEdge>> edges;
 	std::vector<Position> portalEndpoints;
 	std::vector<std::vector<PlayerBotTopologyEdgeEndpoints>> edgeEndpoints;
+	std::vector<PlayerBotShortcut> shortcuts;
+	uint64_t shortcutRevision = 0;
 	PlayerBotRouteChanges::TileSet portalTiles;
+
+	std::optional<uint32_t> walkNode(const Position& position) const {
+		const uint64_t key = (static_cast<uint64_t>(position.z) << 32) |
+		                     (static_cast<uint64_t>(position.x) << 16) | position.y;
+		const auto it = walkNodes.find(key);
+		return it == walkNodes.end() ? std::nullopt : std::optional<uint32_t>(it->second);
+	}
 };
 struct PlayerBotTopologyComponentEdge {
 	uint32_t destination = 0;
@@ -218,6 +231,30 @@ class PlayerBotTopology
 		uint32_t componentCount() const { return components; }
 		uint32_t nodeCount() const { return graph_ ? static_cast<uint32_t>(graph_->edges.size()) : 0; }
 		uint64_t generation() const { return topologyGeneration; }
+
+		// Dispatcher-only: returns an immutable topology snapshot (with current
+		// shortcuts synced) safe to pass to background planning worker threads.
+		std::shared_ptr<const PlayerBotTopologyGraph> snapshotGraph() const;
+
+		// Thread-safe coarse queries operating purely on immutable snapshots.
+		static PlayerBotTopologyDistances distancesFromGraph(
+		    const PlayerBotTopologyGraph& graph, const PlayerBotNavSnapshot& nav,
+		    const Position& start, bool canUseRope, bool canUseShovel, uint32_t playerLevel,
+		    uint64_t* expandedNodes = nullptr, PlayerBotRouteChanges::TileSet* watched = nullptr);
+		static std::optional<uint32_t> distanceToGraph(
+		    const PlayerBotTopologyGraph& graph, const PlayerBotTopologyDistances& distances,
+		    const Position& destination);
+		static std::optional<PlayerBotTopologyItinerary> routeToAnyGraph(
+		    const PlayerBotTopologyGraph& graph, const PlayerBotNavSnapshot& nav,
+		    const Position& start, const std::vector<Position>& destinations,
+		    const std::vector<uint64_t>& blockedKeys, bool canUseRope, bool canUseShovel,
+		    uint32_t playerLevel, const PlayerBotNavigationRiskProfile& risk,
+		    uint32_t topologyExposureMs,
+		    const std::function<double(uint32_t, const Position&)>& endpointDanger,
+		    const std::function<double(const Position&)>& destinationDanger,
+		    uint64_t* expandedNodes = nullptr,
+		    const std::set<std::pair<uint32_t, uint32_t>>* excludedArcs = nullptr,
+		    PlayerBotRouteChanges::TileSet* watched = nullptr);
 
 	private:
 		friend class PlayerBotTopologyHeuristic;

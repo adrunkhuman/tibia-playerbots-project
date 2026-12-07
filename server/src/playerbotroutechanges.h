@@ -305,6 +305,29 @@ public:
 		if (geometryObserver) geometryObserver({}, true);
 	}
 	static bool hasObserver() { return observer != nullptr && !ignoredReads; }
+	static uint64_t currentEpoch() { return epoch; }
+	static uint64_t currentRevision() { return revision; }
+	// Check whether any tile in `watched` changed since (sinceEpoch, sinceRevision).
+	static bool tilesUnchangedSince(uint64_t sinceEpoch, uint64_t sinceRevision, const TileSet& watched) {
+		if (sinceEpoch != epoch) return false;
+		if (sinceRevision == revision) return true;
+		if (!changes.empty() && sinceRevision < changes.front().revision - 1) return false;
+		const uint64_t bloom = watched.bloomMask();
+		if (bloom == 0) return true;
+		for (auto it = changes.rbegin(); it != changes.rend() && it->revision > sinceRevision; ++it) {
+			if ((bloom & it->bit) != 0 && watched.count(it->tile)) return false;
+		}
+		return true;
+	}
+	// Merge a pre-collected tile dependency set (e.g. from an off-thread snapshot
+	// search) into every active enclosing Watch scope on the dispatcher.
+	static void absorbTiles(const TileSet& tiles) {
+		if (tiles.empty() || !observer) return;
+		for (Scope* scope = observer; scope; scope = scope->previous) {
+			scope->watch.tiles.insertAll(tiles);
+			if (scope->isolated) break;
+		}
+	}
 	// Incremental journal consumer for shared caches that track per-tile reverse
 	// dependencies. Returns false when epoch/overflow requires a full reset.
 	template<typename Callback>
