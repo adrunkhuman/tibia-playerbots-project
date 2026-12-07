@@ -294,9 +294,15 @@ class WeaponWand final : public Weapon
 		void setMinChange(int32_t change) {
 			minChange = change;
 		}
+		int32_t getMinChange() const {
+			return minChange;
+		}
 
 		void setMaxChange(int32_t change) {
 			maxChange = change;
+		}
+		int32_t getMaxChange() const {
+			return maxChange;
 		}
 
 	private:

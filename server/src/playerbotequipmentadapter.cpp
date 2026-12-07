@@ -20,6 +20,7 @@ namespace {
 			case WEAPON_AXE: return PlayerBotEquipmentWeaponType::Axe;
 			case WEAPON_DISTANCE: return PlayerBotEquipmentWeaponType::Distance;
 			case WEAPON_AMMO: return PlayerBotEquipmentWeaponType::Ammo;
+			case WEAPON_WAND: return PlayerBotEquipmentWeaponType::Wand;
 			case WEAPON_SHIELD: return PlayerBotEquipmentWeaponType::Shield;
 			case WEAPON_NONE: return PlayerBotEquipmentWeaponType::None;
 			default: return PlayerBotEquipmentWeaponType::Other;
@@ -50,7 +51,15 @@ namespace {
 		result.shootRange = type.shootRange;
 		result.hitChance = type.hitChance;
 		result.maxHitChance = type.maxHitChance;
-		if (const Weapon* weapon = g_weapons->getWeapon(itemId)) result.breakChance = weapon->getBreakChance();
+		if (const Weapon* weapon = g_weapons->getWeapon(itemId)) {
+			result.breakChance = weapon->getBreakChance();
+			if (const auto* wand = dynamic_cast<const WeaponWand*>(weapon)) {
+				result.wandMinDamage = std::max(0, wand->getMinChange());
+				result.wandMaxDamage = std::max(result.wandMinDamage, wand->getMaxChange());
+				result.wandManaCost = wand->getMana();
+				result.wandCombatType = static_cast<uint32_t>(wand->params.combatType);
+			}
+		}
 		result.armor = type.armor;
 		result.defense = type.defense;
 		result.extraDefense = type.extraDefense;
