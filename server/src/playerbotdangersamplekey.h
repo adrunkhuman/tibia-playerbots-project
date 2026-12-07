@@ -19,7 +19,7 @@
 struct PlayerBotDangerSampleKey {
 	uint64_t atlasRevision;
 	Position position;
-	std::array<uint32_t, 14> combat;
+	std::array<uint32_t, 19> combat;
 	size_t combatHash;
 
 	PlayerBotDangerSampleKey(uint64_t revision, Position tile, const PlayerBotCombatProfile& profile)
@@ -29,7 +29,9 @@ struct PlayerBotDangerSampleKey {
 	      static_cast<uint32_t>(profile.hitChance), profile.blockedByShield, profile.attackRange,
 	      static_cast<uint32_t>(profile.sustainedDefense), profile.attackIntervalMs,
 	      static_cast<uint32_t>(multiplierBits(profile.damageMultiplier)),
-	      static_cast<uint32_t>(multiplierBits(profile.damageMultiplier) >> 32)},
+	      static_cast<uint32_t>(multiplierBits(profile.damageMultiplier) >> 32),
+	      static_cast<uint32_t>(profile.magicWeapon), static_cast<uint32_t>(profile.magicMinDamage),
+	      static_cast<uint32_t>(profile.magicMaxDamage), profile.magicManaCost, profile.magicCombatType},
 	      combatHash(hashCombat(combat)) {}
 
 	PlayerBotDangerSampleKey withTile(uint64_t revision, Position tile) const {
@@ -45,7 +47,7 @@ struct PlayerBotDangerSampleKey {
 	}
 
 private:
-	static size_t hashCombat(const std::array<uint32_t, 14>& fields) {
+	static size_t hashCombat(const std::array<uint32_t, 19>& fields) {
 		size_t hash = 0;
 		for (uint32_t field : fields) {
 			hash ^= std::hash<uint32_t>{}(field) + size_t{0x9e3779b9} + (hash << 6) + (hash >> 2);

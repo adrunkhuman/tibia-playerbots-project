@@ -314,6 +314,13 @@ inline double playerBotThrowingBreakDemand(uint32_t breakChance, uint32_t attack
 	return attackIntervalMs == 0 ? 0 : std::min<uint32_t>(100, breakChance) * 10.0 / attackIntervalMs;
 }
 
+// Mana potions per combat second required to sustain a wand/rod's shot mana.
+inline double playerBotWandManaDemand(uint32_t manaPerShot, uint32_t attackIntervalMs)
+{
+	if (manaPerShot == 0 || attackIntervalMs == 0) return 0;
+	return (manaPerShot * 1000.0 / attackIntervalMs) / static_cast<double>(playerBotManaPotionMinimumMana);
+}
+
 struct PlayerBotSupplyKindBudget {
 	PlayerBotSupplyKind kind = PlayerBotSupplyKind::ManaPotion;
 	uint32_t count = 0;

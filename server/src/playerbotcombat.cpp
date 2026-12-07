@@ -175,13 +175,20 @@ namespace {
 		profile.supplyCapabilityDefense = PlayerBotEquipmentPolicy().combatProfile(
 		    equipmentPlayer, PlayerBotEquipmentAdapter::loadout(player)).defense;
 		for (auto& kind : profile.supply.kinds) {
-			if (kind.kind != PlayerBotSupplyKind::ThrowingWeapon) continue;
-			if (const Weapon* weapon = g_weapons->getWeapon(kind.itemId)) {
-				const Item* wielded = player.getWeapon(true);
-				const uint32_t interval = wielded && wielded->getAttackSpeed() ? wielded->getAttackSpeed() :
-				    player.getVocation()->getAttackSpeed();
-				kind.staticUnitsPerCombatSecond = playerBotThrowingBreakDemand(weapon->getBreakChance(), interval);
+			if (kind.kind == PlayerBotSupplyKind::ThrowingWeapon) {
+				if (const Weapon* weapon = g_weapons->getWeapon(kind.itemId)) {
+					const Item* wielded = player.getWeapon(true);
+					const uint32_t interval = wielded && wielded->getAttackSpeed() ? wielded->getAttackSpeed() :
+					    player.getVocation()->getAttackSpeed();
+					kind.staticUnitsPerCombatSecond = playerBotThrowingBreakDemand(weapon->getBreakChance(), interval);
+				}
+			} else if (kind.kind == PlayerBotSupplyKind::ManaPotion && combat.magicWeapon && combat.magicManaCost > 0) {
+				kind.staticUnitsPerCombatSecond = std::max(kind.staticUnitsPerCombatSecond,
+				    playerBotWandManaDemand(combat.magicManaCost, combat.attackIntervalMs));
 			}
+		}
+		if (combat.magicWeapon && combat.magicManaCost > 0) {
+			profile.supply.wandManaConsumer = true;
 		}
 		return profile;
 	}
@@ -221,13 +228,19 @@ namespace {
 		profile.supply.kinds.clear();
 		for (slots_t hand : {CONST_SLOT_RIGHT, CONST_SLOT_LEFT}) {
 			const auto& weapon = loadout.items[hand];
-			if (weapon.weaponType != PlayerBotEquipmentWeaponType::Distance) continue;
 			const Item* held = player.getInventoryItem(hand);
 			const uint32_t interval = held && held->getID() == weapon.itemId && held->getAttackSpeed() ?
 			    held->getAttackSpeed() : player.getVocation()->getAttackSpeed();
-			profile.supply.kinds = {{PlayerBotSupplyKind::ThrowingWeapon, weapon.itemId,
-			    static_cast<const Cylinder&>(player).getItemTypeCount(weapon.itemId), 0, {},
-			    playerBotThrowingBreakDemand(weapon.breakChance, interval)}};
+			if (weapon.weaponType == PlayerBotEquipmentWeaponType::Distance) {
+				profile.supply.kinds.push_back({PlayerBotSupplyKind::ThrowingWeapon, weapon.itemId,
+				    static_cast<const Cylinder&>(player).getItemTypeCount(weapon.itemId), 0, {},
+				    playerBotThrowingBreakDemand(weapon.breakChance, interval)});
+			} else if (weapon.weaponType == PlayerBotEquipmentWeaponType::Wand && weapon.wandManaCost > 0) {
+				profile.supply.wandManaConsumer = true;
+				profile.supply.kinds.push_back({PlayerBotSupplyKind::ManaPotion, playerBotManaPotionItemId,
+				    static_cast<const Cylinder&>(player).getItemTypeCount(playerBotManaPotionItemId), 0, {},
+				    playerBotWandManaDemand(weapon.wandManaCost, interval)});
+			}
 		}
 		return profile;
 	}
@@ -996,9 +1009,14 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 	} else if (!huntCoordinator.inTransit() || planningDefense) {
 		const PlayerBotSupplyStock* exhausted = playerBotExhaustedSupply(supplyStocks(*player), supplyRecovery.active());
 		const bool throwingWeaponExhausted = exhausted && exhausted->rule.kind == PlayerBotSupplyKind::ThrowingWeapon;
+		const Item* activeWand = player->getWeapon(true);
+		const Weapon* activeWandWeapon = activeWand && activeWand->getWeaponType() == WEAPON_WAND ?
+		    g_weapons->getWeapon(activeWand) : nullptr;
+		const bool wandManaExhausted = activeWandWeapon && activeWandWeapon->getMana() > player->getMana() &&
+		    static_cast<const Cylinder&>(*player).getItemTypeCount(playerBotManaPotionItemId) == 0;
 		if (!playerBotDefensiveCombatShouldAbortForExhaustedSupply(
 		        false, turnRouter.cyclePhase() == CyclePhase::Hunt, recoveryEquipment.has_value(),
-		        throwingWeaponExhausted, boxedIn)) {
+		        throwingWeaponExhausted || wandManaExhausted, boxedIn)) {
 			for (Creature* creature : adjacentAttackers) {
 				candidates.push_back({creature->getID(), creature->getPosition(), creature->getName()});
 			}
@@ -1102,12 +1120,18 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 	if (defensive && !defensive->routeCritical && !targetLifetimeComplete) {
 		const PlayerBotSupplyStock* exhausted = playerBotExhaustedSupply(supplyStocks(*player), supplyRecovery.active());
 		const bool throwingWeaponExhausted = exhausted && exhausted->rule.kind == PlayerBotSupplyKind::ThrowingWeapon;
+		const Item* activeWand = player->getWeapon(true);
+		const Weapon* activeWandWeapon = activeWand && activeWand->getWeaponType() == WEAPON_WAND ?
+		    g_weapons->getWeapon(activeWand) : nullptr;
+		const bool wandManaExhausted = activeWandWeapon && activeWandWeapon->getMana() > player->getMana() &&
+		    static_cast<const Cylinder&>(*player).getItemTypeCount(playerBotManaPotionItemId) == 0;
 		const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelDeferred &&
 		                     !hasFreeWalkableNeighbor(*player, currentPosition);
 		if (playerBotDefensiveCombatShouldAbortForExhaustedSupply(
 		        false, turnRouter.cyclePhase() == CyclePhase::Hunt, recoveryEquipment.has_value(),
-		        throwingWeaponExhausted, boxedIn)) {
-			finishDefensiveCombat(player, currentPosition, "skipped", "throwing_weapon_exhausted");
+		        throwingWeaponExhausted || wandManaExhausted, boxedIn)) {
+			finishDefensiveCombat(player, currentPosition, "skipped",
+			    wandManaExhausted ? "wand_mana_exhausted" : "throwing_weapon_exhausted");
 			if (ensureCombatReady(player, currentPosition, "readiness_continuous_check", false)) {
 				schedule(navigationInterval);
 			}
@@ -1283,8 +1307,16 @@ uint8_t PlayerBotController::rangedAttackRange(const Player& player) const
 {
 	if (fixtureDriver.rangedPositionDisabled()) return 1;
 	const Item* launcher = player.getWeapon(true);
-	if (!launcher || launcher->getWeaponType() != WEAPON_DISTANCE || !player.getWeapon()) return 1;
-	return std::max<uint8_t>(1, launcher->getShootRange());
+	if (!launcher || !player.getWeapon()) return 1;
+	if (launcher->getWeaponType() == WEAPON_DISTANCE) {
+		return std::max<uint8_t>(1, launcher->getShootRange());
+	}
+	if (launcher->getWeaponType() == WEAPON_WAND) {
+		const Weapon* weapon = g_weapons->getWeapon(launcher);
+		if (weapon && player.getMana() < weapon->getMana()) return 1;
+		return std::max<uint8_t>(1, launcher->getShootRange());
+	}
+	return 1;
 }
 
 PlayerBotController::RangedTurn PlayerBotController::positionRangedFight(Player* player, const Position& currentPosition,
@@ -3059,6 +3091,8 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			facts << combat.level << ':' << combat.maximumHealth << ':' << combat.armor << ':' << combat.defense
 			      << ':' << combat.attack << ':' << combat.attackSkill << ':' << combat.attackFactor
 			      << ':' << combat.hitChance << ':' << combat.blockedByShield
+			      << ':' << combat.magicWeapon << ':' << combat.magicMinDamage << ':' << combat.magicMaxDamage
+			      << ':' << combat.magicManaCost << ':' << combat.magicCombatType
 			      << ':' << combat.sustainedDefense << ':' << combat.attackIntervalMs << ':' << combat.damageMultiplier
 			      << ':' << player->getMoney() << ':' << player->getBankBalance() << ':' << player->isPremium()
 			      << ':' << player->isPzLocked() << ':' << player->getStepDuration()

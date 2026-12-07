@@ -517,6 +517,8 @@ std::string PlayerBotController::trainerDecisionFacts(Player& player, const Posi
 	    << ':' << playerBotSupplyStockKey(supplyStocks(player)) << ':' << huntSuppliesReady(player)
 	    << ':' << combat.maximumHealth << ':' << combat.armor << ':' << combat.defense << ':' << combat.attack
 	    << ':' << combat.attackSkill << ':' << combat.attackFactor << ':' << combat.hitChance << ':' << combat.blockedByShield
+	    << ':' << combat.magicWeapon << ':' << combat.magicMinDamage << ':' << combat.magicMaxDamage
+	    << ':' << combat.magicManaCost << ':' << combat.magicCombatType
 	    << ':' << player.getStepDuration() << ':' << player.getStepDuration(DIRECTION_NORTHEAST)
 	    << ':' << (g_game.findItemOfType(&player, ropeItemId, true) != nullptr)
 	    << ':' << (g_game.findItemOfType(&player, 2554, true) != nullptr)
