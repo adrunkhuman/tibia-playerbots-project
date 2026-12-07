@@ -164,6 +164,25 @@ namespace {
 		return observation;
 	}
 
+	bool wandManaExhausted(const Player& player, bool recovery)
+	{
+		const Item* weaponItem = player.getWeapon(true);
+		const Weapon* weapon = weaponItem && weaponItem->getWeaponType() == WEAPON_WAND ?
+		    g_weapons->getWeapon(weaponItem) : nullptr;
+		if (!weapon || weapon->getMana() <= player.getMana()) return false;
+		if (player.getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT) != nullptr) return false;
+		return recovery || static_cast<const Cylinder&>(player).getItemTypeCount(playerBotManaPotionItemId) == 0;
+	}
+
+	double sustainedManaRegenPerSecond(const Player& player, const PlayerBotHuntPlanningProfile& profile)
+	{
+		constexpr double minimumSustainedFoodSeconds = 300.0;
+		const double foodSeconds = profile.supply.regenerationSeconds +
+		    PlayerBotInventoryPolicy::foodInventory(player).durationSeconds;
+		return foodSeconds >= minimumSustainedFoodSeconds && profile.supply.manaInterval > 0 ?
+		    profile.supply.manaGain / profile.supply.manaInterval : 0.0;
+	}
+
 	PlayerBotHuntPlanningProfile huntPlanningFacts(Player& player, const PlayerBotCombatProfile& combat)
 	{
 		PlayerBotHuntPlanningProfile profile = playerBotHuntPlanningProfile(player, combat, 0);
@@ -174,6 +193,7 @@ namespace {
 		equipmentPlayer.defenseFactor = 1.0f;
 		profile.supplyCapabilityDefense = PlayerBotEquipmentPolicy().combatProfile(
 		    equipmentPlayer, PlayerBotEquipmentAdapter::loadout(player)).defense;
+		const double manaRegenPerSecond = sustainedManaRegenPerSecond(player, profile);
 		for (auto& kind : profile.supply.kinds) {
 			if (kind.kind == PlayerBotSupplyKind::ThrowingWeapon) {
 				if (const Weapon* weapon = g_weapons->getWeapon(kind.itemId)) {
@@ -184,7 +204,7 @@ namespace {
 				}
 			} else if (kind.kind == PlayerBotSupplyKind::ManaPotion && combat.magicWeapon && combat.magicManaCost > 0) {
 				kind.staticUnitsPerCombatSecond = std::max(kind.staticUnitsPerCombatSecond,
-				    playerBotWandManaDemand(combat.magicManaCost, combat.attackIntervalMs));
+				    playerBotWandManaDemand(combat.magicManaCost, combat.attackIntervalMs, manaRegenPerSecond));
 			}
 		}
 		if (combat.magicWeapon && combat.magicManaCost > 0) {
@@ -225,6 +245,7 @@ namespace {
 		// Emergency healing is available, but cannot subsidize an income proof.
 		profile.lightHealingLegal = profile.supply.spellLegal = false;
 		profile.potionCount = profile.supply.potions = 0;
+		const double manaRegenPerSecond = sustainedManaRegenPerSecond(player, profile);
 		profile.supply.kinds.clear();
 		for (slots_t hand : {CONST_SLOT_RIGHT, CONST_SLOT_LEFT}) {
 			const auto& weapon = loadout.items[hand];
@@ -239,7 +260,7 @@ namespace {
 				profile.supply.wandManaConsumer = true;
 				profile.supply.kinds.push_back({PlayerBotSupplyKind::ManaPotion, playerBotManaPotionItemId,
 				    static_cast<const Cylinder&>(player).getItemTypeCount(playerBotManaPotionItemId), 0, {},
-				    playerBotWandManaDemand(weapon.wandManaCost, interval)});
+				    playerBotWandManaDemand(weapon.wandManaCost, interval, manaRegenPerSecond)});
 			}
 		}
 		return profile;
@@ -1029,14 +1050,12 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 	} else if (!huntCoordinator.inTransit() || planningDefense) {
 		const PlayerBotSupplyStock* exhausted = playerBotExhaustedSupply(supplyStocks(*player), supplyRecovery.active());
 		const bool throwingWeaponExhausted = exhausted && exhausted->rule.kind == PlayerBotSupplyKind::ThrowingWeapon;
-		const Item* activeWand = player->getWeapon(true);
-		const Weapon* activeWandWeapon = activeWand && activeWand->getWeaponType() == WEAPON_WAND ?
-		    g_weapons->getWeapon(activeWand) : nullptr;
-		const bool wandManaExhausted = activeWandWeapon && activeWandWeapon->getMana() > player->getMana() &&
-		    static_cast<const Cylinder&>(*player).getItemTypeCount(playerBotManaPotionItemId) == 0;
-		if (!playerBotDefensiveCombatShouldAbortForExhaustedSupply(
+		const bool wandExhausted = wandManaExhausted(*player, supplyRecovery.active());
+		const bool abortOptional = (wandExhausted && !boxedIn) ||
+		    playerBotDefensiveCombatShouldAbortForExhaustedSupply(
 		        false, turnRouter.cyclePhase() == CyclePhase::Hunt, recoveryEquipment.has_value(),
-		        throwingWeaponExhausted || wandManaExhausted, boxedIn)) {
+		        throwingWeaponExhausted, boxedIn);
+		if (!abortOptional) {
 			for (Creature* creature : adjacentAttackers) {
 				candidates.push_back({creature->getID(), creature->getPosition(), creature->getName()});
 			}
@@ -1140,18 +1159,15 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 	if (defensive && !defensive->routeCritical && !targetLifetimeComplete) {
 		const PlayerBotSupplyStock* exhausted = playerBotExhaustedSupply(supplyStocks(*player), supplyRecovery.active());
 		const bool throwingWeaponExhausted = exhausted && exhausted->rule.kind == PlayerBotSupplyKind::ThrowingWeapon;
-		const Item* activeWand = player->getWeapon(true);
-		const Weapon* activeWandWeapon = activeWand && activeWand->getWeaponType() == WEAPON_WAND ?
-		    g_weapons->getWeapon(activeWand) : nullptr;
-		const bool wandManaExhausted = activeWandWeapon && activeWandWeapon->getMana() > player->getMana() &&
-		    static_cast<const Cylinder&>(*player).getItemTypeCount(playerBotManaPotionItemId) == 0;
+		const bool wandExhausted = wandManaExhausted(*player, supplyRecovery.active());
 		const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelDeferred &&
 		                     !hasFreeWalkableNeighbor(*player, currentPosition);
-		if (playerBotDefensiveCombatShouldAbortForExhaustedSupply(
+		if ((wandExhausted && !boxedIn) ||
+		    playerBotDefensiveCombatShouldAbortForExhaustedSupply(
 		        false, turnRouter.cyclePhase() == CyclePhase::Hunt, recoveryEquipment.has_value(),
-		        throwingWeaponExhausted || wandManaExhausted, boxedIn)) {
+		        throwingWeaponExhausted, boxedIn)) {
 			finishDefensiveCombat(player, currentPosition, "skipped",
-			    wandManaExhausted ? "wand_mana_exhausted" : "throwing_weapon_exhausted");
+			    wandExhausted ? "wand_mana_exhausted" : "throwing_weapon_exhausted");
 			if (ensureCombatReady(player, currentPosition, "readiness_continuous_check", false)) {
 				schedule(navigationInterval);
 			}
@@ -2793,7 +2809,11 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		arrival.supplyCapability = playerBotSupplyCapability(arrivalProfile);
 		const auto arrivalTime = GameClock::now();
 		if (!huntCoordinator.enterHuntArea(arrival, arrivalProfile.supply, arrivalTime)) {
-			finishHuntAndReturn(player, currentPosition, huntCoordinator.huntDeadlineReached(arrivalTime) ?
+			const bool arrivalTimeout = huntCoordinator.huntDeadlineReached(arrivalTime);
+			if (!arrivalTimeout && huntReturnCoverageVariantId != 0) {
+				huntCoordinator.rejectHuntVariant(huntReturnCoverageVariantId, arrivalTime, std::chrono::minutes(10));
+			}
+			finishHuntAndReturn(player, currentPosition, arrivalTimeout ?
 			    "hunt_arrival_timeout" : "hunt_arrival_not_ready");
 			return;
 		}
@@ -2934,10 +2954,49 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			return;
 		}
 		PlayerBotNavigationRuntimeOutcome navigation;
-		if (!processNavigation(player, currentPosition, depot.selected.approachPosition, &navigation)) {
+		const bool allowWalkReplan = !depotRouteUsesNpcTravel;
+		if (!processNavigation(player, currentPosition, depot.selected.approachPosition, &navigation,
+		                       playerBotNavigationMaximumExpandedNodes, false, nullptr, allowWalkReplan)) {
+			if (depotRouteUsesNpcTravel && navigation.routeRequest) {
+				PlayerBotNavigationRoutePlan nextLeg = planHuntTravelRoute(
+				    *player, currentPosition, depot.selected.approachPosition,
+				    navigation.routeRequest->blockedPositions, false, nullptr, PlayerBotRouteIntent::ForcedReturn);
+				const auto transientRejection = playerBotNavigationTransientRejection(nextLeg, navigationCostPolicy(*player),
+				    [player](const PlayerBotNavigationStep& step) -> uint32_t {
+					    return step.action == PlayerBotNavigationAction::Move ? player->getStepDuration(step.direction) : 1000;
+				    });
+				if (transientRejection) {
+					deferUnsafeTravel(currentPosition, *transientRejection, "depot_route_threat");
+					navigationRuntime.deferPlan();
+					depotRouteUsesNpcTravel = false;
+					depotWorkflow.reset();
+					approachTravelFrontier(*player, PlayerBotNavigationGoal::exact(depot.selected.approachPosition));
+					schedule(blockedRouteRetryInterval);
+					return;
+				}
+				if (nextLeg.metrics.result == PlayerBotNavigationResult::Reached && !nextLeg.steps.empty() &&
+				    huntTravelFareAffordable(*player, nextLeg.metrics.fare, HuntTravelBudgetPhase::ReturnToDepot)) {
+					depotRouteUsesNpcTravel = nextLeg.metrics.fare > 0 ||
+					    std::any_of(nextLeg.steps.begin(), nextLeg.steps.end(), [](const PlayerBotNavigationStep& step) {
+						    return step.action == PlayerBotNavigationAction::NpcTravel;
+					    });
+					observeNavigationPlan(*player, PlayerBotNavigationGoal::exact(depot.selected.approachPosition),
+					                      std::move(nextLeg));
+					schedule(SCHEDULER_MINTICKS);
+					return;
+				}
+				depotRouteUsesNpcTravel = false;
+				navigationRuntime.observePlan(
+				    {PlayerBotNavigationGoal::exact(depot.selected.approachPosition), std::move(nextLeg),
+				     false, false, GameClock::now()});
+				depotApproachStalled(*player, currentPosition, depot.selected.approachPosition, &navigation);
+				schedule(blockedRouteRetryInterval);
+				return;
+			}
 			depotApproachStalled(*player, currentPosition, depot.selected.approachPosition, &navigation);
 			return;
 		}
+		depotRouteUsesNpcTravel = false;
 		setCyclePhase(CyclePhase::DepositLoot, currentPosition, "depot_reached");
 		processDeposit(player, currentPosition);
 		return;
@@ -2972,6 +3031,10 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 	}
 	if (turnCommand != PlayerBotTurnCommand::Hunt) {
 		schedule(navigationInterval);
+		return;
+	}
+	if (huntRegionReached && wandManaExhausted(*player, supplyRecovery.active())) {
+		finishHuntAndReturn(player, currentPosition, "wand_mana_exhausted");
 		return;
 	}
 	if (!(recoveryEquipment && recoveryEquipment->departurePending) && attackVisibleMonster(player, currentPosition)) {
@@ -3062,6 +3125,13 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 				emit("navigation_progress", currentPosition,
 				     std::string("\"result\":\"patrol_trip_revalidated\",\"reason\":\"") + reason +
 				         "\",\"destination\":" + positionJson(patrol.destination));
+			}
+			if (std::strcmp(reason, "continuation_limit") == 0 && !inTransit) {
+				PlayerBotNavigationRuntimeOutcome stalled;
+				stalled.stepFailureCount = maximumRepeatedNavigationStepFailures;
+				observePatrolFailure(stalled);
+				schedule(navigationInterval);
+				return;
 			}
 			huntPatrolTrip.reset();
 		} else {
@@ -3449,11 +3519,15 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			proof->outboundFare = outbound.fare;
 			proof->exitFare = preflight.metrics.fare;
 			proof->recoveryPreparationCost = recoveryPreparationCost;
-			proof->availableHuntSeconds = std::min<double>(proof->availableHuntSeconds, huntCoordinator.effectiveHuntDurationSeconds());
-			proof->reconcileSupplies(proof->supplyProfile.reserve);
+			proof->maximumHuntSeconds = std::min<double>(
+			    proof->maximumHuntSeconds > 0 ? proof->maximumHuntSeconds : proof->availableHuntSeconds,
+			    huntCoordinator.effectiveHuntDurationSeconds());
+			proof->fitSupplyWindow(proof->supplyProfile.reserve, false);
 			const double departureNet = proof->recoveryNetIncomePerMinute();
 			const double departureHealthLoss = proof->recoveryRouteHealthLoss;
+			const uint64_t departureVariantId = proof->atlasVariantId;
 			if (!huntCoordinator.refreshRecoveryDeparture(std::move(*proof))) {
+				huntCoordinator.rejectHuntVariant(departureVariantId, GameClock::now(), std::chrono::minutes(10));
 				emit("navigation_progress", currentPosition, "\"result\":\"skipped\",\"reason\":\"recovery_departure_not_sustainable\"");
 				finishHuntAndReturn(player, currentPosition, "recovery_departure_not_sustainable");
 				schedule(SCHEDULER_MINTICKS);
@@ -3510,6 +3584,13 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			       << ",\"route_unavailable\":" << (navigation.routeUnavailable ? "true" : "false")
 			       << ",\"continuation\":\"" << continuation << '"';
 			emit("navigation_progress", currentPosition, fields.str());
+			if (std::strcmp(continuation, "continuation_limit") == 0 && !inTransit) {
+				PlayerBotNavigationRuntimeOutcome stalled;
+				stalled.stepFailureCount = maximumRepeatedNavigationStepFailures;
+				observePatrolFailure(stalled);
+				schedule(navigationInterval);
+				return;
+			}
 			resetNavigation();
 			huntPatrolPreflightBlockedPositions = std::move(blockedPositions);
 			schedule(SCHEDULER_MINTICKS);
@@ -3528,7 +3609,11 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			PlayerBotHuntRuntimePlayerObservation arrival = huntPlayerObservation(*player);
 			arrival.supplyCapability = playerBotSupplyCapability(arrivalProfile);
 			if (!huntCoordinator.enterHuntArea(arrival, arrivalProfile.supply, now)) {
-				finishHuntAndReturn(player, currentPosition, huntCoordinator.huntDeadlineReached(now) ?
+				const bool arrivalTimeout = huntCoordinator.huntDeadlineReached(now);
+				if (!arrivalTimeout && huntReturnCoverageVariantId != 0) {
+					huntCoordinator.rejectHuntVariant(huntReturnCoverageVariantId, now, std::chrono::minutes(10));
+				}
+				finishHuntAndReturn(player, currentPosition, arrivalTimeout ?
 				    "hunt_arrival_timeout" : "hunt_arrival_not_ready");
 				return;
 			}

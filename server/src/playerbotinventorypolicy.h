@@ -128,6 +128,7 @@ namespace playerbot {
 	struct PlayerBotFoodInventory {
 		uint32_t count = 0;
 		uint32_t weight = 0;
+		uint32_t durationSeconds = 0;
 	};
 
 	// Item ownership and disposition rules; it has no scheduling or goal state.

@@ -64,10 +64,12 @@ PlayerBotFoodInventory PlayerBotInventoryPolicy::foodInventory(const Player& pla
 {
 	uint64_t count = 0;
 	uint64_t weight = 0;
+	uint64_t durationSeconds = 0;
 	std::function<void(const Item&)> inspect = [&](const Item& item) {
 		if (isFoodItem(item.getID())) {
 			count += item.getItemCount();
 			weight += static_cast<uint64_t>(item.getItemCount()) * item.getBaseWeight();
+			durationSeconds += static_cast<uint64_t>(item.getItemCount()) * playerbot::foodDurationSeconds(item.getID());
 		}
 		if (const Container* container = item.getContainer()) {
 			for (const Item* child : container->getItemList()) {
@@ -81,7 +83,8 @@ PlayerBotFoodInventory PlayerBotInventoryPolicy::foodInventory(const Player& pla
 		}
 	}
 	return {static_cast<uint32_t>(std::min<uint64_t>(count, std::numeric_limits<uint32_t>::max())),
-	        static_cast<uint32_t>(std::min<uint64_t>(weight, std::numeric_limits<uint32_t>::max()))};
+	        static_cast<uint32_t>(std::min<uint64_t>(weight, std::numeric_limits<uint32_t>::max())),
+	        static_cast<uint32_t>(std::min<uint64_t>(durationSeconds, std::numeric_limits<uint32_t>::max()))};
 }
 
 uint32_t PlayerBotInventoryPolicy::effectiveFreeCapacity(const Player& player) const

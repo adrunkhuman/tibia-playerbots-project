@@ -714,6 +714,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		playerbot::PlayerBotDepotTelemetry depotDiscoveryTelemetry;
 		int32_t lastDepotDiscoveryHealth = 0;
 		bool depotDiscoveryUnderAttack = false;
+		bool depotRouteUsesNpcTravel = false;
 		PlayerBotHuntCoordinator huntCoordinator;
 		std::shared_ptr<PlayerBotHuntTravelWork> huntTravelWork;
 		std::shared_ptr<PlayerBotTransportPassIncompleteCache> huntTransportIncompleteCache;
