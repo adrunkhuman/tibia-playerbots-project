@@ -3,6 +3,7 @@ services:
   playerbot-setup:
     environment:
       PLAYERBOT_SEED_PALADINS: "false"
+      PLAYERBOT_SEED_MAGES: "false"
 
   server:
     environment:

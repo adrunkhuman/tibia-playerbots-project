@@ -225,7 +225,7 @@ docker compose -f server/compose.yaml up --build --detach
 docker compose -f server/compose.yaml logs --tail 200 playerbot-setup server
 ```
 
-Confirm MariaDB is healthy, the map loads, the server reports online, and `127.0.0.1:7171` and `127.0.0.1:7172` accept connections. `playerbot-setup` must exit successfully, exactly one valid registration must exist for each of `Bot One` through `Bot Four`, and server JSONL must contain an `online` playerbot lifecycle event for each distinct GUID/controller in the same server run. Activation is staggered, so the server-online banner can precede the later bots' online events. Fresh Paladins are level 8, vocation 3, with distance 40; check exact seed values before starting the server, since normal gameplay changes them.
+Confirm MariaDB is healthy, the map loads, the server reports online, and `127.0.0.1:7171` and `127.0.0.1:7172` accept connections. `playerbot-setup` must exit successfully, exactly one valid registration must exist for each of `Bot One` through `Bot Six`, and server JSONL must contain an `online` playerbot lifecycle event for each distinct GUID/controller in the same server run. Activation is staggered, so the server-online banner can precede the later bots' online events. Fresh Paladins are level 8, vocation 3, with distance 40, and fresh mages are level 8 (vocation 1 Sorcerer, vocation 2 Druid); check exact seed values before starting the server, since normal gameplay changes them.
 
 The [`Server CI`](../.github/workflows/server-ci.yml) workflow's `server-smoke` job performs this fresh-stack check for `server/**` and workflow changes. It does not execute gameplay actions.
 
@@ -236,7 +236,7 @@ pwsh -File scripts/test-playerbot-provisioning.ps1
 pwsh -File scripts/test-playerbot-multibot.ps1
 ```
 
-The provisioning check uses an isolated, disposable database-only Compose project. It checks all four seeds and loadouts, idempotence, preservation of progressed Paladin stats and inventory, rejection of SQL errors or conflicting identities, and the one-/two-bot fixture rosters.
+The provisioning check uses an isolated, disposable database-only Compose project. It checks all six seeds and loadouts, idempotence, preservation of progressed Paladin stats and inventory, rejection of SQL errors or conflicting identities, and the one-/two-bot fixture rosters.
 
 The multibot check deliberately keeps only the two Knights to cover independent lifecycle, interactions, login protection, and persistence without changing its controlled scenarios. It requires Python 3 and OpenSSL, owns the disposable `angelion` stack, and refuses existing containers. Persistence restarts use `--no-deps` to avoid provisioning changes.
 
