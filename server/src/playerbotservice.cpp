@@ -13,6 +13,7 @@
 #include "playerbotcontroller.h"
 #include "gameclock.h"
 #include "playerbotnpccapabilities.h"
+#include "playerbotpathsearch.h"
 #include "playerbottopology.h"
 #include "playerbotselllootfilter.h"
 #include "playerbotselllootapproach.h"
@@ -1827,6 +1828,7 @@ void PlayerBotController::processService(Player* player, const Position& current
 			       << ",\"expanded_nodes\":" << routePlan.metrics.expandedNodes
 			       << ",\"transient_risk_rejected\":" << (transientRejection ? "true" : "false")
 			       << ",\"incomplete_retries\":" << serviceRouteRetry.retryCount()
+			       << ",\"incomplete_backoffs\":" << serviceRouteRetry.backoffCount()
 			       << ",\"blocked_position_count\":" << blockedPositions.size() << ",\"blocked_positions\":[";
 			size_t logged = 0;
 			for (const auto& blocked : blockedPositions) {
@@ -1850,6 +1852,11 @@ void PlayerBotController::processService(Player* player, const Position& current
 			}
 			if (sellingLocalLoot) {
 				deferSellLoot(*player, currentPosition, "service_route_planning_incomplete");
+				return;
+			}
+			if (serviceRouteRetry.backoff()) {
+				navigationRuntime.deferPlan();
+				schedule(Retry::BackoffDelayMs);
 				return;
 			}
 			stop("service_route_planning_incomplete", currentPosition);
@@ -2495,6 +2502,7 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 				++result.standableCandidates;
 				const std::optional<uint32_t> routeCost = topology.distanceTo(
 					distances, PlayerBotNavigationGoal::exact(approach));
+				if (routeCost) result.hasLocalDepot = true;
 				// Keep disconnected lockers in the bounded route workflow. Normal
 				// navigation may reach them through a verified NPC travel offer.
 				result.candidates.push_back({entry.first, lockerItemId, lockerPosition, approach,
@@ -2503,6 +2511,26 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 			}
 			}
 		}
+		// Static topology can miss live obstacles such as persistent fields, so a
+		// bot can stand in a small closed pocket while every locker still looks
+		// connected. Flood that pocket once, ignoring creatures, rather than
+		// validating hundreds of lockers that no route can leave it to reach.
+		PlayerBotPathSearch flood(currentPosition, PlayerBotNavigationGoal::anyOf({}), depotOriginFloodNodes, false, true);
+		const std::set<Position> noBlockedPositions;
+		std::optional<PlayerBotNavigationResult> floodResult;
+		while (!(floodResult = PlayerBotNavigator().advance(player, flood, noBlockedPositions, depotOriginFloodNodes))) {}
+		if (*floodResult != PlayerBotNavigationResult::Unreachable) return result;
+		for (Npc* npc : playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::Travel, currentPosition)) {
+			const Position& npcPosition = npc->getPosition();
+			for (int32_t x = -1; x <= 1; ++x) for (int32_t y = -1; y <= 1; ++y) {
+				if (flood.settled(Position(npcPosition.x + x, npcPosition.y + y, npcPosition.z))) return result;
+			}
+		}
+		result.originIsolated = true;
+		result.candidates.erase(std::remove_if(result.candidates.begin(), result.candidates.end(),
+		    [&flood](const PlayerBotDepotCandidate& candidate) { return !flood.settled(candidate.approachPosition); }),
+		    result.candidates.end());
+		result.hasLocalDepot = !result.candidates.empty();
 		return result;
 	};
 
@@ -2688,14 +2716,20 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 		lastSafetyVerdict = verdict == PlayerBotNavigationRiskVerdict::Rejected ?
 		    (routePlan.metrics.dangerCost > static_cast<uint32_t>(riskProfile.maximumRouteHealthLoss * riskProfile.healthLossCost) ?
 		        "danger_cost" : "peak_health_loss") : verdict == PlayerBotNavigationRiskVerdict::Unknown ? "unknown" : "accepted";
+		const bool liquidationSource = sellLootPlan && candidate.depotId == sellLootPlan->sourceDepotId;
+		const bool forcedReturn = huntTravelBudgetPhase == HuntTravelBudgetPhase::ReturnToDepot && !liquidationSource;
+		// The return phase has no recovery reserve of its own; judge stranding
+		// against what the bot needs to restock afterward.
 		const bool fareAccepted = (!sellLootPlan || candidate.depotId != sellLootPlan->sourceDepotId ||
 		                           routePlan.metrics.fare <= sellLootPlan->sourceFare) &&
 		                          huntTravelFareAffordable(player, routePlan.metrics.fare,
-		                                                   huntTravelBudgetPhase);
+		                                                   huntTravelBudgetPhase) &&
+		                          (!forcedReturn || playerBotDepotForcedPaidFallbackAllowed(
+		                              player.getMoney() + player.getBankBalance(), routePlan.metrics.fare,
+		                              command.snapshot.hasLocalDepot,
+		                              huntTravelRecoveryFundsReserve(player, HuntTravelBudgetPhase::Supply)));
 		const bool executable = valid && fareAccepted && (candidate.approachPosition == currentPosition ||
 			(routePlan.metrics.result == PlayerBotNavigationResult::Reached && !routePlan.steps.empty()));
-		const bool liquidationSource = sellLootPlan && candidate.depotId == sellLootPlan->sourceDepotId;
-		const bool forcedReturn = huntTravelBudgetPhase == HuntTravelBudgetPhase::ReturnToDepot && !liquidationSource;
 		observation.allowUnknownFallback = forcedReturn;
 		// An NPC itinerary cannot certify its future legs at this point. A
 		// forced return may execute the verified first leg and replan afterward;
@@ -2714,6 +2748,7 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 		observation.routeSteps = static_cast<uint32_t>(routePlan.metrics.steps);
 		observation.expandedNodes = routePlan.metrics.expandedNodes;
 		observation.dangerCost = routePlan.metrics.dangerCost;
+		observation.fare = routePlan.metrics.fare;
 		observation.maximumHealthLossPerSecond = routePlan.metrics.maximumHealthLossPerSecond;
 		DepotTelemetry::Route routeEvidence;
 		routeEvidence.candidate = candidate;
@@ -2798,7 +2833,8 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 		return true;
 	}
 	if (command.type == PlayerBotDepotCommandType::Fail) {
-		const char* reason = command.snapshot.inScopeCandidates == 0 ? "no_local_locker" :
+		const char* reason = command.snapshot.originIsolated && command.snapshot.candidateCount == 0 ? "origin_isolated" :
+		                     command.snapshot.inScopeCandidates == 0 ? "no_local_locker" :
 		                     command.snapshot.standableCandidates == 0 ? "no_standable_approach" : "no_reachable_locker";
 		// Temporary blocker recovery remains in this episode, rather than
 		// emitting a new failure/start pair on every retry.

@@ -1210,6 +1210,10 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::planNpcTravelRo
 					return estimate;
 				}
 				if (approachDistance > 512) continue;
+				if (PlayerBotTopology::instance().walkNode(states[stateIndex]) &&
+				    PlayerBotTopology::instance().walkNode(approach)) {
+					continue;
+				}
 				if (graphExpandedNodes >= graphNodeBudget) return std::nullopt;
 				std::deque<PlayerBotNavigationStep> steps;
 				uint64_t expandedNodes = 0;

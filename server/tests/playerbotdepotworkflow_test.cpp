@@ -159,5 +159,53 @@ int main()
 	command = emergency.advance(observation, 2, 4, std::chrono::seconds(2));
 	assert(command.type == PlayerBotDepotCommandType::Navigate);
 	assert(command.telemetry.riskFallback);
+
+	// #319: 174 gp against a 170 gp boat leaves no return fare while a local
+	// zero-fare depot exists. Depot-less islands keep full-funds passage.
+	assert(playerBotDepotForcedPaidFallbackAllowed(174, 0, true, 500));
+	assert(!playerBotDepotForcedPaidFallbackAllowed(174, 170, true, 0));
+	assert(playerBotDepotForcedPaidFallbackAllowed(340, 170, true, 0));
+	assert(!playerBotDepotForcedPaidFallbackAllowed(340, 170, true, 300));
+	assert(playerBotDepotForcedPaidFallbackAllowed(174, 170, false, 300));
+	assert(!playerBotDepotForcedPaidFallbackAllowed(169, 170, false, 0));
+
+	// A zero-fare fallback outranks a paid one with less coarse danger.
+	PlayerBotDepotWorkflow fareRanking;
+	scan(fareRanking, {nearest, upstairs});
+	observation = {};
+	observation.currentPosition = origin;
+	observation.allowUnknownFallback = true;
+	observation.routeResult = PlayerBotDepotRouteResult::Unknown;
+	const Position firstValidated = fareRanking.snapshot().routeCandidate.lockerPosition;
+	observation.fare = 170;
+	observation.dangerCost = 10;
+	command = fareRanking.advance(observation, 2, 4, std::chrono::seconds(2));
+	observation.fare = 0;
+	observation.dangerCost = 50;
+	command = fareRanking.advance(observation, 2, 4, std::chrono::seconds(2));
+	assert(command.type == PlayerBotDepotCommandType::ValidateRoute);
+	assert(command.snapshot.validatingRiskFallback);
+	assert(command.snapshot.routeCandidate.lockerPosition != firstValidated);
+
+	// #332: an isolated origin with no locker inside its component fails
+	// within the attempt bound instead of validating unreachable lockers.
+	PlayerBotDepotWorkflow isolated;
+	isolated.advance({}, 2, 4, std::chrono::seconds(2));
+	PlayerBotDepotObservation isolatedScan;
+	isolatedScan.currentPosition = origin;
+	isolatedScan.scan.observed = true;
+	isolatedScan.scan.originIsolated = true;
+	isolatedScan.scan.indexedCandidates = isolatedScan.scan.inScopeCandidates = 417;
+	isolatedScan.scan.standableCandidates = 417;
+	command = isolated.advance(isolatedScan, 2, 4, std::chrono::seconds(2));
+	uint32_t isolatedDecisions = 1;
+	while (command.type == PlayerBotDepotCommandType::Wait || command.type == PlayerBotDepotCommandType::Scan) {
+		assert(command.snapshot.originIsolated);
+		assert(command.type != PlayerBotDepotCommandType::ValidateRoute);
+		command = isolated.advance(isolatedScan, 2, 4, std::chrono::seconds(2));
+		assert(++isolatedDecisions <= 4);
+	}
+	assert(command.type == PlayerBotDepotCommandType::Fail);
+	assert(command.snapshot.originIsolated && command.snapshot.candidateCount == 0);
 	std::cout << "depot workflow regression tests passed\n";
 }

@@ -200,6 +200,11 @@ public:
 		return true;
 	}
 
+	bool settled(const Position& position) const {
+		const Slot* slot = findSlot(key(position));
+		return slot && (position == start || slot->settled);
+	}
+
 	// Conservative node/bucket estimate for sizing a shared request-local cache.
 	size_t memoryBytes() const
 	{
