@@ -15,6 +15,8 @@ void PlayerBotDepotWorkflow::reset()
 	routeCandidate.reset();
 	riskFallback.reset();
 	validatingRiskFallback = false;
+	scanHasLocalDepot = false;
+	scanOriginIsolated = false;
 	nextCandidateOffset = 0;
 	indexedCandidates = 0;
 	inScopeCandidates = 0;
@@ -30,6 +32,8 @@ void PlayerBotDepotWorkflow::clearDiscovery()
 	routeCandidate.reset();
 	riskFallback.reset();
 	validatingRiskFallback = false;
+	scanHasLocalDepot = false;
+	scanOriginIsolated = false;
 	nextCandidateOffset = 0;
 	indexedCandidates = 0;
 	inScopeCandidates = 0;
@@ -76,6 +80,8 @@ PlayerBotDepotCommand PlayerBotDepotWorkflow::advance(const PlayerBotDepotObserv
 		indexedCandidates = observation.scan.indexedCandidates;
 		inScopeCandidates = observation.scan.inScopeCandidates;
 		standableCandidates = observation.scan.standableCandidates;
+		scanHasLocalDepot = observation.scan.hasLocalDepot;
+		scanOriginIsolated = observation.scan.originIsolated;
 		for (const auto& candidate : observation.scan.candidates) {
 			if (session.isApproachRejected(candidate.approachPosition)) { ++suppressedApproaches; continue; }
 			recordCandidate(candidate);
@@ -196,15 +202,18 @@ void PlayerBotDepotWorkflow::recordFallbackCandidate(const PlayerBotDepotObserva
 {
 	const bool riskUnknown = observation.routeResult == PlayerBotDepotRouteResult::Unknown;
 	if (!riskUnknown) ++unsafeRouteCandidates;
-	UnsafeCandidate candidate{*routeCandidate, riskUnknown, observation.dangerCost,
+	UnsafeCandidate candidate{*routeCandidate, riskUnknown, observation.fare, observation.dangerCost,
 	                          observation.maximumHealthLossPerSecond, observation.routeSteps};
+	const bool candidatePaid = candidate.fare > 0;
+	const bool existingPaid = riskFallback && riskFallback->fare > 0;
 	// A detailed unsafe route has known exposure; coarse estimates only rank
-	// otherwise unknown exits and never outrank that evidence.
-	if (!riskFallback || std::tie(candidate.riskUnknown, candidate.dangerCost,
+	// otherwise unknown exits and never outrank that evidence. Prefer zero-fare
+	// local fallbacks ahead of paid cross-sea alternatives.
+	if (!riskFallback || std::tie(candidate.riskUnknown, candidatePaid, candidate.fare, candidate.dangerCost,
 	                            candidate.maximumHealthLossPerSecond, candidate.routeSteps,
 	                            candidate.candidate.depotId, candidate.candidate.lockerPosition,
 	                            candidate.candidate.approachPosition) <
-	                    std::tie(riskFallback->riskUnknown, riskFallback->dangerCost,
+	                    std::tie(riskFallback->riskUnknown, existingPaid, riskFallback->fare, riskFallback->dangerCost,
 	                            riskFallback->maximumHealthLossPerSecond, riskFallback->routeSteps,
 	                            riskFallback->candidate.depotId, riskFallback->candidate.lockerPosition,
 	                            riskFallback->candidate.approachPosition)) {
@@ -275,6 +284,8 @@ PlayerBotDepotSnapshot PlayerBotDepotWorkflow::snapshot() const
 	if (routeCandidate) result.routeCandidate = *routeCandidate;
 	result.validatingRiskFallback = validatingRiskFallback;
 	result.hasRiskFallback = riskFallback.has_value();
+	result.hasLocalDepot = scanHasLocalDepot;
+	result.originIsolated = scanOriginIsolated;
 	result.candidateCount = discoveryCandidates.size();
 	result.candidateOffset = nextCandidateOffset;
 	result.hasPendingMove = session.hasPendingMove();

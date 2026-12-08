@@ -15,6 +15,12 @@ namespace {
 	constexpr auto observationInterval = std::chrono::milliseconds(250);
 	constexpr auto retryInterval = std::chrono::seconds(1);
 	constexpr auto logInterval = std::chrono::seconds(5);
+	// Bounded escape from an exposure plateau, such as a uniform raid footprint.
+	constexpr int escapeRadius = 16;
+	constexpr size_t escapeGoals = 64;
+	constexpr uint64_t escapeNodeBudget = 4096;
+	constexpr auto escapePlanInterval = std::chrono::seconds(2);
+	constexpr double withdrawalReleaseFraction = 0.35;
 
 	uint32_t distance(Position a, Position b)
 	{
@@ -234,6 +240,7 @@ void PlayerBotController::resumeSafeTravel(const Position& position)
 	if (!travelDeferred && !travelWithdrawing) return;
 	emit("travel_safety", position, "\"action\":\"resume\",\"reason\":\"route_revalidated\",\"danger\":0");
 	travelDeferred = travelWithdrawing = false;
+	travelEscapeRoute.clear();
 }
 
 void PlayerBotController::approachTravelFrontier(Player& player, const PlayerBotNavigationGoal& goal)
@@ -270,6 +277,7 @@ bool PlayerBotController::processTravelSafety(Player* player, const Position& po
 		if (position == *travelEscapeExpected || now - travelEscapeStarted >= playerbot::navigationStepTimeout) {
 			emit("travel_safety_step", position, "\"result\":" + playerbot::jsonString(position == *travelEscapeExpected ? "completed" : "failed") +
 			    ",\"from_x\":" + std::to_string(travelEscapeFrom.x) + ",\"from_y\":" + std::to_string(travelEscapeFrom.y));
+			if (position != *travelEscapeExpected) travelEscapeRoute.clear();
 			travelEscapeExpected.reset();
 		}
 	}
@@ -277,8 +285,9 @@ bool PlayerBotController::processTravelSafety(Player* player, const Position& po
 	const auto field = travelDangerField(combat);
 	const double danger = player->getTile()->hasFlag(TILESTATE_PROTECTIONZONE) ? 0 : field->dangerAt(position);
 	const bool unsafe = danger > riskProfile.maximumHealthLossPerSecond;
-	if (!unsafe && (!travelWithdrawing || danger <= riskProfile.maximumHealthLossPerSecond * 0.35)) {
+	if (!unsafe && (!travelWithdrawing || danger <= riskProfile.maximumHealthLossPerSecond * withdrawalReleaseFraction)) {
 		travelWithdrawing = false;
+		travelEscapeRoute.clear();
 		if (now >= travelRetryAt) return false;
 		schedule(playerbot::blockedRouteRetryInterval);
 		return true;
@@ -355,6 +364,7 @@ bool PlayerBotController::processTravelSafety(Player* player, const Position& po
 		travelEscapeDispatch = true;
 		const bool dispatched = executeNavigationStep(player, steps.at(*target));
 		travelEscapeDispatch = false;
+		travelEscapeRoute.clear();
 		if (dispatched) {
 			travelEscapeExpected = *target;
 			travelEscapeFrom = position;
@@ -363,27 +373,89 @@ bool PlayerBotController::processTravelSafety(Player* player, const Position& po
 			    std::to_string(danger) + ",\"next_danger\":" + std::to_string(field->dangerAt(*target)) +
 			    ",\"x\":" + std::to_string(target->x) + ",\"y\":" + std::to_string(target->y));
 		}
-	} else if (!engageableAttacker(*player, player->getAttackedCreature(), attackRange)) {
-		// No neighbour lowers exposure. Standing still only lets an attacker
-		// finish the bot, so fight back within current weapon range.
-		SpectatorVec spectators;
-		g_game.map.getSpectators(spectators, position);
-		std::vector<PlayerBotTravelAttackerCandidate> attackerCandidates;
-		std::map<uint32_t, Creature*> attackerCreatures;
-		for (Creature* creature : spectators) {
-			if (!engageableAttacker(*player, creature, attackRange)) continue;
-			const uint32_t dist = distance(position, creature->getPosition());
-			attackerCandidates.push_back({creature->getID(), dist, creature->getHealth(),
-			                              dist <= 1 || g_game.isSightClear(position, creature->getPosition(), false)});
-			attackerCreatures.emplace(creature->getID(), creature);
-		}
-		if (const auto chosenId = playerBotChooseCorneredTravelTarget(attackRange, attackerCandidates)) {
-			Creature* chosen = attackerCreatures.at(*chosenId);
-			g_game.playerSetFightModes(playerId, FIGHTMODE_ATTACK, false, false);
-			g_game.playerSetAttackedCreature(playerId, chosen->getID());
-			emit("travel_safety", position, "\"action\":\"fight\",\"reason\":\"no_lower_exposure\",\"danger\":" +
-			    std::to_string(danger) + ",\"target_id\":" + std::to_string(chosen->getID()) +
-			    ",\"target_name\":" + playerbot::jsonString(chosen->getName()));
+	} else {
+		// No neighbour lowers exposure; every neighbour can tie inside a uniform
+		// raid footprint. An armed bot fights back within weapon range. Fists
+		// rarely beat a pursuer, so an unarmed bot (for example a Paladin out of
+		// spears, #316) first walks a bounded same-floor route, weighted by the
+		// same exposure, to the nearest low-danger tile or refuge.
+		auto exposureAt = [&](const Position& tile) {
+			return std::max(field->dangerAt(tile), PlayerBotHuntRegionAdapter::travelDanger(combat, tile));
+		};
+		auto escape = [&]() {
+			if (travelEscapeRoute.empty() && now >= travelEscapePlanAt) {
+				travelEscapePlanAt = now + escapePlanInterval;
+				const double releaseDanger = riskProfile.maximumHealthLossPerSecond * withdrawalReleaseFraction;
+				std::vector<std::pair<uint32_t, Position>> goals;
+				for (int dx = -escapeRadius; dx <= escapeRadius; ++dx) {
+					for (int dy = -escapeRadius; dy <= escapeRadius; ++dy) {
+						const int x = int(position.x) + dx, y = int(position.y) + dy;
+						if ((dx == 0 && dy == 0) || x < 0 || x > UINT16_MAX || y < 0 || y > UINT16_MAX) continue;
+						const Position tile(x, y, position.z);
+						const Tile* mapTile = g_game.map.getTile(tile);
+						if (!mapTile || mapTile->hasFlag(TILESTATE_TELEPORT | TILESTATE_FLOORCHANGE)) continue;
+						const bool refuge = mapTile->hasFlag(TILESTATE_PROTECTIONZONE) && !player->isPzLocked();
+						if (!refuge && exposureAt(tile) > releaseDanger) continue;
+						goals.push_back({distance(position, tile), tile});
+					}
+				}
+				const size_t kept = std::min(goals.size(), escapeGoals);
+				std::partial_sort(goals.begin(), goals.begin() + kept, goals.end());
+				std::vector<Position> targets;
+				for (size_t i = 0; i < kept; ++i) targets.push_back(goals[i].second);
+				PlayerBotNavigationCostPolicy policy;
+				policy.risk = riskProfile;
+				policy.expectedHealthLossPerSecond = exposureAt;
+				std::deque<PlayerBotNavigationStep> route;
+				uint64_t expandedNodes = 0;
+				if (!targets.empty() && navigator.planFrom(*player, position, PlayerBotNavigationGoal::anyOf(std::move(targets)),
+				        {}, route, expandedNodes, escapeNodeBudget, nullptr, &policy, nullptr, true) ==
+				        PlayerBotNavigationResult::Reached && !route.empty()) {
+					travelEscapeRoute = std::move(route);
+					const Position& destination = travelEscapeRoute.back().expectedPosition;
+					emit("travel_safety", position, "\"action\":\"escape\",\"reason\":\"no_lower_exposure\",\"danger\":" +
+					    std::to_string(danger) + ",\"steps\":" + std::to_string(travelEscapeRoute.size()) +
+					    ",\"expanded_nodes\":" + std::to_string(expandedNodes) +
+					    ",\"x\":" + std::to_string(destination.x) + ",\"y\":" + std::to_string(destination.y));
+				}
+			}
+			if (travelEscapeRoute.empty()) return false;
+			const PlayerBotNavigationStep step = travelEscapeRoute.front();
+			travelEscapeRoute.pop_front();
+			travelEscapeDispatch = true;
+			const bool dispatched = executeNavigationStep(player, step);
+			travelEscapeDispatch = false;
+			if (!dispatched) {
+				travelEscapeRoute.clear();
+				return false;
+			}
+			travelEscapeExpected = step.expectedPosition;
+			travelEscapeFrom = position;
+			travelEscapeStarted = now;
+			return true;
+		};
+		const bool escaping = !player->getWeapon() && escape();
+		if (!escaping && !engageableAttacker(*player, player->getAttackedCreature(), attackRange)) {
+			SpectatorVec spectators;
+			g_game.map.getSpectators(spectators, position);
+			std::vector<PlayerBotTravelAttackerCandidate> attackerCandidates;
+			std::map<uint32_t, Creature*> attackerCreatures;
+			for (Creature* creature : spectators) {
+				if (!engageableAttacker(*player, creature, attackRange)) continue;
+				const uint32_t dist = distance(position, creature->getPosition());
+				attackerCandidates.push_back({creature->getID(), dist, creature->getHealth(),
+				                              dist <= 1 || g_game.isSightClear(position, creature->getPosition(), false)});
+				attackerCreatures.emplace(creature->getID(), creature);
+			}
+			if (const auto chosenId = playerBotChooseCorneredTravelTarget(attackRange, attackerCandidates)) {
+				travelEscapeRoute.clear();
+				Creature* chosen = attackerCreatures.at(*chosenId);
+				g_game.playerSetFightModes(playerId, FIGHTMODE_ATTACK, false, false);
+				g_game.playerSetAttackedCreature(playerId, chosen->getID());
+				emit("travel_safety", position, "\"action\":\"fight\",\"reason\":\"no_lower_exposure\",\"danger\":" +
+				    std::to_string(danger) + ",\"target_id\":" + std::to_string(chosen->getID()) +
+				    ",\"target_name\":" + playerbot::jsonString(chosen->getName()));
+			}
 		}
 	}
 	// A trapped or faster-than-us pursuer may still kill the player. Never

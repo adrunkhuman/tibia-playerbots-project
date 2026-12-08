@@ -162,6 +162,8 @@ namespace playerbot {
 	// Keep expensive navigation planning bounded and resume the sorted queue next turn.
 	inline constexpr uint32_t depotRouteValidationsPerDecision = 2;
 	inline constexpr std::chrono::seconds depotApproachSuppression(2);
+	// Static flood allowance that proves a small closed origin component.
+	inline constexpr uint64_t depotOriginFloodNodes = 4096;
 	inline constexpr uint32_t depotRetryInitialInterval = 1000;
 	inline constexpr uint32_t depotRetryMaximumInterval = 4000;
 	inline constexpr std::array<Position, 4> huntingLoop = {{
@@ -645,6 +647,9 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		std::optional<Position> travelEscapeExpected;
 		Position travelEscapeFrom;
 		GameClock::time_point travelEscapeStarted{};
+		// Multi-step escape when no single neighbour lowers exposure.
+		std::deque<PlayerBotNavigationStep> travelEscapeRoute;
+		GameClock::time_point travelEscapePlanAt{};
 		uint32_t scheduledTurnEvent = 0;
 		uint64_t scheduledTurnGeneration = 0;
 		GameClock::time_point scheduledTurnDeadline;

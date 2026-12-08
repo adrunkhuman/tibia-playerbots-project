@@ -151,6 +151,23 @@ void incompleteIsBounded()
 	service.pending(); // Exhaustion stops the controller, not the provider workflow.
 	assert(retry.observe(provider, origin, destination, Result::NodeLimit, false, false) == Decision::IncompleteExhausted);
 
+	// #333: exhaustion first earns a bounded number of rested episodes.
+	for (uint32_t episode = 1; episode <= Retry::MaximumBackoffs; ++episode) {
+		assert(retry.backoff());
+		assert(retry.backoffCount() == episode && retry.retryCount() == 0);
+		for (uint32_t attempt = 1; attempt <= Retry::MaximumRetries; ++attempt) {
+			assert(retry.observe(provider, origin, destination, Result::NodeLimit, false, false) == Decision::RetryIncomplete);
+		}
+		assert(retry.observe(provider, origin, destination, Result::NodeLimit, false, false) == Decision::IncompleteExhausted);
+		assert(service.workflow.unavailableProviders().empty());
+	}
+	assert(!retry.backoff());
+	assert(Retry::BackoffDelayMs > Retry::RetryDelayMs);
+	// A completed search ends the incomplete chain.
+	assert(retry.observe(provider, origin, destination, Result::Reached, false, false) == Decision::Proceed);
+	assert(retry.backoffCount() == 0);
+	assert(retry.observe(provider, origin, destination, Result::NodeLimit, false, false) == Decision::RetryIncomplete);
+
 	// All three identity fields renew the allowance; no frontier ID is used.
 	for (const auto& context : {
 	    std::make_tuple(provider + 1, origin, destination),

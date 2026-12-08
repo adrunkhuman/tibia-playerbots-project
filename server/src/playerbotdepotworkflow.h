@@ -29,6 +29,18 @@ inline bool playerBotDepotRouteSafetyAccepted(bool routeSafe, bool liquidationSo
 {
 	return routeSafe || (intent == PlayerBotRouteIntent::ForcedReturn && !liquidationSource);
 }
+
+// On a landmass with a topology-reachable zero-fare depot, a forced return must
+// not spend boat fare that strands the bot without return fare or recovery
+// reserve. Depot-less islands retain full-funds emergency passage.
+inline bool playerBotDepotForcedPaidFallbackAllowed(uint64_t funds, uint64_t fare,
+                                                    bool hasLocalDepot, uint64_t recoveryReserve)
+{
+	if (fare == 0) return true;
+	if (!hasLocalDepot) return fare <= funds;
+	const uint64_t postFareReserve = std::max<uint64_t>(fare, recoveryReserve);
+	return funds >= fare && (funds - fare) >= postFareReserve;
+}
 enum class PlayerBotDepotActionResult : uint8_t {
 	None,
 	SelectedLockerUnavailable,
@@ -38,6 +50,11 @@ enum class PlayerBotDepotActionResult : uint8_t {
 
 struct PlayerBotDepotScan {
 	bool observed = false;
+	// Some candidate is topology-reachable without NPC travel.
+	bool hasLocalDepot = false;
+	// A bounded static flood exhausted the origin's component; candidates were
+	// limited to lockers and travel anchors inside it.
+	bool originIsolated = false;
 	uint32_t indexedCandidates = 0;
 	uint32_t inScopeCandidates = 0;
 	uint32_t standableCandidates = 0;
@@ -64,6 +81,7 @@ struct PlayerBotDepotObservation {
 	uint32_t routeSteps = 0;
 	uint64_t expandedNodes = 0;
 	uint32_t dangerCost = 0;
+	uint64_t fare = 0;
 	double maximumHealthLossPerSecond = 0;
 	bool atApproach = false;
 	bool lockerOpen = false;
@@ -85,6 +103,8 @@ struct PlayerBotDepotSnapshot {
 	PlayerBotDepotCandidate routeCandidate;
 	bool validatingRiskFallback = false;
 	bool hasRiskFallback = false;
+	bool hasLocalDepot = false;
+	bool originIsolated = false;
 	size_t candidateCount = 0, candidateOffset = 0;
 	bool hasPendingMove = false;
 	PlayerBotDepotMove pendingMove{};
@@ -142,12 +162,15 @@ class PlayerBotDepotWorkflow
 		struct UnsafeCandidate {
 			PlayerBotDepotCandidate candidate;
 			bool riskUnknown = false;
+			uint64_t fare = 0;
 			uint32_t dangerCost = 0;
 			double maximumHealthLossPerSecond = 0;
 			uint32_t routeSteps = 0;
 		};
 		std::optional<UnsafeCandidate> riskFallback;
 		bool validatingRiskFallback = false;
+		bool scanHasLocalDepot = false;
+		bool scanOriginIsolated = false;
 		size_t nextCandidateOffset = 0;
 		uint32_t indexedCandidates = 0;
 		uint32_t inScopeCandidates = 0;
