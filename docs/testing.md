@@ -58,7 +58,7 @@ Ranged positioning (#235) has `ranged_position_control` (the Paladin fights like
 
 Each changed positioning decision or retreat request emits `ranged_position` with `action` (`hold`, `retreat`, `close`, `fight_in_place`), `reason`, `distance`, `range`, raw speeds, current cardinal step durations (`self_step_ms`, `target_step_ms`), and the requested retreat `tile`. `ranged_position_step` records observed `completed` or `failed` movement; a request alone is not displacement evidence.
 
-Raid travel safety (#267) has `raid_travel`, `raid_recovery`, and `raid_trapped`, selected with `-Focused -RaidTravel` or exact `-Scenario` names. Both use real raid XML to spawn one Lua-defined **Raid Safety Wolf** on an isolated runway. The unique species avoids later XML loading overwriting its fixed 40-HP life drain every two seconds and speed 160. Position samples must prove withdrawal, a five-second live-threat guard, and arrival after controlled removal; safety telemetry alone cannot pass. The guard rejects unsafe forward retries, not distance lost to a closing pursuer while the bot waits for an ordinary step. Recovery injects one combat death, then requires normal recovery and protection against the same surviving threat. `raid_trapped` ends the runway at the start tile: after withdrawing into that dead end, the bot must attack the wolf itself: exactly one `travel_safety` `fight` event for it, then the verifier sees the bot hold the wolf as its target for two seconds before controlled removal and arrival. These controlled scenarios do not establish natural raid survival or sustained progression. Non-Docker checks are `lua server/tests/playerbot_raid_fixture_contracts.lua` and `pwsh -File server/tests/playerbot_raid_fixture_assertions.ps1`.
+Raid travel safety (#267, #352) has `raid_travel`, `raid_recovery`, `raid_trapped`, and `raid_unarmed_escape`, selected with `-Focused -RaidTravel` or exact `-Scenario` names. All four use real raid XML to spawn one Lua-defined **Raid Safety Wolf** on an isolated runway. The unique species avoids later XML loading overwriting its fixed 40-HP life drain every two seconds and speed 160. Position samples must prove withdrawal, a five-second live-threat guard, and arrival after controlled removal; safety telemetry alone cannot pass. The guard rejects unsafe forward retries, not distance lost to a closing pursuer while the bot waits for an ordinary step. Recovery injects one combat death, then requires normal recovery and protection against the same surviving threat. `raid_trapped` ends the runway at the start tile: after withdrawing into that dead end, the bot must attack the wolf itself: exactly one `travel_safety` `fight` event for it, then the verifier sees the bot hold the wolf as its target for two seconds before controlled removal and arrival. `raid_unarmed_escape` strips the bot's weapon while keeping its shield, activates a uniform-danger `areaspawn` plateau across the runway, and requires a `travel_safety` `escape` decision (`no_lower_exposure`) exiting the plateau without dying. These controlled scenarios do not establish natural raid survival or sustained progression. Non-Docker checks are `lua server/tests/playerbot_raid_fixture_contracts.lua` and `pwsh -File server/tests/playerbot_raid_fixture_assertions.ps1`.
 
 `bridge_route` (also under `-RaidTravel`) walks a level-9 Paladin with a shovel north across the real Dwarven Bridge area, with native monsters. It passes only if the bot arrives without a position sample on the z6 Dwarf plateau, which requires the shovel detour through the troll cave. `PLAYERBOT_BRIDGE_GOAL=x,y,z` moves the goal for diagnosis.
 
@@ -95,7 +95,7 @@ pwsh -File scripts/test-playerbot-magic-training-assertions.ps1
 pwsh -File scripts/test-playerbot-supply-assertions.ps1
 ```
 
-On Linux, the C++ contract checks require a C++17 compiler. The survival checks compile the real spell and recovery runtimes and also need the server's development headers; `CPPFLAGS` can select a non-system Boost installation. Lua fixture checks require Lua or LuaJIT:
+On Linux, the C++ contract checks require a C++17 compiler. The survival checks compile the real spell and recovery runtimes and also need the server's development headers; `CPPFLAGS` can select a non-system Boost installation. Lua fixture checks require Lua or LuaJIT. `sh scripts/run-contracts.sh` runs all C++ and standalone Lua contract suites in parallel; individual suites can also be run directly:
 
 ```sh
 sh server/tests/playerbot_contracts.sh
@@ -125,6 +125,8 @@ sh server/tests/playerbotraidhazards_contracts.sh
 sh server/tests/playerbottravelsafety_contracts.sh
 sh server/tests/playerbottravelchurn_contracts.sh
 sh server/tests/playerbotservicerouteretry_contracts.sh
+sh server/tests/playerbotlocalblocker_contracts.sh
+sh server/tests/playerbottopologycache_contracts.sh
 # Uses server development headers; set CPPFLAGS as described below.
 sh server/tests/playerbottransientnavigation_contracts.sh
 sh server/tests/playerbotplanningbudget_contracts.sh
@@ -278,7 +280,7 @@ Everything a player could observe as elapsed time follows the game clock: `OTSYS
 
 Limits of accelerated runs:
 
-- Speed is bounded by dispatcher CPU, mostly playerbot planning. With four early-game bots, unbounded mode averaged about 3x real time (#281, #282).
+- Speed is bounded by dispatcher CPU, mostly playerbot planning. Historical single-thread four-bot runs averaged about 3x real time (#281, #282); multi-core walk offloading (`PLAYERBOT_PLANNER_THREADS`) and routing caches increase unbounded throughput substantially. Use `python scripts/bench-playerbot-scale.py` for multi-bot accelerated throughput and RSS measurements.
 - The playerbot planning budget is unmetered, because it protects client latency in real time. Planning therefore costs no game time, which makes accelerated runs slightly optimistic.
 - Unbounded mode rejects game client logins. At speed N, the server sends clients N times the creature speed, a beat divided by N, and accepts N times `maxPacketsPerSecond`, so walking stays in time. The Skills window therefore shows N times the real speed. Effects, missiles, and other client animations still play at normal speed, and player reaction time does not scale. With four bots running, client walking keeps up to about 3x and degrades at 4x, where the dispatcher saturates.
 - Time-of-day globalevents, such as the daily server save, do not run when the speed is not `1`.
