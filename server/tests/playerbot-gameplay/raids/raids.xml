@@ -2,4 +2,5 @@
 <raids>
     <!-- One-day margin prevents random activation during a bounded fixture run. -->
     <raid name="Playerbot Travel Safety" file="playerbot-fixture/travel.xml" interval2="1440" margin="1440" repeat="false" />
+    <raid name="Playerbot Travel Safety Plateau" file="playerbot-fixture/unarmed-escape.xml" interval2="1440" margin="1440" repeat="false" />
 </raids>

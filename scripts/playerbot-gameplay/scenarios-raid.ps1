@@ -1,5 +1,5 @@
 if ($RaidTravel) {
-    foreach ($raidMode in @('raid_travel', 'raid_recovery', 'raid_trapped')) {
+    foreach ($raidMode in @('raid_travel', 'raid_recovery', 'raid_trapped', 'raid_unarmed_escape')) {
         Invoke-Scenario -Name $raidMode -DefaultTimeoutSeconds 180 -Body {
             $previousRaidCatalog = $env:PLAYERBOT_RAID_CATALOG
             $previousSpeedBonus = $env:PLAYERBOT_SPEED_BONUS
@@ -15,6 +15,7 @@ if ($RaidTravel) {
                 $logs = Wait-ForLog -Pattern ('PLAYERBOT_GAMEPLAY_TEST ' + $raidMode.ToUpperInvariant() +
                     '_PASS|PLAYERBOT_GAMEPLAY_TEST RAID_FIXTURE_FAILED|"event":"terminal"(?![^\r\n]*"reason":"controlled_player_dead")')
                 if ($raidMode -eq 'raid_trapped') { Assert-RaidTrappedEvents -Logs $logs }
+                elseif ($raidMode -eq 'raid_unarmed_escape') { Assert-RaidUnarmedEscapeEvents -Logs $logs }
                 else { Assert-RaidTravelEvents -Logs $logs -Mode $raidMode }
             }
             finally {

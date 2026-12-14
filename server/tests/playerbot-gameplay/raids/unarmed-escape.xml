@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<raid>
+    <!-- Live wolf applies active damage while the pending area footprint holds
+         a uniform-danger plateau around the bot (60165..60176) with a safe
+         escape west of the plateau (<= 60164) within the 16-tile escape radius. -->
+    <singlespawn delay="1000" name="Raid Safety Wolf" x="60169" y="60200" z="7" />
+    <areaspawn delay="60000" fromx="60165" fromy="60200" fromz="7" tox="60176" toy="60200" toz="7">
+        <monster name="Raid Safety Wolf" amount="1" />
+    </areaspawn>
+</raid>

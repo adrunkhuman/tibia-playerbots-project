@@ -169,10 +169,13 @@ function Wait-ForLog { param($Pattern)
     return 'stub logs'
 }
 function Assert-RaidTravelEvents { param($Logs, $Mode)
-    if ($Mode -ne $env:PLAYERBOT_GAMEPLAY_MODE -or $Mode -eq 'raid_trapped' -or $Logs -ne 'stub logs') { throw 'Wrong raid assertion wiring.' }
+    if ($Mode -ne $env:PLAYERBOT_GAMEPLAY_MODE -or $Mode -eq 'raid_trapped' -or $Mode -eq 'raid_unarmed_escape' -or $Logs -ne 'stub logs') { throw 'Wrong raid assertion wiring.' }
 }
 function Assert-RaidTrappedEvents { param($Logs)
     if ($env:PLAYERBOT_GAMEPLAY_MODE -ne 'raid_trapped' -or $Logs -ne 'stub logs') { throw 'Wrong trapped assertion wiring.' }
+}
+function Assert-RaidUnarmedEscapeEvents { param($Logs)
+    if ($env:PLAYERBOT_GAMEPLAY_MODE -ne 'raid_unarmed_escape' -or $Logs -ne 'stub logs') { throw 'Wrong unarmed escape assertion wiring.' }
 }
 function Assert-BridgeRouteEvents { param($Logs)
     if ($env:PLAYERBOT_GAMEPLAY_MODE -ne 'bridge_route' -or $Logs -ne 'stub logs') { throw 'Wrong bridge assertion wiring.' }
@@ -184,7 +187,7 @@ foreach ($name in @('PLAYERBOT_GAMEPLAY_MODE','PLAYERBOT_HUNT_DURATION_SECONDS',
 try {
     $env:PLAYERBOT_RAID_CATALOG='incoming-catalog'; $env:PLAYERBOT_SPEED_BONUS='123'
     . "$root/scripts/playerbot-gameplay/scenarios-raid.ps1"
-    if (($ran -join ',') -ne 'raid_travel,raid_recovery,raid_trapped,bridge_route' -or $env:PLAYERBOT_RAID_CATALOG -ne 'incoming-catalog' -or
+    if (($ran -join ',') -ne 'raid_travel,raid_recovery,raid_trapped,raid_unarmed_escape,bridge_route' -or $env:PLAYERBOT_RAID_CATALOG -ne 'incoming-catalog' -or
         $env:PLAYERBOT_SPEED_BONUS -ne '123') { throw 'Raid scenario selection/environment leaked.' }
     $waitPattern = $waitPatterns['raid_travel']
     if ('{"event":"terminal","reason":"controlled_player_dead"}' -match $waitPattern -or
