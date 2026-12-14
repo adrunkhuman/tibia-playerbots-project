@@ -5716,6 +5716,28 @@ void fractionalHuntEconomicsContracts()
 	assert(hunt.recoveryNetIncomePerMinute() > 0 && hunt.recoverySustainable());
 	hunt.supplyBudget.expectedPotions = 1;
 	assert(hunt.recoveryNetIncomePerMinute() < 0 && !hunt.recoverySustainable());
+	// Zero-mana-potion recovery outings covered by free starting mana must not
+	// charge phantom mana-potion replacement cost.
+	hunt.supplyBudget.potionEquivalentDemand = hunt.supplyBudget.expectedPotions = 0;
+	hunt.availableHuntSeconds = 60;
+	hunt.estimatedTravelSeconds = hunt.estimatedReturnSeconds = 0;
+	hunt.coinGoldPerMinute = 4;
+	hunt.supplyProfile.mana = hunt.supplyProfile.maximumMana = 65;
+	hunt.supplyProfile.wandManaConsumer = true;
+	PlayerBotSupplyKindProfile rodMana{PlayerBotSupplyKind::ManaPotion, playerBotManaPotionItemId, 1, 0, {}, 0.01};
+	rodMana.unitPrice = 50;
+	hunt.supplyProfile.kinds = {rodMana};
+	hunt.supplyKindBudgets = {playerBotSupplyKindBudget(rodMana, 60, true, playerBotSupplyManaCredit(hunt.supplyProfile))};
+	assert(hunt.supplyKindBudgets.front().expected == 0 && hunt.supplyKindBudgets.front().fits);
+	assert(hunt.recoveryNetIncomePerMinute() > 0 && hunt.recoverySustainable());
+	// Demand exceeding free starting mana still charges the paid excess.
+	hunt.supplyKindBudgets = {playerBotSupplyKindBudget(rodMana, 120, true, playerBotSupplyManaCredit(hunt.supplyProfile))};
+	assert(hunt.supplyKindBudgets.front().expected == 1);
+	assert(hunt.recoveryNetIncomePerMinute() < 0 && !hunt.recoverySustainable());
+	hunt.supplyProfile.kinds.clear();
+	hunt.supplyKindBudgets.clear();
+	hunt.supplyProfile.mana = hunt.supplyProfile.maximumMana = 0;
+	hunt.supplyProfile.wandManaConsumer = false;
 	hunt.availableHuntSeconds = 60;
 	hunt.estimatedTravelSeconds = hunt.estimatedReturnSeconds = 0;
 	hunt.supplyBudget.potionEquivalentDemand = hunt.supplyBudget.expectedPotions = 0;

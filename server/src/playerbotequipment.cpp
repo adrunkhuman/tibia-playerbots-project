@@ -163,12 +163,13 @@ void PlayerBotController::processRecoveryEquipment(Player& player, const Positio
 	schedule(navigationDecisionDelay(player));
 }
 
-bool PlayerBotController::restoreRecoveryEquipment(Player& player, const Position& position)
+bool PlayerBotController::restoreRecoveryEquipment(Player& player, const Position& position, bool evaluateAttempt)
 {
 	if (!recoveryEquipment || recoveryEquipment->switching) return false;
-	if (!completeRecoveryAttempt(player, position)) return true;
 	const uint64_t reserve = supplyFloorSpendingReserve(player);
-	if (reserve == UINT64_MAX || player.getMoney() + player.getBankBalance() < reserve - carriedGoldReserve) return false;
+	const bool funded = reserve != UINT64_MAX && player.getMoney() + player.getBankBalance() >= reserve - carriedGoldReserve;
+	if (evaluateAttempt && !funded && !completeRecoveryAttempt(player, position)) return true;
+	if (!funded) return false;
 	auto target = recoveryEquipment->original;
 	for (slots_t hand : {CONST_SLOT_LEFT, CONST_SLOT_RIGHT}) {
 		if (target.itemIds[hand] && inventoryPolicy.inventoryItemCount(player, target.itemIds[hand]) == 0) {

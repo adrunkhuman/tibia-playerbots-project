@@ -326,10 +326,16 @@ struct PlayerBotHuntRegion {
 		for (const auto& budget : supplyKindBudgets) {
 			const auto kind = std::find_if(supplyProfile.kinds.begin(), supplyProfile.kinds.end(),
 			    [&](const auto& value) { return value.kind == budget.kind; });
-			if (kind == supplyProfile.kinds.end() || !std::isfinite(budget.expectedUnits) || budget.expectedUnits < 0 ||
-			    (budget.expectedUnits > 0 && kind->unitPrice == 0))
+			if (kind == supplyProfile.kinds.end() || !std::isfinite(budget.expectedUnits) || budget.expectedUnits < 0)
 				return -std::numeric_limits<double>::infinity();
-			cost += budget.expectedUnits * kind->unitPrice;
+			// Charge mana-potion replacement cost only beyond free starting mana,
+			// matching the free-HP credit for health potions above.
+			const double paidUnits = budget.kind == PlayerBotSupplyKind::ManaPotion ?
+			    std::max(0.0, budget.expectedUnits - playerBotSupplyManaCredit(supplyProfile)) :
+			    budget.expectedUnits;
+			if (paidUnits > 0 && kind->unitPrice == 0)
+				return -std::numeric_limits<double>::infinity();
+			cost += paidUnits * kind->unitPrice;
 		}
 		const double net = coinGoldPerMinute * availableHuntSeconds / 60.0 - cost;
 		return std::isfinite(net) ? net * 60.0 / seconds : -std::numeric_limits<double>::infinity();
