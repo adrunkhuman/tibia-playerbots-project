@@ -953,6 +953,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 			uint64_t variant = 0, fare = 0;
 			std::vector<PlayerBotNavigationStep> offers;
 			uint32_t continuations = 0;
+			std::set<Position> continuationOrigins;
 		};
 		std::optional<HuntPatrolTrip> huntPatrolTrip;
 		PlayerBotTransitProgress huntTransitProgress;

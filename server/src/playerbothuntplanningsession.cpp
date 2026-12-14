@@ -116,6 +116,7 @@ PlayerBotHuntPlanningProfile PlayerBotHuntPlanningSession::scoreProfile(size_t i
 {
 	auto result = index == 0 ? planningProfile : recoveryProfiles.at(index - 1);
 	result.recoveryAlternatives.clear();
+	result.originReturnReachability = planningProfile.originReturnReachability;
 	result.transportArrivals = planningProfile.transportArrivals;
 	return result;
 }

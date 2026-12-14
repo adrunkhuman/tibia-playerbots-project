@@ -54,7 +54,8 @@ struct PlayerBotHuntTransportArrival {
 	Position position;
 	uint64_t fare = 0;
 	uint32_t estimatedSteps = 0;
-	std::shared_ptr<const PlayerBotTopologyReachability> topologyReachability;
+	std::shared_ptr<const PlayerBotTopologyReachability> topologyReachability = nullptr;
+	std::shared_ptr<const PlayerBotTopologyReachability> returnReachability = nullptr;
 };
 
 struct PlayerBotHuntTransportOffer {
@@ -90,6 +91,7 @@ struct PlayerBotHuntPlanningProfile {
 	// combat profile keeps the engine's live defense for actual hunt scoring.
 	int32_t supplyCapabilityDefense = -1;
 	std::array<uint16_t, playerBotSupplyEquipmentSlotCount> equipmentItemIds{};
+	std::shared_ptr<const PlayerBotTopologyReachability> originReturnReachability;
 	std::vector<PlayerBotHuntTransportArrival> transportArrivals;
 	PlayerBotSupplyProfile supply;
 	uint32_t healthPotionUnitPrice = 0; // Zero means no known purchase quote.
