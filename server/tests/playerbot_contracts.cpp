@@ -23,6 +23,7 @@
 #include "playerbothunttravelevidence.h"
 #include "playerbothuntrouteretention.h"
 #include "playerbotinventorypolicy.h"
+#include "playerbotstaminarest.h"
 #include "playerbotsupplyrecovery.h"
 #include "playerbotrecoveryloadout.h"
 #include "playerbotrecoveryprogress.h"
@@ -6400,6 +6401,50 @@ void recoverySpellHealingAdmitsZeroPotionOuting()
 	assert(withFreeSpell.recoverySustainable());
 }
 
+void staminaRestContracts()
+{
+	const PlayerBotStaminaRestPolicy defaults;
+	assert(defaults.thresholdMinutes == 840 && defaults.targetMinutes == 2400);
+	assert(!playerBotShouldRestForStamina(false, 0, defaults));
+	assert(!playerBotShouldRestForStamina(true, 841, defaults));
+	assert(playerBotShouldRestForStamina(true, 840, defaults));
+	assert(playerBotShouldRestForStamina(true, 0, defaults));
+	assert(!playerBotShouldRestForStamina(true, 0, {0, 2400}));
+	assert(!playerBotShouldRestForStamina(true, 2400, {2400, 2400}));
+
+	// Simulate server/data/creaturescripts/scripts/regeneratestamina.lua to verify
+	// that the computed offline duration always reaches at least targetMinutes.
+	auto luaRegen = [](uint16_t start, uint32_t offlineSeconds) -> uint16_t {
+		if (offlineSeconds <= 600) return start;
+		const uint32_t effective = std::min<uint32_t>(offlineSeconds, 86400 * 21) - 600;
+		if (effective < 180) return start;
+		const uint32_t maxNormal = 2400 - std::min<uint16_t>(2400, start);
+		const uint32_t normalGain = effective / 180;
+		if (normalGain > maxNormal) {
+			const uint32_t happyGain = (effective - maxNormal * 180) / 600;
+			return static_cast<uint16_t>(std::min<uint32_t>(2520, std::max<uint16_t>(2400, start) + happyGain));
+		}
+		return static_cast<uint16_t>(start + normalGain);
+	};
+
+	assert(playerBotStaminaRestDurationSeconds(2400, 2400) == 0);
+	assert(playerBotStaminaRestDurationSeconds(2500, 2400) == 0);
+
+	const uint32_t from840 = playerBotStaminaRestDurationSeconds(840, 2400);
+	assert(from840 == 600 + 1560 * 180 + 60);
+	assert(luaRegen(840, from840) >= 2400);
+
+	const uint32_t from0 = playerBotStaminaRestDurationSeconds(0, 2400);
+	assert(luaRegen(0, from0) >= 2400);
+
+	const uint32_t acrossHappy = playerBotStaminaRestDurationSeconds(2390, 2410);
+	assert(acrossHappy == 600 + 10 * 180 + 10 * 600 + 60);
+	assert(luaRegen(2390, acrossHappy) >= 2410);
+
+	const uint32_t fullCap = playerBotStaminaRestDurationSeconds(0, 2520);
+	assert(luaRegen(0, fullCap) == 2520);
+}
+
 int main()
 {
 	typedStockOptimisticXpContracts();
@@ -6407,6 +6452,7 @@ int main()
 	optimisticCoarseSupplyAdmissionContracts();
 	recoveryThrowingReplenishAndHealthPreparationContracts();
 	recoverySpellHealingAdmitsZeroPotionOuting();
+	staminaRestContracts();
 	recoveryAlternativeContracts();
 	productiveHuntTripContracts();
 	fractionalHuntEconomicsContracts();

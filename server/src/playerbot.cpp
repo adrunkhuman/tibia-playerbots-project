@@ -438,6 +438,90 @@ void PlayerBotManager::onDeathComplete(const Player& player)
 	}
 }
 
+bool PlayerBotManager::requestStaminaRest(Player& player, uint32_t delaySeconds, uint16_t targetStaminaMinutes)
+{
+	RecordPtr record = byPlayerId(player.getID());
+	if (!record || !record->state.active() || !record->controller || record->controller->telemetry.terminalLogged() ||
+	    stopping || delaySeconds == 0) {
+		return false;
+	}
+	const Position position = player.getPosition();
+	const uint16_t staminaMinutes = player.getStaminaMinutes();
+	const uint64_t rawDelayMs = static_cast<uint64_t>(delaySeconds) * 1000;
+	const uint32_t delayMs = static_cast<uint32_t>(std::min<uint64_t>(rawDelayMs, std::numeric_limits<uint32_t>::max()));
+	if (!record->state.beginRecovery()) return false;
+	record->consecutiveDeaths = 0;
+	record->controller->say(player, "Resting offline to regenerate stamina (" + std::to_string(staminaMinutes) +
+	                        " -> " + std::to_string(targetStaminaMinutes) + " min).");
+	emitLifecycle(*record, "stamina_rest_scheduled", position,
+	              "\"reason\":\"low_stamina\",\"stamina_minutes\":" + std::to_string(staminaMinutes) +
+	                  ",\"target_stamina_minutes\":" + std::to_string(targetStaminaMinutes) +
+	                  ",\"delay_ms\":" + std::to_string(delayMs));
+	record->controller->stop("stamina_rest", position);
+	clearController(*record);
+	const uint64_t generation = lifecycleClock.renew(record->lifecycleGeneration);
+	record->lifecycleEventId = g_scheduler.addEvent(createSchedulerTask(SCHEDULER_MINTICKS,
+		([this, guid = record->guid, generation, delayMs] { finalizeStaminaRestLogout(guid, generation, delayMs); })));
+	return true;
+}
+
+void PlayerBotManager::finalizeStaminaRestLogout(uint32_t guid, uint64_t generation, uint32_t delayMs)
+{
+	const auto it = records.find(guid);
+	if (it == records.end() || !it->second->state.recovering() ||
+	    !PlayerBotLifecycleClock::accepts(it->second->lifecycleGeneration, generation) || stopping) return;
+	RecordPtr record = it->second;
+	record->lifecycleEventId = 0;
+	if (Player* existing = g_game.getPlayerByGUID(guid)) {
+		if (!existing->isPlayerBot() || existing->getAccount() != record->accountId || existing->getName() != record->name) {
+			emitLifecycle(*record, "recovery_abandoned", existing->getPosition(), "\"reason\":\"ownership_conflict\"");
+			record->state.suspend();
+			return;
+		}
+		const Position position = existing->getPosition();
+		record->removingForRecovery = true;
+		const bool removed = g_game.removeCreature(existing, true);
+		record->removingForRecovery = false;
+		if (!removed) {
+			emitLifecycle(*record, "recovery_failed", position, "\"reason\":\"stamina_rest_logout_failed\"");
+			record->state.suspend();
+			return;
+		}
+	}
+	const uint64_t next = lifecycleClock.renew(record->lifecycleGeneration);
+	record->lifecycleEventId = g_scheduler.addEvent(createSchedulerTask(delayMs,
+		([this, guid = record->guid, next] { wakeFromStaminaRest(guid, next, 1); })));
+}
+
+void PlayerBotManager::wakeFromStaminaRest(uint32_t guid, uint64_t generation, uint32_t attempt)
+{
+	const auto it = records.find(guid);
+	if (it == records.end() || !it->second->state.recovering() ||
+	    !PlayerBotLifecycleClock::accepts(it->second->lifecycleGeneration, generation) || stopping) return;
+	RecordPtr record = it->second;
+	record->lifecycleEventId = 0;
+	if (!registered(*record)) {
+		emitLifecycle(*record, "recovery_abandoned", Position(), "\"reason\":\"ownership_conflict\"");
+		clearController(*record);
+		record->state.suspend();
+		return;
+	}
+	if (load(record, false)) return;
+	if (records.find(guid) == records.end() || record->lifecycleGeneration != generation) return;
+	emitLifecycle(*record, "recovery_failed", Position(),
+	              "\"reason\":\"stamina_rest_relog_failed\",\"relog_attempt\":" + std::to_string(attempt));
+	if (attempt >= maximumRelogAttempts) {
+		emitLifecycle(*record, "recovery_abandoned", Position(), "\"reason\":\"relog_attempt_limit\"");
+		record->state.suspend();
+		return;
+	}
+	const uint32_t delay = static_cast<uint32_t>(std::min<uint64_t>(static_cast<uint64_t>(std::max<int32_t>(1,
+		g_config.getNumber(ConfigManager::PLAYERBOT_RELOG_DELAY_SECONDS))) * 1000, 60000));
+	const uint64_t next = lifecycleClock.renew(record->lifecycleGeneration);
+	record->lifecycleEventId = g_scheduler.addEvent(createSchedulerTask(delay,
+		([this, guid, next, attempt] { wakeFromStaminaRest(guid, next, attempt + 1); })));
+}
+
 void PlayerBotManager::onHealthDrain(const Player& player, uint32_t damage)
 {
 	if (RecordPtr record = byPlayerId(player.getID()); record && record->controller->turnRouter.running())

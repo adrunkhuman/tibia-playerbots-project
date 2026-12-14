@@ -11,6 +11,7 @@
 #include "otpch.h"
 
 #include "playerbotcontroller.h"
+#include "playerbotstaminarest.h"
 #include "gameclock.h"
 #include "playerbotspellcalibration.h"
 
@@ -1294,6 +1295,27 @@ bool PlayerBotController::selectTopLevelGoal(Player& player, const Position& pos
 		setCyclePhase(CyclePhase::DepositLoot, position, "sell_loot_selected");
 	} else {
 		sellLootPlan.reset();
+		if (fixtureDriver.huntObservation().selectRegion) {
+			const auto restPolicy = playerBotStaminaRestPolicyFromEnv();
+			if (playerBotShouldRestForStamina(g_config.getBoolean(ConfigManager::STAMINA_SYSTEM),
+			        player.getStaminaMinutes(), restPolicy)) {
+				const Tile* tile = player.getTile();
+				const bool safeLogout = !player.isPzLocked() && !player.hasCondition(CONDITION_INFIGHT) &&
+				    ((tile && tile->hasFlag(TILESTATE_PROTECTIONZONE)) ||
+				     std::strcmp(decisionReason, "depot_deposit_complete") == 0 ||
+				     std::strcmp(decisionReason, "depot_complete") == 0);
+				if (safeLogout) {
+					const uint32_t restSeconds = playerBotStaminaRestDurationSeconds(
+					    player.getStaminaMinutes(), restPolicy.targetMinutes);
+					if (g_playerBots.requestStaminaRest(player, restSeconds, restPolicy.targetMinutes)) {
+						return false;
+					}
+				} else {
+					beginReturn(&player, position, "stamina_rest");
+					return true;
+				}
+			}
+		}
 		if (snapshot.huntReadiness.state == PlayerBotReadiness::Blocked) huntSupplyHandoff.replan();
 		startHunt(&player, position, "goal_selected");
 	}
