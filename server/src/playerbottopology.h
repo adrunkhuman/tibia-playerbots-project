@@ -225,6 +225,9 @@ class PlayerBotTopology
 		std::shared_ptr<const PlayerBotTopologyReachability> reachabilityFrom(
 		    const Position& start, bool canUseRope = true, bool canUseShovel = true,
 		    uint32_t playerLevel = std::numeric_limits<uint32_t>::max()) const;
+		std::shared_ptr<const PlayerBotTopologyReachability> reverseReachabilityTo(
+		    const Position& target, bool canUseRope = true, bool canUseShovel = true,
+		    uint32_t playerLevel = std::numeric_limits<uint32_t>::max()) const;
 		bool reachable(const PlayerBotTopologyReachability& reachability, const Position& destination) const;
 		const std::vector<PlayerBotTopologyPortal>& portals() const { return topologyPortals; }
 		size_t tileCount() const { return graph_ ? graph_->walkNodes.size() : 0; }
@@ -302,6 +305,7 @@ class PlayerBotTopology
 		void synchronizeShortcuts() const;
 		void syncShovelCache() const;
 		void buildPortalEndpointIndex();
+		void buildReverseComponentEdges();
 		mutable PlayerBotShortcutIndex shortcutIndex;
 		using ComponentEdge = PlayerBotTopologyComponentEdge;
 
@@ -309,6 +313,7 @@ class PlayerBotTopology
 		std::shared_ptr<PlayerBotTopologyGraph> graph_ = std::make_shared<PlayerBotTopologyGraph>();
 		std::vector<uint32_t> nodeComponents;
 		std::vector<std::vector<ComponentEdge>> componentEdges;
+		std::vector<std::vector<ComponentEdge>> reverseComponentEdges;
 		mutable PlayerBotRouteChanges::TileSet shovelTiles_;
 		mutable std::unordered_map<uint64_t, uint16_t> shovelLiveItemId_;
 		mutable uint64_t shovelEpoch_ = std::numeric_limits<uint64_t>::max();
@@ -318,6 +323,8 @@ class PlayerBotTopology
 		mutable uint64_t routeCacheShovelVersion_ = 0;
 		mutable std::map<std::tuple<uint32_t, bool, bool, uint32_t>,
 		                 std::weak_ptr<const PlayerBotTopologyReachability>> reachabilityCache;
+		mutable std::map<std::tuple<uint32_t, bool, bool, uint32_t>,
+		                 std::weak_ptr<const PlayerBotTopologyReachability>> reverseReachabilityCache;
 		mutable std::map<std::tuple<uint32_t, bool, bool, uint32_t>,
 		                 std::shared_ptr<const PlayerBotTopologyDistances>> distancesCache;
 		mutable std::vector<HeuristicCacheEntry> heuristicToCache;

@@ -169,6 +169,7 @@ void PlayerBotTopology::invalidate()
 	graph_->generation = topologyGeneration;
 	nodeComponents.clear();
 	componentEdges.clear();
+	reverseComponentEdges.clear();
 	shovelTiles_.clear();
 	shovelLiveItemId_.clear();
 	shovelEpoch_ = std::numeric_limits<uint64_t>::max();
@@ -176,6 +177,7 @@ void PlayerBotTopology::invalidate()
 	++shovelVersion_;
 	routeCache_.clear();
 	reachabilityCache.clear();
+	reverseReachabilityCache.clear();
 	distancesCache.clear();
 	heuristicToCache.clear();
 	topologyPortals.clear();
@@ -515,8 +517,21 @@ void PlayerBotTopology::build(const Map& map)
 			componentEdges[sourceComponent].push_back({destinationComponent, edge.portal});
 		}
 	}
+	buildReverseComponentEdges();
 	buildPortalEndpointIndex();
 	synchronizeShortcuts();
+}
+
+void PlayerBotTopology::buildReverseComponentEdges()
+{
+	reverseComponentEdges.assign(components, {});
+	for (uint32_t source = 0; source < components && source < componentEdges.size(); ++source) {
+		for (const ComponentEdge& edge : componentEdges[source]) {
+			if (edge.destination < components) {
+				reverseComponentEdges[edge.destination].push_back({source, edge.portal});
+			}
+		}
+	}
 }
 
 void PlayerBotTopology::synchronizeShortcuts() const
@@ -802,6 +817,50 @@ std::shared_ptr<const PlayerBotTopologyReachability> PlayerBotTopology::reachabi
 		}
 	}
 	if (canUseShovel) reachabilityCache.emplace(key, result);
+	return result;
+}
+
+std::shared_ptr<const PlayerBotTopologyReachability> PlayerBotTopology::reverseReachabilityTo(
+	const Position& target, bool canUseRope, bool canUseShovel, uint32_t playerLevel) const
+{
+	const auto& walkNodes = graph_->walkNodes;
+	const auto targetNode = walkNodes.find(positionKey(target));
+	if (targetNode == walkNodes.end()) return {};
+	const uint32_t targetComponent = nodeComponents[targetNode->second];
+	const auto key = std::make_tuple(targetComponent, canUseRope, canUseShovel, playerLevel);
+	if (canUseShovel) {
+		if (auto found = reverseReachabilityCache.find(key); found != reverseReachabilityCache.end()) {
+			if (auto cached = found->second.lock()) return cached;
+			reverseReachabilityCache.erase(found);
+		}
+	}
+	constexpr size_t maximumReachabilityCacheEntries = 512;
+	if (reverseReachabilityCache.size() >= maximumReachabilityCacheEntries) {
+		for (auto it = reverseReachabilityCache.begin(); it != reverseReachabilityCache.end();) {
+			if (it->second.expired()) it = reverseReachabilityCache.erase(it);
+			else ++it;
+		}
+		if (reverseReachabilityCache.size() >= maximumReachabilityCacheEntries) {
+			reverseReachabilityCache.erase(reverseReachabilityCache.begin());
+		}
+	}
+	auto result = std::make_shared<PlayerBotTopologyReachability>();
+	result->generation = topologyGeneration;
+	result->components.assign(components, 0);
+	std::queue<uint32_t> open;
+	result->components[targetComponent] = 1;
+	open.push(targetComponent);
+	while (!open.empty()) {
+		const uint32_t current = open.front();
+		open.pop();
+		for (const ComponentEdge& edge : reverseComponentEdges[current]) {
+			if (!canTraversePortal(liveMap, edge.portal, canUseRope, canUseShovel) ||
+			    edge.portal.minimumLevel > playerLevel || result->components[edge.destination]) continue;
+			result->components[edge.destination] = 1;
+			open.push(edge.destination);
+		}
+	}
+	if (canUseShovel) reverseReachabilityCache.emplace(key, result);
 	return result;
 }
 
@@ -1406,6 +1465,7 @@ bool PlayerBotTopology::loadCache(const Map& map, const std::string& cachePath, 
 	graph_->edges = std::move(snapshot.edges);
 	componentEdges = std::move(snapshot.componentEdges);
 	topologyPortals = std::move(snapshot.topologyPortals);
+	buildReverseComponentEdges();
 	buildPortalEndpointIndex();
 	synchronizeShortcuts();
 	return true;

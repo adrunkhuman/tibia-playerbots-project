@@ -1075,6 +1075,10 @@ namespace {
 			const CachedSpawnBlock& spawn = huntAtlas.spawns[member];
 			const auto approach = nearestApproach(player, profile, spawn.position, memberDistances, &dangerSampler);
 			if (!approach) continue;
+			if (locallyReachable && planningProfile.originReturnReachability &&
+			    !PlayerBotTopology::instance().reachable(*planningProfile.originReturnReachability, *approach)) {
+				continue;
+			}
 			reachableMembers.insert(member);
 			region.patrolPoints.push_back(*approach);
 			PlayerBotReplenishmentPoint point{spawn.position, *approach, 0, spawn.interval / 1000.0, true};
@@ -1251,6 +1255,8 @@ namespace {
 				if (!arrival.topologyReachability) continue;
 				for (const Position& patrolPoint : region.patrolPoints) {
 					if (!PlayerBotTopology::instance().reachable(*arrival.topologyReachability, patrolPoint)) continue;
+					if (arrival.returnReachability &&
+					    !PlayerBotTopology::instance().reachable(*arrival.returnReachability, patrolPoint)) continue;
 					const uint32_t localSteps = Position::getDistanceX(arrival.position, patrolPoint) +
 					                            Position::getDistanceY(arrival.position, patrolPoint) +
 					                            Position::getDistanceZ(arrival.position, patrolPoint) * 20;

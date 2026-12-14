@@ -2059,16 +2059,20 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 			const auto topologyStarted = std::chrono::steady_clock::now();
 			std::shared_ptr<const PlayerBotTopologyDistances> topologyDistances;
 			std::shared_ptr<const PlayerBotTopologyReachability> topologyReachability;
+			std::shared_ptr<const PlayerBotTopologyReachability> originReturnReachability;
 			if (PlayerBotTopology::instance().walkComponent(player.getPosition())) {
 				topologyDistances = PlayerBotTopology::instance().cachedDistancesFrom(
 				    player.getPosition(), input.player.canUseRope, input.player.canUseShovel, player.getLevel());
 				topologyReachability = PlayerBotTopology::instance().reachabilityFrom(
+				    player.getPosition(), input.player.canUseRope, input.player.canUseShovel, player.getLevel());
+				originReturnReachability = PlayerBotTopology::instance().reverseReachabilityTo(
 				    player.getPosition(), input.player.canUseRope, input.player.canUseShovel, player.getLevel());
 			}
 			const uint64_t topologyTimeUs = std::chrono::duration_cast<std::chrono::microseconds>(
 			    std::chrono::steady_clock::now() - topologyStarted).count();
 			PlayerBotHuntRegionScan scan = planner.beginScan(player, topologyDistances.get());
 			auto profile = huntPlanningFacts(player, huntCombatProfile(player));
+			profile.originReturnReachability = originReturnReachability;
 			profile.cashPressure = playerBotHuntCashPressure(input.player.funds);
 			const uint32_t healthPrice = cheapestShopPrice(player, recoveryPotionItemId(player.getVocationId()));
 			profile.healthPotionUnitPrice = healthPrice == UINT32_MAX ? 0 : healthPrice;
@@ -2111,6 +2115,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 				}
 				if (!alternatives.empty()) {
 					profile = std::move(alternatives.front());
+					profile.originReturnReachability = originReturnReachability;
 					alternatives.erase(alternatives.begin());
 					profile.recoveryAlternatives = std::move(alternatives);
 				}
@@ -2166,6 +2171,8 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 			}
 			if (best) {
 				best->topologyReachability = PlayerBotTopology::instance().reachabilityFrom(
+				    best->position, work.canUseRope, work.canUseShovel, work.playerLevel);
+				best->returnReachability = PlayerBotTopology::instance().reverseReachabilityTo(
 				    best->position, work.canUseRope, work.canUseShovel, work.playerLevel);
 			}
 			observations.push_back({work.offerIndex, std::move(best)});
@@ -2746,6 +2753,7 @@ const char* PlayerBotController::continueHuntPatrolTrip(Player& player, const Po
 	if (trip.destination != destination || trip.returnDestination != huntReturnDestination ||
 	    trip.variant != huntReturnCoverageVariantId) return "trip_changed";
 	if (trip.continuations >= maximumPatrolTripContinuations) return "continuation_limit";
+	if (trip.continuationOrigins.count(currentPosition)) return "continuation_oscillation";
 	// Return coverage is the cached return validation; its context tracks level,
 	// tools, topology and NPC generations.
 	if (!huntReturnCoverage.covers(huntReturnCoverageVariantId, PlayerBotHuntRegionPlanner::getCacheRevision(),
@@ -2767,6 +2775,7 @@ const char* PlayerBotController::continueHuntPatrolTrip(Player& player, const Po
 	         playerBotNavigationLocalRiskVerdict(riskProfile, leg.metrics) == PlayerBotNavigationRiskVerdict::Rejected) ?
 	        "leg_unsafe" : nullptr;
 	if (rejection) return rejection;
+	trip.continuationOrigins.insert(currentPosition);
 	++trip.continuations;
 	std::ostringstream fields;
 	fields << "\"result\":\"patrol_leg_continued\",\"destination\":" << positionJson(destination)
@@ -3074,9 +3083,13 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		}
 		if (failure.routeUnavailable && failure.plan.attempted) huntReturnCoverage.invalidate();
 		if (fixtureDriver.navigationRecovery(failure.routeUnavailable).pause) navigationRuntime.clearBlockedPositions();
+		const bool provedTopologyUnreachable = failure.routeUnavailable && failure.plan.attempted &&
+		    failure.plan.result == PlayerBotNavigationResult::Unreachable && failure.plan.expandedNodes == 0;
 		const PlayerBotHuntPatrolOutcome recovery = huntCoordinator.observeHuntPatrolNavigation(failure, now,
-			maximumRepeatedNavigationStepFailures, failure.routeUnsafe ? 1 : maximumPatrolRouteFailures);
+			maximumRepeatedNavigationStepFailures,
+			(failure.routeUnsafe || provedTopologyUnreachable) ? 1 : maximumPatrolRouteFailures);
 		if (recovery.planningIncompleteAttempts != 0) {
+			huntPatrolPreflightBlockedPositions.clear();
 			emit("hunt_region_patrol", currentPosition,
 			     std::string("\"result\":\"") +
 			         (recovery.command == PlayerBotHuntPatrolCommand::PlanningIncomplete ? "deferred" : "retry") +
@@ -3180,7 +3193,12 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		// The sliced engine watches its pending leg. Also protect the completed
 		// outbound leg while return validation yields, including paid NPC anchors.
 		auto routeFacts = [&] {
-			const auto combat = huntCombatProfile(*player);
+			auto factsPlayer = PlayerBotEquipmentAdapter::player(*player);
+			// getDefenseFactor() changes briefly after an attack; do not restart
+			// patrol preflight when that transient expires between outbound and return.
+			factsPlayer.defenseFactor = 1.0f;
+			const auto combat = PlayerBotEquipmentPolicy().combatProfile(
+			    factsPlayer, PlayerBotEquipmentAdapter::loadout(*player));
 			std::ostringstream facts;
 			facts.precision(17);
 			facts << combat.level << ':' << combat.maximumHealth << ':' << combat.armor << ':' << combat.defense
@@ -3272,6 +3290,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			request.sequence = validateReturn ? 1 : 0;
 			request.from = routeStart;
 			request.to = routeDestination;
+			request.walkingOnly = !validateReturn && !inTransit;
 			request.preferSafeWalking = validateReturn || playerBotNavigationDistance(routeStart, routeDestination) <= 128;
 			PlayerBotHuntRouteTiming timing;
 			PlayerBotNavigationRoutePlan walking;
@@ -3338,8 +3357,8 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 						preflight = planCompleteNavigationRoute(*player, routeStart, routeDestination, blockedPositions);
 						search.outboundOffers.clear();
 					}
-				} else if (avoidBlockers && paid == preflight.steps.end()) {
-					// The engine's walk may cross a known blocker; replan it around them.
+				} else if (avoidBlockers && paid == preflight.steps.end() && crossesBlocker(preflight.steps)) {
+					// The engine's walk crosses a known blocker; replan it around them.
 					preflightSource = "blocked_position_walk";
 					preflight = planCompleteNavigationRoute(*player, routeStart, routeDestination, blockedPositions);
 				}
