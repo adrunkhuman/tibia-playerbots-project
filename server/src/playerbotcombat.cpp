@@ -242,10 +242,12 @@ namespace {
 		profile.equipmentItemIds = loadout.itemIds;
 		facts.defenseFactor = 1.0f;
 		profile.supplyCapabilityDefense = policy.combatProfile(facts, loadout).defense;
-		// Emergency healing is available, but cannot subsidize an income proof.
-		profile.lightHealingLegal = profile.supply.spellLegal = false;
+		// Paid health potions cannot subsidize an income proof, but free spell
+		// healing from existing mana / passive regeneration is sustainable unless
+		// a wand/rod loadout already claims that mana pool for shot demand.
 		profile.potionCount = profile.supply.potions = 0;
 		const double manaRegenPerSecond = sustainedManaRegenPerSecond(player, profile);
+		profile.supply.wandManaConsumer = false;
 		profile.supply.kinds.clear();
 		for (slots_t hand : {CONST_SLOT_RIGHT, CONST_SLOT_LEFT}) {
 			const auto& weapon = loadout.items[hand];
@@ -262,6 +264,9 @@ namespace {
 				    static_cast<const Cylinder&>(player).getItemTypeCount(playerBotManaPotionItemId), 0, {},
 				    playerBotWandManaDemand(weapon.wandManaCost, interval, manaRegenPerSecond)});
 			}
+		}
+		if (profile.supply.wandManaConsumer) {
+			profile.lightHealingLegal = profile.supply.spellLegal = false;
 		}
 		return profile;
 	}
