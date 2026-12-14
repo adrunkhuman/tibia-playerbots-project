@@ -212,10 +212,11 @@ bool PlayerBotController::ensureCombatReady(Player* player, const Position& posi
 	const PlayerBotEquipmentPlayerSnapshot playerFacts = PlayerBotEquipmentAdapter::player(*player);
 	const EquipmentLoadout loadout = PlayerBotEquipmentAdapter::loadout(*player);
 	if (recoveryEquipment || recoveryWeaponPlanning ||
-	    (supplyRecovery.active() && fixtureDriver.huntObservation().selectRegion && !equipmentPolicy.weaponReady(playerFacts, loadout) &&
+	    (supplyRecovery.active() && fixtureDriver.huntObservation().selectRegion &&
+	     (!equipmentPolicy.weaponReady(playerFacts, loadout) || !equipmentPolicy.armorReady(playerFacts, loadout)) &&
 	     !PlayerBotEquipmentAdapter::findCarriedUpgrade(equipmentPolicy, *player, carriedUpgrade, upgrade))) {
 		const auto input = equipmentReadinessInput(*player);
-		if (equipmentPolicy.armorReady(playerFacts, loadout) && input.backpackReady &&
+		if (input.backpackReady &&
 		    (!requireCapacity || input.effectiveFreeCapacity >= input.minimumFreeCapacity)) {
 			if (recoveryEquipment && huntCoordinator.huntActive() && !recoveryEquipment->switching &&
 			    (loadout.itemIds[CONST_SLOT_LEFT] != recoveryEquipment->target.itemIds[CONST_SLOT_LEFT] ||
@@ -304,9 +305,10 @@ bool PlayerBotController::ensureCombatReady(Player* player, const Position& posi
 			schedule(navigationInterval);
 			return false;
 		}
-		if (readiness.recovery == "acquire_weapon" && fixtureDriver.huntObservation().selectRegion &&
-		    equipmentPolicy.armorReady(playerFacts, loadout) && readinessInput.backpackReady) {
-			enterSupplyRecovery(position, funds, UINT64_MAX, "normal_weapon_unfunded");
+		if ((readiness.recovery == "acquire_weapon" || readiness.recovery == "acquire_armor") &&
+		    fixtureDriver.huntObservation().selectRegion && readinessInput.backpackReady) {
+			enterSupplyRecovery(position, funds, UINT64_MAX,
+			    readiness.recovery == "acquire_weapon" ? "normal_weapon_unfunded" : "normal_armor_unfunded");
 			recoveryWeaponPlanning = true;
 			return true; // Permission to plan, not to execute without a proved outing.
 		}

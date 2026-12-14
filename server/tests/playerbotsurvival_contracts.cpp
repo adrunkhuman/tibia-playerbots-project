@@ -734,6 +734,32 @@ void recoveryOutingSurvival()
 	PlayerBotSurvivalRuntime wounded;
 	expectHealingSpell(wounded, wounded.decideHealing(state, now));
 }
+void departureHealthCooldownWaitsForSpell()
+{
+	// Peaceful departure health preparation with 0 potions must wait out a
+	// castable healing spell's cooldown instead of emitting InterruptForService.
+	auto state = snapshot();
+	state.health = 177;
+	state.healthMaximum = 235;
+	state.mana = 77;
+	state.manaMaximum = 335;
+	state.potionCount = 0;
+	state.departureHealthTarget = 188;
+	state.healingExhausted = true;
+	PlayerBotSurvivalRuntime runtime;
+	assert(runtime.decideHealing(state, now).type == Command::Wait);
+
+	state.healingExhausted = false;
+	expectHealingSpell(runtime, runtime.decideHealing(state, now));
+
+	// Without mana for the healing spell and with 0 potions, still interrupt.
+	state.mana = 0;
+	state.manaPotionCount = 0;
+	state.healingExhausted = true;
+	PlayerBotSurvivalRuntime noMana;
+	const auto interrupted = noMana.decideHealing(state, now);
+	assert(interrupted.type == Command::InterruptForService && interrupted.reason == "healing_supply_missing");
+}
 void mageManaAndElementalStrikes()
 {
 	// Wand mana cost triggers mana potion top-up even before healing spells are learned.
@@ -792,6 +818,7 @@ int main()
 {
 	foodDurationBounds();
 	recoveryOutingSurvival();
+	departureHealthCooldownWaitsForSpell();
 	mageManaAndElementalStrikes();
 	spellFirstAndCriticalOverride();
 	percentageBoundaries();

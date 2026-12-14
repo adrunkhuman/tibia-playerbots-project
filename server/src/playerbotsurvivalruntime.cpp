@@ -203,6 +203,15 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideHealing(const PlayerBot
 		spellAttempt.potionVerification = command.potionVerification;
 		return spellAttempt;
 	}
+	// Peaceful health preparation waits out a castable healing spell's cooldown,
+	// pending verification, or retry delay instead of falling through to potions
+	// or aborting preparation with healing_supply_missing.
+	if (!snapshot.combatActive && !critical && snapshot.departureHealthTarget != 0 &&
+	    preferredHealingSpell(snapshot, true, true) != nullptr &&
+	    (spellAttempt.reason.empty() || spellAttempt.reason == "cooldown")) {
+		command.type = PlayerBotSurvivalCommandType::Wait;
+		return command;
+	}
 	// Reevaluate each turn: peaceful mana-assisted healing is not a promise to
 	// cast next turn if combat starts or health becomes critical.
 	if (spellAttempt.reason == "insufficient_mana_reserve" && !purchasingManaPotions &&

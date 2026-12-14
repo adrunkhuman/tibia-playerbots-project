@@ -6362,12 +6362,51 @@ void recoveryThrowingReplenishAndHealthPreparationContracts()
 	assert(!playerBotHuntCandidateCanBeatValidated(routeCandidates[0], executable));
 }
 
+void recoverySpellHealingAdmitsZeroPotionOuting()
+{
+	// A broke recovery outing with 0 health potions cannot afford paid potion
+	// subsidies, but free Light Healing from existing mana still covers damage
+	// beyond the raw 20% HP buffer with 0 expected potions.
+	PlayerBotHuntRegion region;
+	region.supplyRecovery = true;
+	region.coinGoldPerMinute = 15.0;
+	region.experiencePerMinute = 100.0;
+	region.expectedDamagePerSecond = 2.0; // 120 HP over a 60s fight (> 45 HP raw buffer)
+	region.combatFraction = 1.0;
+	region.predictedFightSeconds = 60.0;
+	region.currentHealth = 225;
+	region.maximumHealth = 225;
+	region.availableHuntSeconds = 600;
+	region.maximumHuntSeconds = 600;
+	region.healthPotionUnitPrice = 45;
+	region.supplyProfile.potions = 0;
+	region.supplyProfile.reserve = 1;
+	region.supplyProfile.potionHealing = 125;
+	region.supplyProfile.mana = 200;
+	region.supplyProfile.maximumMana = 275;
+	region.supplyProfile.spellMana = 20;
+	region.supplyProfile.spellHealing = 25;
+	region.supplyProfile.spellInterval = 1.0;
+
+	PlayerBotHuntRegion withoutSpell = region;
+	withoutSpell.supplyProfile.spellLegal = false;
+	withoutSpell.fitSupplyWindow(1, true);
+	assert(!withoutSpell.recoverySustainable());
+
+	PlayerBotHuntRegion withFreeSpell = region;
+	withFreeSpell.supplyProfile.spellLegal = true;
+	withFreeSpell.fitSupplyWindow(1, true);
+	assert(withFreeSpell.supplyBudget.expectedPotions == 0);
+	assert(withFreeSpell.recoverySustainable());
+}
+
 int main()
 {
 	typedStockOptimisticXpContracts();
 	frozenHuntEconomicRankingContracts();
 	optimisticCoarseSupplyAdmissionContracts();
 	recoveryThrowingReplenishAndHealthPreparationContracts();
+	recoverySpellHealingAdmitsZeroPotionOuting();
 	recoveryAlternativeContracts();
 	productiveHuntTripContracts();
 	fractionalHuntEconomicsContracts();
