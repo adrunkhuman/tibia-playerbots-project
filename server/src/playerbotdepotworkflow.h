@@ -41,6 +41,59 @@ inline bool playerBotDepotForcedPaidFallbackAllowed(uint64_t funds, uint64_t far
 	const uint64_t postFareReserve = std::max<uint64_t>(fare, recoveryReserve);
 	return funds >= fare && (funds - fare) >= postFareReserve;
 }
+
+enum class PlayerBotDepotCapacityRecoveryTier : uint8_t {
+	Unsellable = 0,
+	Food = 1,
+	BackpackSupply = 2,
+	SlottedSupply = 3,
+};
+
+struct PlayerBotDepotCapacityRecoveryCandidate {
+	PlayerBotDepotCapacityRecoveryTier tier = PlayerBotDepotCapacityRecoveryTier::BackpackSupply;
+	uint32_t unitWeight = 0;
+	uint32_t stackCount = 0;
+	uint32_t carriedCount = 0;
+	uint32_t mandatoryFloor = 0;
+};
+
+struct PlayerBotDepotCapacityRecoverySelection {
+	static constexpr size_t npos = static_cast<size_t>(-1);
+	size_t index = npos;
+	uint8_t count = 0;
+	bool found() const { return index != npos && count != 0; }
+};
+
+// When ordinary loot is already deposited and free capacity is still below
+// returnCapacityThreshold, shed only enough unsellable cargo, food, or optional
+// supply stock above its mandatory floor to recover capacity without breaking readiness.
+inline PlayerBotDepotCapacityRecoverySelection playerBotSelectDepotCapacityRecovery(
+	uint32_t capacityDeficit, const std::vector<PlayerBotDepotCapacityRecoveryCandidate>& candidates)
+{
+	PlayerBotDepotCapacityRecoverySelection best;
+	if (capacityDeficit == 0) return best;
+	uint8_t bestPriority = 255;
+	uint32_t bestUnitWeight = 0;
+	for (size_t index = 0; index < candidates.size(); ++index) {
+		const auto& candidate = candidates[index];
+		if (candidate.unitWeight == 0 || candidate.stackCount == 0 || candidate.carriedCount <= candidate.mandatoryFloor) {
+			continue;
+		}
+		const uint32_t surplus = candidate.carriedCount - candidate.mandatoryFloor;
+		const uint32_t movable = std::min<uint32_t>(std::min<uint32_t>(candidate.stackCount, surplus), 255u);
+		const uint32_t unitsNeeded = (capacityDeficit - 1) / candidate.unitWeight + 1;
+		const uint8_t depositCount = static_cast<uint8_t>(std::min<uint32_t>(movable, unitsNeeded));
+		if (depositCount == 0) continue;
+		const uint8_t priority = static_cast<uint8_t>(candidate.tier);
+		if (!best.found() || priority < bestPriority ||
+		    (priority == bestPriority && candidate.unitWeight > bestUnitWeight)) {
+			best = {index, depositCount};
+			bestPriority = priority;
+			bestUnitWeight = candidate.unitWeight;
+		}
+	}
+	return best;
+}
 enum class PlayerBotDepotActionResult : uint8_t {
 	None,
 	SelectedLockerUnavailable,
