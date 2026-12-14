@@ -705,7 +705,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		bool recoveryEquipmentProtected(uint16_t itemId) const;
 		bool recoveryLoadoutSpace(const Player& player, const EquipmentLoadout& target) const;
 		void processRecoveryEquipment(Player& player, const Position& position);
-		bool restoreRecoveryEquipment(Player& player, const Position& position);
+		bool restoreRecoveryEquipment(Player& player, const Position& position, bool evaluateAttempt = true);
 		PlayerBotSupplyStocks activeHuntStocks(const Player& player) const;
 		PlayerBotSupplyRecoveryState supplyRecovery;
 		std::optional<PlayerBotNavigationRiskProfile> navigationPlanningRisk;

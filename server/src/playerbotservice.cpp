@@ -1281,7 +1281,8 @@ uint32_t PlayerBotController::serviceDistance(const Position& from, const Servic
 
 void PlayerBotController::processService(Player* player, const Position& currentPosition)
 {
-	if (restoreRecoveryEquipment(*player, currentPosition)) return;
+	// Do not score recovery progress before carried loot is sold and banked.
+	if (restoreRecoveryEquipment(*player, currentPosition, false)) return;
 	const PlayerBotServiceSnapshot service = serviceWorkflow.snapshot();
 	const bool preparationPurchase = serviceWorkflow.intent() == PlayerBotServiceIntent::PreparationPurchase;
 	const bool localSaleService = serviceWorkflow.intent() == PlayerBotServiceIntent::ResupplyWithLocalSale;
