@@ -379,7 +379,7 @@ std::vector<PlayerBotEquipmentLoadout> PlayerBotEquipmentPolicy::recoveryLoadout
 	const std::vector<PlayerBotEquipmentItemSnapshot>& carried) const
 {
 	std::vector<PlayerBotEquipmentLoadout> result;
-	if (!managesEquipment(player) || !armorReady(player, current)) return result;
+	if (!managesEquipment(player)) return result;
 	auto legal = [&](const auto& item) { return item.itemId == 0 || isLegalEquipmentItem(player, item); };
 	auto supported = [&](const auto& item) {
 		return legal(item) && !launcher(item) && !item.consumingCharges &&

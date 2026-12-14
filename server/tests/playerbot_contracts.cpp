@@ -498,7 +498,8 @@ void preparationContracts()
 	const auto restCandidates = playerBotPreparationRestPositions(basement,
 	    [&](const Position& candidate) { return candidate == upstairsRest; });
 	assert(restCandidates == std::vector<Position>{upstairsRest});
-	assert(!playerBotPreparationProviderInRange(basement, Position(133, 100, 7)));
+	assert(playerBotPreparationProviderInRange(basement, Position(136, 100, 7)));
+	assert(!playerBotPreparationProviderInRange(basement, Position(197, 100, 7)));
 	assert(!playerBotPreparationProviderInRange(basement, Position(100, 100, 5)));
 	const auto boundedRest = playerBotPreparationRestPositions(Position(0, 0, 0), [](const Position&) { return true; });
 	assert(boundedRest.size() == 512);
@@ -5504,6 +5505,15 @@ void recoveryAlternativeContracts()
 	const auto mirroredChoices = equipment.recoveryLoadouts(player, mirrored, {sword});
 	assert(mirroredChoices[2].itemIds[CONST_SLOT_RIGHT] == sword.itemId &&
 	       mirroredChoices[2].itemIds[CONST_SLOT_LEFT] == shield.itemId);
+	// A broke bot that lost its armor can still generate a fists recovery loadout.
+	auto armorless = normal;
+	armorless.items[CONST_SLOT_ARMOR] = {};
+	armorless.itemIds[CONST_SLOT_ARMOR] = 0;
+	const auto armorlessChoices = equipment.recoveryLoadouts(player, armorless, {});
+	assert(!armorlessChoices.empty());
+	assert(std::any_of(armorlessChoices.begin(), armorlessChoices.end(), [&](const auto& choice) {
+		return choice.itemIds[CONST_SLOT_LEFT] == 0 && choice.itemIds[CONST_SLOT_RIGHT] == shield.itemId;
+	}));
 	assert(equipment.weaponReady(player, normal));
 	assert(!equipment.weaponReady(player, loadouts[1]) && !equipment.weaponReady(player, loadouts[2]));
 	assert(!equipment.isStyleWeapon(player, sword)); // no global Paladin policy bypass

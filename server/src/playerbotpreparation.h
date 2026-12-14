@@ -27,7 +27,7 @@ enum class PlayerBotPreparationOption { None, RestoreHealth, Regenerate, BuyFood
 inline bool playerBotPreparationProviderInRange(const Position& from, const Position& provider)
 {
 	return Position::getDistanceZ(from, provider) <= 2 &&
-	       std::max(Position::getDistanceX(from, provider), Position::getDistanceY(from, provider)) <= 32;
+	       std::max(Position::getDistanceX(from, provider), Position::getDistanceY(from, provider)) <= 96;
 }
 
 template<class SafeRest>
