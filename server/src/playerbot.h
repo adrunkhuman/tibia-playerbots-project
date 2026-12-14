@@ -73,6 +73,7 @@ class PlayerBotManager
 		bool announcementsEnabled(uint32_t playerGuid) const;
 		void onDeath(const Player& player, const Creature* killer, const Creature* mostDamageKiller);
 		void onDeathComplete(const Player& player);
+		bool requestStaminaRest(Player& player, uint32_t delaySeconds, uint16_t targetStaminaMinutes);
 		void onHealthDrain(const Player& player, uint32_t damage);
 		void onLevelRestoration(const Player& player, uint32_t health, uint32_t mana);
 		void onCombatDamage(Creature* attacker, const Creature& target, uint32_t damage);
@@ -108,6 +109,8 @@ class PlayerBotManager
 		                      const char* status, const Position& position, const std::string& fields = {}) const;
 		void scheduleRecovery(const RecordPtr& record, uint32_t delay, uint32_t relogAttempt);
 		void recover(uint32_t guid, uint64_t generation, uint32_t relogAttempt);
+		void finalizeStaminaRestLogout(uint32_t guid, uint64_t generation, uint32_t delayMs);
+		void wakeFromStaminaRest(uint32_t guid, uint64_t generation, uint32_t relogAttempt);
 		void finalizeAbandonedDeath(uint32_t guid, uint64_t generation);
 		void emitLifecycle(const Record& record, const char* status, const Position& position,
 		                   const std::string& fields = {}) const;
