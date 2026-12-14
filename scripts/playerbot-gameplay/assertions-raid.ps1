@@ -131,6 +131,41 @@ function Assert-RaidTrappedEvents {
     }
 }
 
+function Assert-RaidUnarmedEscapeEvents {
+    param([string]$Logs)
+
+    if ($Logs -match 'RAID_FIXTURE_FAILED' -or $Logs -notmatch 'PLAYERBOT_GAMEPLAY_TEST RAID_UNARMED_ESCAPE_PASS') {
+        throw 'Unarmed raid escape lacks a successful independent position verifier.'
+    }
+    $events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
+    $phaseOrder = @('start', 'activated', 'spawned', 'escaped', 'removed')
+    $phases = @{}
+    $escape = $null
+    foreach ($e in $events) {
+        if ($e.bot -and $e.bot -ne 'Bot One') { throw 'Raid fixture must seed only Bot One.' }
+        if ($e.event -eq 'lifecycle' -and $e.status -eq 'dead') { throw 'Unarmed raid escape caused a death.' }
+        if ($e.event -eq 'terminal') { throw "Raid controller stopped unexpectedly: $($e.reason)" }
+        if ($e.event -eq 'raid_fixture') {
+            if ($e.phase -eq 'withdrew') { continue }
+            if ($e.scenario -ne 'raid_unarmed_escape' -or $e.source -ne 'lua_position_verifier' -or
+                $phases.Count -ge $phaseOrder.Count -or $e.phase -ne $phaseOrder[$phases.Count]) {
+                throw 'Raid position evidence is missing, duplicated, or out of order.'
+            }
+            $phases[$e.phase] = $e
+        }
+        if ($e.event -eq 'travel_safety' -and $e.action -eq 'escape' -and $e.reason -eq 'no_lower_exposure') {
+            if ($phases.ContainsKey('activated') -and -not $phases.ContainsKey('escaped') -and -not $escape) { $escape = $e }
+        }
+    }
+    if ($phases.Count -ne $phaseOrder.Count -or -not $escape) {
+        throw 'Unarmed raid escape requires plateau activation, an escape route decision, exit past the plateau, and clean removal.'
+    }
+    if ([double]$escape.danger -le 0.08 -or [int]$escape.steps -lt 1 -or
+        ($phases.escaped.x -ge 60165 -and $phases.escaped.x -le 60176)) {
+        throw 'Unarmed raid escape did not exit the uniform-danger plateau via escape routing.'
+    }
+}
+
 function Assert-BridgeRouteEvents {
     param([string]$Logs)
 

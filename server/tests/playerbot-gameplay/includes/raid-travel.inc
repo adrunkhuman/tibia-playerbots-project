@@ -1,6 +1,6 @@
 local F = PlayerbotGameplayFixture
 local mode = os.getenv("PLAYERBOT_GAMEPLAY_MODE")
-if mode ~= "raid_travel" and mode ~= "raid_recovery" and mode ~= "raid_trapped" then return end
+if mode ~= "raid_travel" and mode ~= "raid_recovery" and mode ~= "raid_trapped" and mode ~= "raid_unarmed_escape" then return end
 
 -- Use a unique fixture species: Lua scripts load before XML monsters, so a
 -- native name would let later XML loading overwrite this normalization. One
@@ -88,6 +88,12 @@ function F.setupRaidTravel(player)
         check(tile and Game.createItem(4526, 1, p) and tile:isWalkable(), "raid runway ground failed")
     end
     check(player:teleportTo(start) and player:setHealth(player:getMaxHealth()), "raid runway entry failed")
+    if mode == "raid_unarmed_escape" then
+        for _, slot in ipairs({CONST_SLOT_LEFT, CONST_SLOT_RIGHT}) do
+            local item = player:getSlotItem(slot)
+            if item and item:getId() ~= 2530 then item:remove() end
+        end
+    end
     player:removeCondition(CONDITION_MANASHIELD)
     check(player:registerEvent("PlayerbotRaidFixtureDeath"), "raid death observer registration failed")
     observation = {playerId = player:getId(), startedAt = os.mtime(), deaths = 0}
@@ -117,7 +123,8 @@ function F.measureRaidTravel()
         -- loads this named raid from fixture XML; Lua never creates the wolf.
         o.activated = true
         o.activationX, o.activationAt = p.x, now
-        check(Game.startRaid("Playerbot Travel Safety") == RETURNVALUE_NOERROR, "real raid activation failed")
+        local raidName = mode == "raid_unarmed_escape" and "Playerbot Travel Safety Plateau" or "Playerbot Travel Safety"
+        check(Game.startRaid(raidName) == RETURNVALUE_NOERROR, "real raid activation failed")
         evidence(player, "activated", ',"spawn_x":' .. spawn.x .. ',"spawn_y":' .. spawn.y .. ',"spawn_z":' .. spawn.z)
     end
     if o.activated and not o.withdrew then o.peakX = math.max(o.peakX or p.x, p.x) end
@@ -152,10 +159,20 @@ function F.measureRaidTravel()
                 addEvent(F.measureRaidTravel, 100)
                 return
             end
-            if mode ~= "raid_trapped" then
+            if mode ~= "raid_trapped" and mode ~= "raid_unarmed_escape" then
                 o.guardStartedAt = now
                 o.guardPreviousPosition = p
             end
+        end
+        if mode == "raid_unarmed_escape" and (p.x < 60165 or p.x > 60176) then
+            evidence(player, "escaped", ',"target_id":' .. o.monsterId)
+            check(wolf:remove() and not Monster(o.monsterId), "controlled wolf removal failed")
+            o.removed = true
+            o.done = true
+            evidence(player, "removed", ',"target_id":' .. o.monsterId)
+            print("PLAYERBOT_GAMEPLAY_TEST " .. mode:upper() .. "_PASS")
+            io.stdout:flush()
+            return
         end
         if mode == "raid_trapped" and o.withdrew and p.x == start.x then
             -- Pass on the bot's own attack, not on wolf damage: life drain heals it.
