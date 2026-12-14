@@ -5400,6 +5400,41 @@ void recoveryAlternativeContracts()
 	assert(playerBotDepotUpgradeAction(true, true, true, true, false) == DepotUpgrade::None); // full bag must not evict melee
 	assert(playerBotDepotUpgradeAction(false, true, true, true, true) == DepotUpgrade::None); // protected fallback
 
+	using CapTier = PlayerBotDepotCapacityRecoveryTier;
+	assert(!playerBotSelectDepotCapacityRecovery(0, {{CapTier::Food, 2000, 2, 2, 0}}).found());
+	// Prefer unsellable cargo over food, backpack supplies, and slotted supplies.
+	const auto pickUnsellable = playerBotSelectDepotCapacityRecovery(1500, {
+		{CapTier::SlottedSupply, 2000, 7, 7, 3},
+		{CapTier::Food, 2000, 2, 2, 0},
+		{CapTier::Unsellable, 360, 10, 10, 0}, // e.g. small stones
+	});
+	assert(pickUnsellable.found() && pickUnsellable.index == 2 && pickUnsellable.count == 5);
+	// Without unsellable cargo, prefer food over backpack supplies and slotted supplies.
+	const auto pickFood = playerBotSelectDepotCapacityRecovery(1500, {
+		{CapTier::SlottedSupply, 2000, 7, 7, 3},   // wielded spears
+		{CapTier::BackpackSupply, 270, 20, 20, 2}, // backpack mana potions
+		{CapTier::Food, 1300, 2, 2, 0},            // backpack meat
+		{CapTier::Food, 2000, 2, 2, 0},            // backpack ham (heavier tie-break)
+	});
+	assert(pickFood.found() && pickFood.index == 3 && pickFood.count == 1);
+	// Without food, prefer backpack surplus supplies over slotted supplies.
+	const auto pickBackpackSupply = playerBotSelectDepotCapacityRecovery(500, {
+		{CapTier::SlottedSupply, 2000, 7, 7, 3},
+		{CapTier::BackpackSupply, 270, 20, 20, 2},
+	});
+	assert(pickBackpackSupply.found() && pickBackpackSupply.index == 1 && pickBackpackSupply.count == 2);
+	// When only a wielded spear stack has surplus above its floor, trim only the required spears.
+	const auto pickOneSpear = playerBotSelectDepotCapacityRecovery(1500, {{CapTier::SlottedSupply, 2000, 7, 7, 3}});
+	assert(pickOneSpear.found() && pickOneSpear.index == 0 && pickOneSpear.count == 1);
+	const auto pickTwoSpears = playerBotSelectDepotCapacityRecovery(3500, {{CapTier::SlottedSupply, 2000, 7, 7, 3}});
+	assert(pickTwoSpears.found() && pickTwoSpears.index == 0 && pickTwoSpears.count == 2);
+	// Never breach mandatory floors or select weightless items.
+	assert(!playerBotSelectDepotCapacityRecovery(1500, {
+		{CapTier::SlottedSupply, 2000, 3, 3, 3},
+		{CapTier::BackpackSupply, 270, 2, 2, 2},
+		{CapTier::Food, 0, 5, 5, 0},
+	}).found());
+
 	using Progress = PlayerBotRecoveryProgressResult;
 	PlayerBotRecoveryProgressBudget progress;
 	progress.enter(18); // normal three-spear target, one owned, no funds

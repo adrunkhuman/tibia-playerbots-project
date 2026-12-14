@@ -552,6 +552,9 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 
 		bool findDepositableItem(const Player& player, Container* container, Container*& source,
 		                         Item*& depositItem, uint8_t& count) const;
+		bool findCapacityRecoveryDeposit(const Player& player, Container* backpack, uint32_t capacityDeficit,
+		                                 Container*& source, Item*& depositItem, uint8_t& count,
+		                                 slots_t& sourceSlot, uint16_t requiredItemId = 0) const;
 		bool findDepotLocker(const Position& position, uint16_t expectedDepotId, uint16_t& lockerItemId) const;
 		bool depotApproachOccupied(const Player& player, const Position& approach) const;
 		bool discoverDepot(Player& player, const Position& currentPosition);

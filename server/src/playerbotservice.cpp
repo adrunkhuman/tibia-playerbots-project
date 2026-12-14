@@ -2313,6 +2313,85 @@ bool PlayerBotController::findDepositableItem(const Player& player, Container* c
 	return false;
 }
 
+bool PlayerBotController::findCapacityRecoveryDeposit(const Player& player, Container* backpack, uint32_t capacityDeficit,
+                                                      Container*& source, Item*& depositItem, uint8_t& count,
+                                                      slots_t& sourceSlot, uint16_t requiredItemId) const
+{
+	if (capacityDeficit == 0) return false;
+	struct Entry {
+		Container* source = nullptr;
+		Item* item = nullptr;
+		slots_t slot = CONST_SLOT_WHEREEVER;
+	};
+	std::vector<Entry> entries;
+	std::vector<PlayerBotDepotCapacityRecoveryCandidate> candidates;
+	const PlayerBotSupplyStocks stocks = supplyStocks(player);
+	auto mandatoryFloorFor = [&](uint16_t itemId, uint32_t& floor) -> bool {
+		for (const PlayerBotSupplyStock& stock : stocks) {
+			if (!stock.rule.active() || stock.rule.itemId != itemId) continue;
+			const uint32_t huntReserve = playerBotSupplyHuntReserve(
+				stock.rule.kind, stock.rule.returnThreshold, supplyRecovery.active());
+			const uint32_t readyFloor = stock.rule.kind == PlayerBotSupplyKind::HealthPotion ? huntReserve :
+			    (huntReserve == UINT32_MAX ? UINT32_MAX : huntReserve + 1);
+			floor = std::max(stock.rule.safetyFloor, readyFloor);
+			return true;
+		}
+		return false;
+	};
+	const auto playerFacts = PlayerBotEquipmentAdapter::player(player);
+	const auto currentLoadout = PlayerBotEquipmentAdapter::loadout(player);
+	auto considerItem = [&](Container* container, Item* item, slots_t slot) {
+		if (!item) return;
+		const uint16_t itemId = item->getID();
+		if ((requiredItemId != 0 && itemId != requiredItemId) || recoveryEquipmentProtected(itemId)) return;
+		const uint32_t unitWeight = Item::items[itemId].weight;
+		if (unitWeight == 0) return;
+		if (container && inventoryPolicy.isFoodItem(itemId)) {
+			entries.push_back({container, item, CONST_SLOT_WHEREEVER});
+			candidates.push_back({PlayerBotDepotCapacityRecoveryTier::Food, unitWeight, item->getItemCount(),
+			                      inventoryPolicy.inventoryItemCount(player, itemId), 0});
+			return;
+		}
+		uint32_t floor = 0;
+		if (mandatoryFloorFor(itemId, floor)) {
+			entries.push_back({container, item, slot});
+			candidates.push_back({container ? PlayerBotDepotCapacityRecoveryTier::BackpackSupply :
+			                                  PlayerBotDepotCapacityRecoveryTier::SlottedSupply,
+			                      unitWeight, item->getItemCount(),
+			                      inventoryPolicy.inventoryItemCount(player, itemId), floor});
+			return;
+		}
+		if (!container || item->getWorth() != 0 || itemId == ropeItemId || itemId == 2554) return;
+		if (equipmentPolicy.evaluateUpgrade(playerFacts, currentLoadout, PlayerBotEquipmentAdapter::item(*item)).has_value()) return;
+		entries.push_back({container, item, CONST_SLOT_WHEREEVER});
+		candidates.push_back({PlayerBotDepotCapacityRecoveryTier::Unsellable, unitWeight, item->getItemCount(),
+		                      inventoryPolicy.inventoryItemCount(player, itemId), 0});
+	};
+	std::function<void(Container*)> scanContainer = [&](Container* container) {
+		if (!container) return;
+		for (Item* item : container->getItemList()) {
+			if (Container* nested = item->getContainer()) {
+				scanContainer(nested);
+				if (nested->empty()) considerItem(container, item, CONST_SLOT_WHEREEVER);
+				continue;
+			}
+			considerItem(container, item, CONST_SLOT_WHEREEVER);
+		}
+	};
+	scanContainer(backpack);
+	for (slots_t slot : {CONST_SLOT_LEFT, CONST_SLOT_RIGHT, CONST_SLOT_AMMO}) {
+		considerItem(nullptr, player.getInventoryItem(slot), slot);
+	}
+	const auto selection = playerBotSelectDepotCapacityRecovery(capacityDeficit, candidates);
+	if (!selection.found()) return false;
+	const Entry& chosen = entries[selection.index];
+	source = chosen.source;
+	depositItem = chosen.item;
+	count = selection.count;
+	sourceSlot = chosen.slot;
+	return true;
+}
+
 bool PlayerBotController::findDepotLocker(const Position& position, uint16_t expectedDepotId, uint16_t& lockerItemId) const
 {
 	Tile* tile = g_game.map.getTile(position);
@@ -3155,8 +3234,15 @@ void PlayerBotController::processDeposit(Player* player, const Position& current
 				Item* backpackItem = player->getInventoryItem(CONST_SLOT_BACKPACK);
 				Container* backpack = backpackItem ? backpackItem->getContainer() : nullptr;
 				Container* source = nullptr;
-				if (!backpack || !findDepositableItem(*player, backpack, source, discardItem, discardableCount) ||
-				    !source || !discardItem || discardItem->getID() != move.itemId) {
+				slots_t recoverySlot = CONST_SLOT_WHEREEVER;
+				const uint32_t freeCap = inventoryPolicy.huntFreeCapacity(*player);
+				const bool foundOrdinary = backpack && findDepositableItem(*player, backpack, source, discardItem, discardableCount) &&
+				    source && discardItem && discardItem->getID() == move.itemId;
+				const bool foundRecovery = !foundOrdinary && backpack && freeCap < returnCapacityThreshold &&
+				    findCapacityRecoveryDeposit(*player, backpack, returnCapacityThreshold - freeCap,
+				        source, discardItem, discardableCount, recoverySlot, move.itemId) &&
+				    source && discardItem && discardItem->getID() == move.itemId;
+				if (!foundOrdinary && !foundRecovery) {
 					stop("depot_discard_source_unavailable", currentPosition);
 					return;
 				}
@@ -3174,8 +3260,14 @@ void PlayerBotController::processDeposit(Player* player, const Position& current
 				slots_t discardSlot = CONST_SLOT_WHEREEVER;
 				discardItem = findActionableSlottedItem(*player, move.itemId, discardSlot);
 				if (!discardItem || discardSlot != move.sourceSlot) {
-					stop("depot_discard_source_unavailable", currentPosition);
-					return;
+					Item* slotted = player->getInventoryItem(move.sourceSlot);
+					if (slotted && slotted->getID() == move.itemId && !recoveryEquipmentProtected(move.itemId)) {
+						discardItem = slotted;
+						discardSlot = move.sourceSlot;
+					} else {
+						stop("depot_discard_source_unavailable", currentPosition);
+						return;
+					}
 				}
 				discardableCount = discardItem->getItemCount();
 				g_game.internalGetPosition(discardItem, sourcePosition, sourceIndex);
@@ -3369,9 +3461,39 @@ void PlayerBotController::processDeposit(Player* player, const Position& current
 	// Also guard exceptional full-container/slotted moves, not just the
 	// ordinary backpack filter. No depot path may evict recovery-held gear.
 	if (depositItem && recoveryEquipmentProtected(depositItem->getID())) count = 0;
-	if ((!depositItem || count == 0) && inventoryPolicy.huntFreeCapacity(*player) < returnCapacityThreshold) {
-		stop("depot_capacity_not_recovered", currentPosition);
-		return;
+	const uint32_t freeCapacity = inventoryPolicy.huntFreeCapacity(*player);
+	if ((!depositItem || count == 0) && freeCapacity < returnCapacityThreshold) {
+		source = nullptr;
+		depositItem = nullptr;
+		count = 0;
+		sourceSlot = CONST_SLOT_WHEREEVER;
+		if (!findCapacityRecoveryDeposit(*player, backpack, returnCapacityThreshold - freeCapacity,
+		                                 source, depositItem, count, sourceSlot)) {
+			std::ostringstream fields;
+			fields << "\"action\":\"deposit\",\"result\":\"capacity_not_recovered\",\"free_capacity\":" << freeCapacity
+			       << ",\"threshold\":" << returnCapacityThreshold << ",\"items\":[";
+			bool first = true;
+			auto appendItem = [&](const Item& item, int32_t slot) {
+				if (!first) fields << ',';
+				first = false;
+				fields << "{\"id\":" << item.getID() << ",\"count\":" << static_cast<uint32_t>(item.getItemCount())
+				       << ",\"weight\":" << item.getWeight() << ",\"slot\":" << slot << '}';
+			};
+			for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST; ++slot) {
+				if (const Item* item = player->getInventoryItem(static_cast<slots_t>(slot))) {
+					appendItem(*item, slot);
+					if (const Container* container = item->getContainer()) {
+						for (ContainerIterator it = container->iterator(); it.hasNext(); it.advance()) {
+							if (const Item* nested = *it) appendItem(*nested, -1);
+						}
+					}
+				}
+			}
+			fields << ']';
+			emit("action_result", currentPosition, fields.str());
+			stop("depot_capacity_not_recovered", currentPosition);
+			return;
+		}
 	}
 	if (depositItem && count != 0 && source &&
 	    !openContainer(*player, *source, depotSourceContainerId, currentPosition)) {
