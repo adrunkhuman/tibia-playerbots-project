@@ -173,8 +173,10 @@ pwsh -File scripts/bootstrap-client.ps1
   planning slices), network keepalive, connection rate limits, and socket
   retries. `Scheduler` runs inside `Dispatcher`; any async worker producing
   dispatcher callbacks must bracket in-flight work with
-  `beginExternalWork()`/`endExternalWork()` so unbounded mode
-  (`simulationSpeed = 0`) does not advance time ahead of it.
+  `beginExternalWork()`/`endExternalWork()`—or
+  `beginBoundedExternalWork()`/`endBoundedExternalWork()` for horizon-bounded
+  planners—so unbounded mode (`simulationSpeed = 0`) does not advance time ahead
+  of it.
 
 ## Playerbots
 
