@@ -260,9 +260,9 @@ bool PlayerBotController::huntTravelEvidenceValid(Player& player, const Position
 	                                                 PlayerBotEquipmentAdapter::loadout(player));
 	const bool rope = g_game.findItemOfType(&player, ropeItemId, true) != nullptr;
 	const bool shovel = g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr;
-	if (evidence.travelSafetyIdentity != travelPlanningIdentity()) return false;
-	if (evidence.observationIdentity != travelSafetyIdentity() && evidence.travelExposure &&
-	    evidence.travelExposure->refreshed(*travelDangerField(combat)).transientRiskRejected) return false;
+	if (evidence.travelSafetyIdentity != travelSafety.planningIdentity()) return false;
+	if (evidence.observationIdentity != travelSafety.safetyIdentity() && evidence.travelExposure &&
+	    evidence.travelExposure->refreshed(*travelSafety.dangerField(combat)).transientRiskRejected) return false;
 	if (!evidence.validContext(source, destination, actorFacts(player, combat, rope, shovel),
 	    PlayerBotTopology::instance().generation(), PlayerBotHuntRegionPlanner::getCacheRevision(), riskProfile)) return false;
 	if (evidence.paid && !evidence.validOffers(offerFacts(player, source, playerBotHuntTransportFunds(
@@ -278,9 +278,9 @@ const char* PlayerBotController::trainerTravelExecutionChange(Player& player, Pl
 	                                                 PlayerBotEquipmentAdapter::loadout(player));
 	const bool rope = g_game.findItemOfType(&player, ropeItemId, true) != nullptr;
 	const bool shovel = g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr;
-	if (evidence.travelSafetyIdentity != travelPlanningIdentity()) return "travel_threat_changed";
-	if (evidence.observationIdentity != travelSafetyIdentity() && evidence.travelExposure &&
-	    evidence.travelExposure->refreshed(*travelDangerField(combat)).transientRiskRejected) return "travel_threat_changed";
+	if (evidence.travelSafetyIdentity != travelSafety.planningIdentity()) return "travel_threat_changed";
+	if (evidence.observationIdentity != travelSafety.safetyIdentity() && evidence.travelExposure &&
+	    evidence.travelExposure->refreshed(*travelSafety.dangerField(combat)).transientRiskRejected) return "travel_threat_changed";
 	return evidence.executionContextChange(actorFacts(player, combat, rope, shovel), static_cast<const Creature&>(player).getStepSpeed(),
 	    PlayerBotTopology::instance().generation(), PlayerBotHuntRegionPlanner::getCacheRevision(), riskProfile);
 }
@@ -306,7 +306,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 	const ActorFact actor = actorFacts(player, combat, rope, shovel);
 	const uint64_t generation = PlayerBotTopology::instance().generation();
 	const uint64_t riskRevision = PlayerBotHuntRegionPlanner::getCacheRevision();
-	const std::string safetyIdentity = travelPlanningIdentity();
+	const std::string safetyIdentity = travelSafety.planningIdentity();
 	const bool sameRequest = huntTravelWork && huntTravelWork->sameRequest(request, source, transportReserve, sellEconomy, riskProfile);
 	const auto journalReason = sameRequest ? huntTravelWork->watch.check() : PlayerBotRouteChanges::Reason::None;
 	const char* invalidationReason = !sameRequest ? "request" :
@@ -355,7 +355,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		w.travelSafetyIdentity = safetyIdentity;
 		// Bots with no private travel threats or house access share static
 		// walking/transport caches across identical capability profiles.
-		const std::string obsSafety = travelSafetyIdentity();
+		const std::string obsSafety = travelSafety.safetyIdentity();
 		const bool shareAcrossBots = obsSafety.empty() && !playerHasHouseAccess(player);
 		w.profile = key.str() + ";safety:" + (shareAcrossBots ? std::string("shared:0") : safetyIdentity + ":" + obsSafety);
 		w.restartBudget = restartBudget;
@@ -376,8 +376,8 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 	auto& w = *work;
 	auto refreshRoute = [&](PlayerBotNavigationRoutePlan& route) -> std::shared_ptr<PlayerBotTravelRouteExposure> {
 		if (!safe(route, riskProfile)) return nullptr;
-		auto exposure = std::make_shared<PlayerBotTravelRouteExposure>(travelRouteExposure(player, source, route, w.policy));
-		const auto refreshed = exposure->refreshed(*travelDangerField(combat));
+		auto exposure = std::make_shared<PlayerBotTravelRouteExposure>(PlayerBotTravelSafetyCoordinator::routeExposure(player, source, route, w.policy));
+		const auto refreshed = exposure->refreshed(*travelSafety.dangerField(combat));
 		auto livePolicy = navigationCostPolicy(player, &combat);
 		livePolicy.risk = riskProfile;
 		const auto transient = playerBotNavigationTransientRouteRisk(livePolicy, route.steps,
@@ -403,7 +403,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		evidence->riskRevision = w.riskRevision; evidence->transportReserve = w.transportReserve;
 		evidence->risk = w.riskProfile; evidence->watch = w.watch;
 		evidence->travelSafetyIdentity = w.travelSafetyIdentity;
-		evidence->observationIdentity = travelSafetyIdentity();
+		evidence->observationIdentity = travelSafety.safetyIdentity();
 		evidence->travelExposure = std::move(exposure);
 		evidence->retainExecutionLeg(route, static_cast<const Creature&>(player).getStepSpeed());
 		evidence->paid = route.metrics.firstNpcTravelOffer.has_value();
@@ -451,6 +451,8 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		    riskProfile.maximumHealthLossPerSecond, [&](Position p) { return policy.dangerAt(p); });
 		if (!peak) return peak;
 		++timing.riskRejects;
+		// Keep one explicit record per (request, kind); slice counters retain totals.
+		if (!w.trivialConnections.emplace(std::string("endpoint_peak_danger:") + kind).second) return peak;
 		std::ostringstream fields;
 		fields << std::setprecision(17) << "\"planning_pass\":" << w.pass << ",\"scoring_revision\":" << w.revision
 		       << ",\"request_sequence\":" << w.sequence << ",\"kind\":\"" << kind << "\""
@@ -484,7 +486,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 	auto getAsyncCtx = [&]() -> const PlayerBotAsyncWalkContext* {
 		if (!PlayerBotPlanningPool::instance().enabled() || playerHasHouseAccess(player)) return nullptr;
 		if (!asyncCtx) {
-			asyncCtx = buildAsyncWalkContext(player, combat, rope, shovel, riskRevision, travelDangerField(combat));
+			asyncCtx = buildAsyncWalkContext(player, combat, rope, shovel, riskRevision, travelSafety.dangerField(combat));
 		}
 		return &*asyncCtx;
 	};

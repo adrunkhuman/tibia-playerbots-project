@@ -1869,8 +1869,11 @@ void PlayerBotController::processService(Player* player, const Position& current
 			// that rejects approaches and eventually blacklists the provider.
 			navigationRuntime.deferPlan();
 			if (transientRejection) {
-				deferUnsafeTravel(currentPosition, *transientRejection, "service_route_threat");
-				approachTravelFrontier(*player, PlayerBotNavigationGoal::exact(routeDestination));
+				travelSafety.deferUnsafe(currentPosition, *transientRejection, "service_route_threat",
+				    [this](const char* event, const Position& pos, const std::string& fields) { emit(event, pos, fields); });
+				travelSafety.approachFrontier(*player, PlayerBotNavigationGoal::exact(routeDestination),
+				    navigationCostPolicy(*player),
+				    [this](Player* p, const PlayerBotNavigationStep& s) { return executeNavigationStep(p, s); });
 			}
 			schedule(Retry::RetryDelayMs);
 			return;
@@ -1905,7 +1908,8 @@ void PlayerBotController::processService(Player* player, const Position& current
 			[](const PlayerBotNavigationStep& step) { return step.action == PlayerBotNavigationAction::NpcTravel; });
 		routeObservation.approachRoute.requiresNpcTravel = lastRouteRequiresNpcTravel;
 		if (reached) {
-			resumeSafeTravel(currentPosition);
+			travelSafety.resumeSafe(currentPosition,
+			    [this](const char* event, const Position& pos, const std::string& fields) { emit(event, pos, fields); });
 			approachPlan.metrics = routePlan.metrics;
 			approachPlan.steps = std::move(routePlan.steps);
 		} else if (routePlan.metrics.result != PlayerBotNavigationResult::Reached) {
@@ -2494,7 +2498,7 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 {
 	const auto now = GameClock::now();
 	using DepotTelemetry = PlayerBotDepotDiscoveryTelemetry;
-	if (travelDeferred && now < travelRetryAt) {
+	if (travelSafety.deferredWaitActive(now)) {
 		schedule(blockedRouteRetryInterval);
 		return false;
 	}
@@ -2778,12 +2782,15 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 		if (transientRejection) {
 			// Leave this candidate pending. Unsafe/Unreachable observations would
 			// suppress its approach and spend discovery/fixed-goal failure bounds.
-			deferUnsafeTravel(currentPosition, *transientRejection, "depot_route_threat");
+			travelSafety.deferUnsafe(currentPosition, *transientRejection, "depot_route_threat",
+			    [this](const char* event, const Position& pos, const std::string& fields) { emit(event, pos, fields); });
 			navigationRuntime.deferPlan();
 			depotDiscoveryTelemetry.pending(std::chrono::duration_cast<std::chrono::microseconds>(
 			    std::chrono::steady_clock::now() - startedAt));
 			emitDepotDiscovery(DepotTelemetry::Result::Progress, currentPosition, "transient_route_threat");
-			approachTravelFrontier(player, PlayerBotNavigationGoal::exact(candidate.approachPosition));
+			travelSafety.approachFrontier(player, PlayerBotNavigationGoal::exact(candidate.approachPosition),
+			    navigationCostPolicy(player),
+			    [this](Player* p, const PlayerBotNavigationStep& s) { return executeNavigationStep(p, s); });
 			schedule(blockedRouteRetryInterval);
 			return false;
 		}
@@ -2849,7 +2856,8 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 		depotDiscoveryTelemetry.validated(std::move(routeEvidence), observation.routeResult, routePlan.metrics.expandedNodes,
 		    std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startedAt));
 		if (reached) {
-			resumeSafeTravel(currentPosition);
+			travelSafety.resumeSafe(currentPosition,
+			    [this](const char* event, const Position& pos, const std::string& fields) { emit(event, pos, fields); });
 			selectedRoute.metrics = routePlan.metrics;
 			selectedRoute.steps = std::move(routePlan.steps);
 		} else if (!preferredExit && routePlan.metrics.attempted &&

@@ -217,21 +217,34 @@ void fieldSamples() {
 	near(footprints.dangerAt({100, 200, 6}), 0);
 	near(footprints.dangerAt({100, 200, 9}), 0);
 
-	const Field local({}, {{tile, 0.5}}, {});
-	near(local.dangerAt(tile), 0.5);
-	near(local.dangerAt({101, 201, 7}), 0.5); // Chebyshev distance <=1: full strength.
-	near(local.dangerAt({102, 200, 7}), 0.4);
-	near(local.dangerAt({103, 203, 7}), 0.3);
-	near(local.dangerAt({105, 200, 7}), 0.1);
-	near(local.dangerAt({106, 200, 7}), 0);
-	near(local.dangerAt({107, 200, 7}), 0);
+	const Field local({}, {{tile, 0.8}}, {});
+	near(local.dangerAt(tile), 0.8);
+	near(local.dangerAt({101, 201, 7}), 0.8); // Chebyshev distance <=1: full strength.
+	near(local.dangerAt({102, 200, 7}), 0.7);
+	near(local.dangerAt({103, 203, 7}), 0.6);
+	near(local.dangerAt({105, 200, 7}), 0.4);
+	near(local.dangerAt({108, 200, 7}), 0.1);
+	near(local.dangerAt({109, 200, 7}), 0);
+	near(local.dangerAt({110, 200, 7}), 0);
 	near(local.dangerAt({100, 200, 8}), 0);
 	near(local.dangerAt({100, 200, 6}), 0);
 
+	// Tapered raid-box margin (#334/#343): full danger inside, linear falloff outside,
+	// zero beyond margin, and cleared tiles in the margin suppress rectangle danger.
+	const Field margined({{{100, 200, 7}, {104, 204, 7}, 0.7, Field::RaidFootprintMargin}}, {}, {{106, 200, 7}});
+	near(margined.dangerAt({100, 200, 7}), 0.7);
+	near(margined.dangerAt({104, 204, 7}), 0.7);
+	near(margined.dangerAt({105, 200, 7}), 0.6); // d=1: 6/7
+	near(margined.dangerAt({106, 200, 7}), 0.0); // Cleared tile in margin
+	near(margined.dangerAt({106, 201, 7}), 0.5); // d=2: 5/7
+	near(margined.dangerAt({110, 200, 7}), 0.1); // d=6: 1/7
+	near(margined.dangerAt({111, 200, 7}), 0.0); // d=7: beyond margin
+	near(margined.dangerAt({105, 200, 8}), 0.0); // Different floor
+
 	// Rank contributions after falloff, not raw danger; count distinct co-located
 	// threats separately, but each input entry only once across bucket boundaries.
-	const Field ranked(rectangles, {{tile, 0.1}, {tile, 0.2}, {tile, 0.3}, {{105, 200, 7}, 1.0}}, {});
-	near(ranked.dangerAt(tile), 0.4 + 0.3 + 0.2 + 0.2);
+	const Field ranked(rectangles, {{tile, 0.1}, {tile, 0.2}, {tile, 0.3}, {{105, 200, 7}, 0.8}}, {});
+	near(ranked.dangerAt(tile), 0.4 + 0.4 + 0.3 + 0.2);
 	const Field boundary({}, {{{16, 16, 7}, 0.5}}, {});
 	near(boundary.dangerAt({15, 15, 7}), 0.5);
 	near(boundary.dangerAt({17, 17, 7}), 0.5);
@@ -265,7 +278,7 @@ void fieldSamples() {
 	near(Field({{tile, tile, -1}, {tile, tile, nan}}, {{tile, -1}, {tile, nan}}, {}).dangerAt(tile), 0);
 	const Field infinite({}, {{tile, std::numeric_limits<double>::infinity()}}, {});
 	assert(std::isinf(infinite.dangerAt(tile)));
-	near(infinite.dangerAt({106, 200, 7}), 0); // No infinity * zero NaN at radius boundary.
+	near(infinite.dangerAt({109, 200, 7}), 0); // No infinity * zero NaN at radius boundary.
 }
 
 void withdrawal() {
@@ -317,16 +330,27 @@ double reference(const std::vector<Field::Rectangle>& rectangles, const std::vec
 	double result = 0;
 	if (std::find(clears.begin(), clears.end(), p) == clears.end()) {
 		for (const auto& r : rectangles) {
-			if (p.x >= std::min(r.from.x, r.to.x) && p.x <= std::max(r.from.x, r.to.x) &&
-			    p.y >= std::min(r.from.y, r.to.y) && p.y <= std::max(r.from.y, r.to.y) &&
-			    p.z >= std::min(r.from.z, r.to.z) && p.z <= std::max(r.from.z, r.to.z)) result = std::max(result, r.danger);
+			const int minX = std::min(r.from.x, r.to.x), maxX = std::max(r.from.x, r.to.x);
+			const int minY = std::min(r.from.y, r.to.y), maxY = std::max(r.from.y, r.to.y);
+			const int minZ = std::min(r.from.z, r.to.z), maxZ = std::max(r.from.z, r.to.z);
+			if (p.z < minZ || p.z > maxZ) continue;
+			const int dx = p.x < minX ? minX - int(p.x) : p.x > maxX ? int(p.x) - maxX : 0;
+			const int dy = p.y < minY ? minY - int(p.y) : p.y > maxY ? int(p.y) - maxY : 0;
+			const int d = std::max(dx, dy);
+			if (d <= int(r.margin)) {
+				const double contribution = d == 0 ? r.danger :
+				    r.danger * double(int(r.margin) + 1 - d) / (int(r.margin) + 1);
+				result = std::max(result, contribution);
+			}
 		}
 	}
 	std::vector<double> contributions;
 	for (const auto& threat : threats) {
 		if (p.z != threat.position.z) continue;
 		const auto d = std::max(std::abs(int(p.x) - threat.position.x), std::abs(int(p.y) - threat.position.y));
-		if (d < 6) contributions.push_back(threat.danger * (d <= 1 ? 1 : (6 - d) / 5.0));
+		if (d < Field::LocalRadius) {
+			contributions.push_back(threat.danger * (d <= 1 ? 1.0 : double(Field::LocalRadius - d) / (Field::LocalRadius - 1)));
+		}
 	}
 	std::sort(contributions.begin(), contributions.end(), std::greater<double>());
 	for (size_t i = 0; i < std::min(size_t(3), contributions.size()); ++i) result += contributions[i];
@@ -342,7 +366,8 @@ void indexedOracle() {
 	std::vector<Position> clears;
 	for (int i = 0; i < 200; ++i) {
 		const auto p = position();
-		rectangles.push_back({p, {uint16_t(p.x + 4), uint16_t(p.y + 4), p.z}, (random() % 100) / 100.0});
+		const uint16_t margin = (i % 4 == 0) ? Field::RaidFootprintMargin : 0;
+		rectangles.push_back({p, {uint16_t(p.x + 4), uint16_t(p.y + 4), p.z}, (random() % 100) / 100.0, margin});
 		threats.push_back({position(), (random() % 100) / 100.0});
 		clears.push_back(position());
 	}
@@ -410,6 +435,13 @@ int main() {
 		// Safe cross-floor ramp landing is admissible when strictly lower exposure.
 		assert(playerBotChooseTravelWithdrawal(0.11, {{{32615, 31978, 7}, 0.0, false}}) ==
 		       std::optional<Position>({32615, 31978, 7}));
+		// Oscillation backoff schedule (#343).
+		assert(playerBotTravelRetryBackoff(0) == 1s);
+		assert(playerBotTravelRetryBackoff(1) == 1s);
+		assert(playerBotTravelRetryBackoff(2) == 3s);
+		assert(playerBotTravelRetryBackoff(3) == 6s);
+		assert(playerBotTravelRetryBackoff(4) == 10s);
+		assert(playerBotTravelRetryBackoff(99) == 10s);
 	}
 	indexedOracle();
 	std::cout << "playerbot travel safety contracts passed\n";

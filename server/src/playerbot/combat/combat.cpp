@@ -1015,7 +1015,7 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 		}
 	}
 
-	const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelDeferred &&
+	const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelSafety.isDeferred() &&
 	                     (!adjacentAttackers.empty() || passiveIntendedBlocker) &&
 	                     !hasFreeWalkableNeighbor(*player, currentPosition);
 	if (boxedIn && !movementFallback) {
@@ -1175,7 +1175,7 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 		const PlayerBotSupplyStock* exhausted = playerBotExhaustedSupply(supplyStocks(*player), supplyRecovery.active());
 		const bool throwingWeaponExhausted = exhausted && exhausted->rule.kind == PlayerBotSupplyKind::ThrowingWeapon;
 		const bool wandExhausted = wandManaExhausted(*player, supplyRecovery.active());
-		const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelDeferred &&
+		const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelSafety.isDeferred() &&
 		                     !hasFreeWalkableNeighbor(*player, currentPosition);
 		if ((wandExhausted && !boxedIn) ||
 		    playerBotDefensiveCombatShouldAbortForExhaustedSupply(
@@ -1211,7 +1211,7 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 			}
 		}
 		const bool targetAdjacent = Position::areInRange<1, 1, 0>(currentPosition, target->getPosition());
-		const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelDeferred &&
+		const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelSafety.isDeferred() &&
 		                     !hasFreeWalkableNeighbor(*player, currentPosition);
 		const bool safe = targetAdjacent && (boxedIn || manageablePassageFight(*player, adjacentAttackers, *target,
 		    passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse),
@@ -2991,11 +2991,14 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 					    return step.action == PlayerBotNavigationAction::Move ? player->getStepDuration(step.direction) : 1000;
 				    });
 				if (transientRejection) {
-					deferUnsafeTravel(currentPosition, *transientRejection, "depot_route_threat");
+					travelSafety.deferUnsafe(currentPosition, *transientRejection, "depot_route_threat",
+					    [this](const char* event, const Position& pos, const std::string& fields) { emit(event, pos, fields); });
 					navigationRuntime.deferPlan();
 					depotRouteUsesNpcTravel = false;
 					depotWorkflow.reset();
-					approachTravelFrontier(*player, PlayerBotNavigationGoal::exact(depot.selected.approachPosition));
+					travelSafety.approachFrontier(*player, PlayerBotNavigationGoal::exact(depot.selected.approachPosition),
+					    navigationCostPolicy(*player),
+					    [this](Player* p, const PlayerBotNavigationStep& s) { return executeNavigationStep(p, s); });
 					schedule(blockedRouteRetryInterval);
 					return;
 				}
@@ -3467,7 +3470,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 					reverse.steps = playerBotTravelReverseWalk(currentPosition, preflight.steps);
 					const auto policy = navigationCostPolicy(*player);
 					extendedExposure = std::make_shared<PlayerBotTravelRouteExposure>(*inherited);
-					extendedExposure->prepend(travelRouteExposure(*player, patrol.destination, reverse, policy));
+					extendedExposure->prepend(PlayerBotTravelSafetyCoordinator::routeExposure(*player, patrol.destination, reverse, policy));
 					const auto context = huntReturnCoverageContext(*player, currentPosition);
 					const auto combined = extendedExposure->refreshed(*context.travelField);
 					extendsCoverage = playerBotNavigationRiskAccepts(extendedExposure->risk,
