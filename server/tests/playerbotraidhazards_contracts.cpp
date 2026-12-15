@@ -1,4 +1,4 @@
-#include "playerbotraidhazards.h"
+#include "playerbot/nav/raid_hazards.h"
 
 #include <cassert>
 #include <fstream>
@@ -6,6 +6,8 @@
 #include <iterator>
 #include <string_view>
 #include <type_traits>
+
+using namespace playerbot;
 
 namespace {
 using Records = std::vector<PlayerBotRaidHazard>;

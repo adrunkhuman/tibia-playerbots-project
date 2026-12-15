@@ -1,11 +1,13 @@
-#include "playerbotnavigationruntime.h"
-#include "playerbotdepotworkflow.h"
-#include "playerbotpathsearch.h"
-#include "playerbottravelsafety.h"
+#include "playerbot/nav/navigation_runtime.h"
+#include "playerbot/economy/depot_workflow.h"
+#include "playerbot/nav/path_search.h"
+#include "playerbot/nav/travel_safety.h"
 
 #include <array>
 #include <cassert>
 #include <iostream>
+
+using namespace playerbot;
 
 namespace {
 using namespace std::chrono_literals;

@@ -1,12 +1,14 @@
 #include "otpch.h"
 
-#include "playerbotserviceroute.h"
-#include "playerbotpathsearch.h"
-#include "playerbotplanningbudget.h"
-#include "playerbotroutechanges.h"
+#include "playerbot/economy/service_route.h"
+#include "playerbot/nav/path_search.h"
+#include "playerbot/core/planning_budget.h"
+#include "playerbot/nav/route_changes.h"
 
 #include <cassert>
 #include <iostream>
+
+using namespace playerbot;
 
 namespace {
 using namespace std::chrono_literals;

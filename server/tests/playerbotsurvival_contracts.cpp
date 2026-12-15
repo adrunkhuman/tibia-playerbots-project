@@ -1,13 +1,15 @@
 // Real survival runtime policy checks; see playerbotsurvival_contracts.sh.
-#include "playerbotsurvivalruntime.h"
-#include "playerbotinventorypolicy.h"
-#include "playerbotsupplyrecovery.h"
-#include "playerbotsupplypolicy.h"
+#include "playerbot/combat/survival_runtime.h"
+#include "playerbot/economy/inventory_policy.h"
+#include "playerbot/economy/supply_recovery.h"
+#include "playerbot/economy/supply_policy.h"
 
 #include <cassert>
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+
+using namespace playerbot;
 
 namespace {
 using Command = PlayerBotSurvivalCommandType;

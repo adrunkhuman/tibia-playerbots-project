@@ -1,9 +1,11 @@
 // Pure local creature-blocker policy and depot local-obstruction contracts (#298).
-#include "playerbotlocalblocker.h"
-#include "playerbotapproach.h"
+#include "playerbot/nav/local_blocker.h"
+#include "playerbot/nav/approach.h"
 
 #include <cassert>
 #include <iostream>
+
+using namespace playerbot;
 
 namespace {
 using Action = PlayerBotLocalBlockerAction;

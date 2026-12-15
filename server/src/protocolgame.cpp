@@ -19,7 +19,7 @@
 
 #include "otpch.h"
 
-#include "playerbot.h"
+#include "playerbot/core/manager.h"
 
 #include "protocolgame.h"
 
@@ -142,7 +142,7 @@ void ProtocolGame::login(const std::string& name, uint32_t accountId, OperatingS
 {
 	//dispatcher thread
 	Player* foundPlayer = g_game.getPlayerByName(name);
-	if ((foundPlayer && foundPlayer->isPlayerBot()) || g_playerBots.owns(name)) {
+	if ((foundPlayer && foundPlayer->isPlayerBot()) || playerbot::g_playerBots.owns(name)) {
 		disconnectClient("This character is controlled by the server.");
 		return;
 	}

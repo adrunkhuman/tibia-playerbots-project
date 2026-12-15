@@ -28,7 +28,7 @@
 #include "spells.h"
 #include "talkaction.h"
 #include "movement.h"
-#include "playerbothuntregions.h"
+#include "playerbot/hunt/regions.h"
 #include "weapons.h"
 #include "raids.h"
 #include "quests.h"

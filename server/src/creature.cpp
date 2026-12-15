@@ -23,7 +23,7 @@
 #include "game.h"
 #include "monster.h"
 #include "player.h"
-#include "playerbot.h"
+#include "playerbot/core/manager.h"
 #include "configmanager.h"
 #include "events.h"
 #include "scheduler.h"
@@ -726,7 +726,7 @@ void Creature::onDeath()
 	}
 
 	if (Player* player = getPlayer(); player && player->isPlayerBot()) {
-		g_playerBots.onDeath(*player, lastHitCreature, mostDamageCreature);
+		playerbot::g_playerBots.onDeath(*player, lastHitCreature, mostDamageCreature);
 	}
 
 	bool droppedCorpse = dropCorpse(lastHitCreature, mostDamageCreature, lastHitUnjustified, mostDamageUnjustified);
@@ -740,7 +740,7 @@ void Creature::onDeath()
 		g_game.removeCreature(this, false);
 	}
 	if (Player* player = getPlayer(); player && player->isPlayerBot()) {
-		g_playerBots.onDeathComplete(*player);
+		playerbot::g_playerBots.onDeathComplete(*player);
 	}
 }
 

@@ -1,19 +1,21 @@
-#include "playerbotpathsearch.h"
-#include "playerbothuntapproach.h"
-#include "playerbotnavigationruntime.h"
-#include "playerbothuntcoarsepolicy.h"
-#include "playerbothunttravelpolicy.h"
-#include "playerbothuntregions.h"
-#include "playerbotroutechanges.h"
-#include "playerbotroutecache.h"
-#include "playerbotrouteitemchange.h"
-#include "playerbottransportsearch.h"
-#include "playerbottransportsegmentcache.h"
+#include "playerbot/nav/path_search.h"
+#include "playerbot/hunt/approach.h"
+#include "playerbot/nav/navigation_runtime.h"
+#include "playerbot/hunt/coarse_policy.h"
+#include "playerbot/hunt/travel_policy.h"
+#include "playerbot/hunt/regions.h"
+#include "playerbot/nav/route_changes.h"
+#include "playerbot/nav/route_cache.h"
+#include "playerbot/nav/route_item_change.h"
+#include "playerbot/nav/transport_search.h"
+#include "playerbot/nav/transport_segment_cache.h"
 
 #include <cassert>
 #include <iostream>
 #include <limits>
 #include <memory>
+
+using namespace playerbot;
 
 namespace {
 using Segment = PlayerBotTransportSegment;

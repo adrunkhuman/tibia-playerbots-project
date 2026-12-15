@@ -18,8 +18,8 @@
  */
 
 #include "otpch.h"
-#include "playerbotroutechanges.h"
-#include "playerbotrouteitemchange.h"
+#include "playerbot/nav/route_changes.h"
+#include "playerbot/nav/route_item_change.h"
 
 #include "tile.h"
 
@@ -40,7 +40,7 @@ extern ConfigManager g_config;
 namespace {
 	bool playerBotRoutePassageIdentity(uint16_t id)
 	{
-		// Explicit item-use transitions in PlayerBotNavigator; doors and
+		// Explicit item-use transitions in playerbot::PlayerBotNavigator; doors and
 		// non-cosmetic ground properties are handled by ItemType below.
 		switch (id) {
 			case 1386: case 3678: case 5543: case 430: // ladders, down-use
@@ -52,9 +52,9 @@ namespace {
 		}
 	}
 
-	PlayerBotRouteItemSignature routeItemSignature(const ItemType& type, const Item* item)
+	playerbot::PlayerBotRouteItemSignature routeItemSignature(const ItemType& type, const Item* item)
 	{
-		PlayerBotRouteItemSignature s;
+		playerbot::PlayerBotRouteItemSignature s;
 		s.ground = type.isGroundTile();
 		s.door = type.isDoor();
 		s.magicField = type.isMagicField();
@@ -416,8 +416,8 @@ Thing* Tile::getTopVisibleThing(const Creature* creature)
 
 void Tile::onAddTileItem(Item* item)
 {
-	if (playerBotRouteItemPresenceAffectsNavigation(routeItemSignature(Item::items[item->getID()], item))) {
-		PlayerBotRouteChanges::changed(getPosition(), PlayerBotRouteChanges::Cause::ItemAdd);
+	if (playerbot::playerBotRouteItemPresenceAffectsNavigation(routeItemSignature(Item::items[item->getID()], item))) {
+		playerbot::PlayerBotRouteChanges::changed(getPosition(), playerbot::PlayerBotRouteChanges::Cause::ItemAdd);
 	}
 	setTileFlags(item);
 
@@ -448,9 +448,9 @@ void Tile::onAddTileItem(Item* item)
 void Tile::onUpdateTileItem(Item* oldItem, const ItemType& oldType, Item* newItem, const ItemType& newType)
 {
 	if ((oldItem != newItem && (oldType.isTeleport() || newType.isTeleport())) ||
-	    playerBotRouteItemUpdateAffectsNavigation(routeItemSignature(oldType, oldItem),
+	    playerbot::playerBotRouteItemUpdateAffectsNavigation(routeItemSignature(oldType, oldItem),
 	    routeItemSignature(newType, newItem))) {
-		PlayerBotRouteChanges::changed(getPosition(), PlayerBotRouteChanges::Cause::ItemUpdate);
+		playerbot::PlayerBotRouteChanges::changed(getPosition(), playerbot::PlayerBotRouteChanges::Cause::ItemUpdate);
 	}
 	const Position& cylinderMapPos = getPosition();
 
@@ -472,8 +472,8 @@ void Tile::onUpdateTileItem(Item* oldItem, const ItemType& oldType, Item* newIte
 
 void Tile::onRemoveTileItem(const SpectatorVec& spectators, const std::vector<int32_t>& oldStackPosVector, Item* item)
 {
-	if (playerBotRouteItemPresenceAffectsNavigation(routeItemSignature(Item::items[item->getID()], item))) {
-		PlayerBotRouteChanges::changed(getPosition(), PlayerBotRouteChanges::Cause::ItemRemove);
+	if (playerbot::playerBotRouteItemPresenceAffectsNavigation(routeItemSignature(Item::items[item->getID()], item))) {
+		playerbot::PlayerBotRouteChanges::changed(getPosition(), playerbot::PlayerBotRouteChanges::Cause::ItemRemove);
 	}
 	resetTileFlags(item);
 
@@ -919,11 +919,11 @@ void Tile::addThing(int32_t, Thing* thing)
 				ground = item;
 				const uint32_t previousFlags = flags;
 				{
-					PlayerBotRouteChanges::Suppress notifications;
+					playerbot::PlayerBotRouteChanges::Suppress notifications;
 					resetTileFlags(oldGround);
 					setTileFlags(item);
 				}
-				if (flags != previousFlags) PlayerBotRouteChanges::changed(getPosition(), PlayerBotRouteChanges::Cause::TileFlag);
+				if (flags != previousFlags) playerbot::PlayerBotRouteChanges::changed(getPosition(), playerbot::PlayerBotRouteChanges::Cause::TileFlag);
 				onUpdateTileItem(oldGround, oldType, item, itemType);
 				postRemoveNotification(oldGround, nullptr, 0);
 			}
@@ -1015,13 +1015,13 @@ void Tile::updateThing(Thing* thing, uint16_t itemId, uint32_t count)
 	{
 		// Reset/reapply is one update, not two changes to the world. A
 		// harmless count/visual transform can transiently toggle tile flags.
-		PlayerBotRouteChanges::Suppress notifications;
+		playerbot::PlayerBotRouteChanges::Suppress notifications;
 		resetTileFlags(item);
 		item->setID(itemId);
 		item->setSubType(count);
 		setTileFlags(item);
 	}
-	if (flags != previousFlags) PlayerBotRouteChanges::changed(getPosition(), PlayerBotRouteChanges::Cause::TileFlag);
+	if (flags != previousFlags) playerbot::PlayerBotRouteChanges::changed(getPosition(), playerbot::PlayerBotRouteChanges::Cause::TileFlag);
 	onUpdateTileItem(item, oldType, item, newType);
 }
 
@@ -1088,11 +1088,11 @@ void Tile::replaceThing(uint32_t index, Thing* thing)
 
 		const uint32_t previousFlags = flags;
 		{
-			PlayerBotRouteChanges::Suppress notifications;
+			playerbot::PlayerBotRouteChanges::Suppress notifications;
 			resetTileFlags(oldItem);
 			setTileFlags(item);
 		}
-		if (flags != previousFlags) PlayerBotRouteChanges::changed(getPosition(), PlayerBotRouteChanges::Cause::TileFlag);
+		if (flags != previousFlags) playerbot::PlayerBotRouteChanges::changed(getPosition(), playerbot::PlayerBotRouteChanges::Cause::TileFlag);
 		const ItemType& oldType = Item::items[oldItem->getID()];
 		const ItemType& newType = Item::items[item->getID()];
 		onUpdateTileItem(oldItem, oldType, item, newType);
@@ -1497,8 +1497,8 @@ void Tile::internalAddThing(uint32_t, Thing* thing)
 		// A new teleport can replace the selected redirect without changing
 		// TILESTATE_TELEPORT. Internal insertion must notify by coordinate too.
 		const ItemType& itemType = Item::items[item->getID()];
-		if (playerBotRouteItemPresenceAffectsNavigation(routeItemSignature(itemType, item))) {
-			PlayerBotRouteChanges::changed(getPosition(), PlayerBotRouteChanges::Cause::ItemAdd);
+		if (playerbot::playerBotRouteItemPresenceAffectsNavigation(routeItemSignature(itemType, item))) {
+			playerbot::PlayerBotRouteChanges::changed(getPosition(), playerbot::PlayerBotRouteChanges::Cause::ItemAdd);
 		}
 		if (itemType.isGroundTile()) {
 			if (ground == nullptr) {

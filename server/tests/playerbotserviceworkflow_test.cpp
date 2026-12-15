@@ -9,8 +9,10 @@ c++ -std=c++17 -Iserver/src -I/usr/include/luajit-2.1 \
 #include <cassert>
 #include <iostream>
 
-#include "playerbotserviceworkflow.h"
-#include "playerbotsupplyrecovery.h"
+#include "playerbot/economy/service_workflow.h"
+#include "playerbot/economy/supply_recovery.h"
+
+using namespace playerbot;
 
 namespace {
 constexpr uint32_t sellerId = 7;

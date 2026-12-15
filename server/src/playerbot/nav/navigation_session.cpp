@@ -1,0 +1,198 @@
+/**
+ * The Forgotten Server - a free and open-source MMORPG server emulator
+ * Copyright (C) 2019 Mark Samman <mark.samman@gmail.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ */
+
+#include "definitions.h"
+#include "gameclock.h"
+
+#include "playerbot/nav/navigation_session.h"
+
+namespace playerbot {
+
+void PlayerBotNavigationSession::clear()
+{
+	steps.clear();
+	movementPending = false;
+	worldChangePending = false;
+	target = PlayerBotNavigationGoal();
+	targetSet = false;
+	blockedStepCount = 0;
+}
+
+void PlayerBotNavigationSession::adopt(const PlayerBotNavigationGoal& goal, std::deque<PlayerBotNavigationStep> newSteps)
+{
+	target = goal;
+	targetSet = true;
+	steps = std::move(newSteps);
+	movementPending = false;
+	worldChangePending = false;
+}
+
+void PlayerBotNavigationSession::prepareGoal(const PlayerBotNavigationGoal& goal)
+{
+	if (targetSet && target == goal) {
+		return;
+	}
+	steps.clear();
+	target = goal;
+	targetSet = true;
+	blockedStepCount = 0;
+}
+
+void PlayerBotNavigationSession::installRoute(const PlayerBotNavigationGoal& goal,
+	                                           std::deque<PlayerBotNavigationStep> newSteps)
+{
+	target = goal;
+	targetSet = true;
+	steps = std::move(newSteps);
+}
+
+PlayerBotPendingMovementResult PlayerBotNavigationSession::observeMovement(
+	const Position& currentPosition, bool actionPending, GameClock::time_point now,
+	GameClock::duration timeout, GameClock::duration suppression)
+{
+	if (!movementPending) {
+		return PlayerBotPendingMovementResult::None;
+	}
+	if (currentPosition == expectedPosition) {
+		movementPending = false;
+		blockedStepCount = 0;
+		if (!steps.empty()) {
+			steps.pop_front();
+		}
+		return PlayerBotPendingMovementResult::Completed;
+	}
+	// Ladders, ropes, and stairs choose the landing from live tile state, which
+	// can differ from the planner's prediction by one tile. The remaining route
+	// starts at the predicted tile, so it is replaced rather than blamed.
+	const bool floorChange = movingStep.target.z != expectedPosition.z;
+	if (floorChange && currentPosition.z == expectedPosition.z &&
+	    Position::getDistanceX(currentPosition, expectedPosition) <= 1 &&
+	    Position::getDistanceY(currentPosition, expectedPosition) <= 1) {
+		movementPending = false;
+		blockedStepCount = 0;
+		steps.clear();
+		return PlayerBotPendingMovementResult::LandingOffset;
+	}
+	if (actionPending && now - stepStarted < timeout) {
+		return PlayerBotPendingMovementResult::Waiting;
+	}
+
+	movementPending = false;
+	steps.clear();
+	blockedTarget = stepTarget;
+	blockedTargetExpires = now + suppression;
+	temporarilyBlockedPositions[stepTarget] = blockedTargetExpires;
+	++blockedStepCount;
+	return PlayerBotPendingMovementResult::Mismatch;
+}
+
+void PlayerBotNavigationSession::beginMovement(const PlayerBotNavigationStep& step,
+	                                             GameClock::time_point now)
+{
+	expectedPosition = step.expectedPosition;
+	stepTarget = step.target;
+	movingStep = step;
+	stepStarted = now;
+	movementPending = true;
+}
+
+void PlayerBotNavigationSession::beginWorldChange(const PlayerBotNavigationStep& step)
+{
+	worldChangeStep = step;
+	worldChangePending = true;
+	steps.clear();
+}
+
+std::optional<PlayerBotNavigationStep> PlayerBotNavigationSession::takeWorldChange()
+{
+	if (!worldChangePending) {
+		return std::nullopt;
+	}
+	worldChangePending = false;
+	return worldChangeStep;
+}
+
+std::set<Position> PlayerBotNavigationSession::activeBlockedPositions(GameClock::time_point now)
+{
+	std::set<Position> active;
+	for (auto it = temporarilyBlockedPositions.begin(); it != temporarilyBlockedPositions.end();) {
+		if (it->second <= now) {
+			it = temporarilyBlockedPositions.erase(it);
+		} else {
+			active.insert(it->first);
+			++it;
+		}
+	}
+	return active;
+}
+
+void PlayerBotNavigationSession::suppress(const Position& position, GameClock::time_point expires)
+{
+	temporarilyBlockedPositions[position] = expires;
+}
+
+std::optional<PlayerBotNavigationOscillation> PlayerBotNavigationSession::observeProgress(
+	const Position& currentPosition, const PlayerBotNavigationGoal& goal, GameClock::time_point now,
+	GameClock::duration suppression)
+{
+	detectedOscillation = false;
+	if (!progressTargetSet || progressTarget != goal) {
+		progressTarget = goal;
+		progressTargetSet = true;
+		progressPrevious = currentPosition;
+		progressTwoAgo = Position();
+		bestDistance = goal.distance(currentPosition);
+		oscillationCount = 0;
+		return std::nullopt;
+	}
+
+	const uint32_t currentDistance = goal.distance(currentPosition);
+	if (currentPosition == progressPrevious) {
+		return std::nullopt;
+	}
+	const Position previousPosition = progressPrevious;
+	const bool oscillating = progressTwoAgo != Position() && currentPosition == progressTwoAgo &&
+	                         currentDistance >= bestDistance;
+	if (currentDistance < bestDistance) {
+		bestDistance = currentDistance;
+		if (!oscillating) {
+			oscillationCount = 0;
+		}
+	}
+	if (oscillating) {
+		++oscillationCount;
+	}
+	progressTwoAgo = previousPosition;
+	progressPrevious = currentPosition;
+	if (oscillationCount < 3) {
+		return std::nullopt;
+	}
+
+	Position suppressedTarget = currentPosition;
+	Position suppressedExpected = currentPosition;
+	for (const PlayerBotNavigationStep& step : steps) {
+		if (step.action != PlayerBotNavigationAction::Move || step.expectedPosition.z != currentPosition.z) {
+			suppressedTarget = step.target;
+			suppressedExpected = step.expectedPosition;
+			break;
+		}
+	}
+	const auto expires = now + suppression;
+	temporarilyBlockedPositions[suppressedTarget] = expires;
+	temporarilyBlockedPositions[suppressedExpected] = expires;
+	steps.clear();
+	movementPending = false;
+	worldChangePending = false;
+	oscillationCount = 0;
+	detectedOscillation = true;
+	return PlayerBotNavigationOscillation{suppressedTarget, suppressedExpected, previousPosition};
+}
+
+} // namespace playerbot

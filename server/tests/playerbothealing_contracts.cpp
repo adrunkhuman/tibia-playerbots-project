@@ -1,8 +1,10 @@
-#include "playerbothealingpolicy.h"
+#include "playerbot/combat/healing_policy.h"
 
 #include <cassert>
 #include <iostream>
 #include <limits>
+
+using namespace playerbot;
 
 int main()
 {

@@ -1,10 +1,12 @@
 #include "otpch.h"
-#include "playerbotservicerouteretry.h"
-#include "playerbotserviceworkflow.h"
-#include "playerbotnavigationruntime.h"
-#include "playerbotnavigationsession.h"
+#include "playerbot/economy/service_route_retry.h"
+#include "playerbot/economy/service_workflow.h"
+#include "playerbot/nav/navigation_runtime.h"
+#include "playerbot/nav/navigation_session.h"
 
 #include <cassert>
+
+using namespace playerbot;
 
 namespace {
 using Retry = PlayerBotServiceRouteRetry;

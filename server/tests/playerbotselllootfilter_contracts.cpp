@@ -6,7 +6,9 @@
 #include <iostream>
 #include <limits>
 
-#include "playerbotselllootfilter.h"
+#include "playerbot/economy/sell_loot_filter.h"
+
+using namespace playerbot;
 
 using playerbot::playerBotSellLootMinimumFare;
 using playerbot::SellLootPrefilterInput;

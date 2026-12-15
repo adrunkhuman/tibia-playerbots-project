@@ -260,6 +260,6 @@ assert(not source("server/data/monster/monsters.xml"):find('name="Raid Safety Wo
 local catalog = source("server/tests/playerbot-gameplay/raids/raids.xml")
 assert(catalog:find('name="Playerbot Travel Safety" file="playerbot-fixture/travel.xml"', 1, true))
 assert(catalog:find('margin="1440"', 1, true), "fixture raid could activate randomly")
-assert(source("server/src/playerbotfixturedriver.cpp"):find("if (policy.raidTravelFixture) return Position(60208, 60200, 7);", 1, true))
+assert(source("server/src/playerbot/core/fixture_driver.cpp"):find("if (policy.raidTravelFixture) return Position(60208, 60200, 7);", 1, true))
 os.getenv, os.mtime, print = nativeGetenv, nativeMtime, nativePrint
 print("playerbot raid fixture contracts passed")

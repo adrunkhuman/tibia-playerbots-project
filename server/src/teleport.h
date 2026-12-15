@@ -21,7 +21,7 @@
 #define FS_TELEPORT_H
 
 #include "tile.h"
-#include "playerbotroutechanges.h"
+#include "playerbot/nav/route_changes.h"
 
 class Teleport final : public Item, public Cylinder
 {
@@ -43,7 +43,7 @@ class Teleport final : public Item, public Cylinder
 			return destPos;
 		}
 		void setDestPos(const Position& pos) {
-			PlayerBotRouteChanges::changed(getPosition(), PlayerBotRouteChanges::Cause::Teleport);
+			playerbot::PlayerBotRouteChanges::changed(getPosition(), playerbot::PlayerBotRouteChanges::Cause::Teleport);
 			destPos = pos;
 		}
 

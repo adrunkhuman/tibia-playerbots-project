@@ -25,16 +25,16 @@
 
 #include "configmanager.h"
 #include "scriptmanager.h"
-#include "playerbotplanningpool.h"
+#include "playerbot/core/planning_pool.h"
 #include "actions.h"
 #include "rsa.h"
 #include "protocolold.h"
 #include "protocollogin.h"
 #include "protocolstatus.h"
-#include "playerbot.h"
-#include "playerbottopology.h"
-#include "playerbottopologycache.h"
-#include "playerbothuntregions.h"
+#include "playerbot/core/manager.h"
+#include "playerbot/nav/topology.h"
+#include "playerbot/nav/topology_cache.h"
+#include "playerbot/hunt/regions.h"
 #include "databasemanager.h"
 #include "scheduler.h"
 #include "databasetasks.h"
@@ -108,7 +108,7 @@ int main(int argc, char* argv[])
 	} else {
 		std::cout << ">> No services running. The server is NOT online." << std::endl;
 		g_scheduler.shutdown();
-		PlayerBotPlanningPool::instance().shutdown();
+		playerbot::PlayerBotPlanningPool::instance().shutdown();
 		g_databaseTasks.shutdown();
 		g_dispatcher.shutdown();
 		#ifdef STATS_ENABLED
@@ -349,25 +349,25 @@ void mainLoader(int, char* argv[], ServiceManager* services)
 			} else if (argv && argv[0] && argv[0][0] != '\0') {
 				fingerprintFiles.emplace_back(argv[0]);
 			}
-			uint64_t fingerprint = PlayerBotTopology::contentFingerprint(fingerprintFiles);
+			uint64_t fingerprint = playerbot::PlayerBotTopology::contentFingerprint(fingerprintFiles);
 			if (fingerprint != 0 && g_actions) {
 				fingerprint = playerbot::topologycache::mixFingerprint(fingerprint, g_actions->passageFingerprint());
 			}
-			loadedFromCache = PlayerBotTopology::instance().buildOrLoad(g_game.map, cachePath, fingerprint);
+			loadedFromCache = playerbot::PlayerBotTopology::instance().buildOrLoad(g_game.map, cachePath, fingerprint);
 		} else {
-			PlayerBotTopology::instance().build(g_game.map);
+			playerbot::PlayerBotTopology::instance().build(g_game.map);
 		}
 		std::cout << (loadedFromCache ? ">> Loaded cached topology: " : ">> Indexed ")
-		          << PlayerBotTopology::instance().tileCount() << " walkable tiles in "
-		          << PlayerBotTopology::instance().nodeCount() << " local nodes and "
-		          << PlayerBotTopology::instance().componentCount() << " components ("
+		          << playerbot::PlayerBotTopology::instance().tileCount() << " walkable tiles in "
+		          << playerbot::PlayerBotTopology::instance().nodeCount() << " local nodes and "
+		          << playerbot::PlayerBotTopology::instance().componentCount() << " components ("
 		          << std::chrono::duration_cast<std::chrono::milliseconds>(
 		                 std::chrono::steady_clock::now() - topologyStarted).count() << " ms)" << std::endl;
-		const PlayerBotHuntAtlasSummary atlas = PlayerBotHuntRegionPlanner::rebuildAtlas();
+		const playerbot::PlayerBotHuntAtlasSummary atlas = playerbot::PlayerBotHuntRegionPlanner::rebuildAtlas();
 		std::cout << ">> Built hunt atlas with " << atlas.spawnCount << " hostile spawns, "
 		          << atlas.pocketCount << " pockets, " << atlas.siteCount << " sites, and "
 		          << atlas.variantCount << " variants (" << atlas.buildTimeUs / 1000 << " ms)" << std::endl;
-		if (!g_playerBots.start()) {
+		if (!playerbot::g_playerBots.start()) {
 			std::cout << "[Warning - mainLoader] Unable to load playerbot roster; continuing without bots." << std::endl;
 		}
 	}

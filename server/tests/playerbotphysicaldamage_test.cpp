@@ -1,9 +1,11 @@
-#include "playerbotphysicaldamage.h"
+#include "playerbot/combat/physical_damage.h"
 
 #include <cassert>
 #include <cmath>
 #include <iostream>
 #include <random>
+
+using namespace playerbot;
 
 namespace {
 double fixedReference(int damage, int armor, int defense)

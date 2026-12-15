@@ -1,8 +1,10 @@
-#include "playerbotroutecache.h"
+#include "playerbot/nav/route_cache.h"
 
 #include <cassert>
 #include <iostream>
 #include <string>
+
+using namespace playerbot;
 
 namespace {
 struct Key {

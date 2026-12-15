@@ -1,4 +1,4 @@
-#include "playerbotplanningbudget.h"
+#include "playerbot/core/planning_budget.h"
 
 #include <algorithm>
 #include <array>
@@ -6,6 +6,8 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+
+using namespace playerbot;
 
 using Budget = PlayerBotPlanningBudget;
 using namespace std::chrono;

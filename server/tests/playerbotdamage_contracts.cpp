@@ -1,8 +1,10 @@
-#include "playerbotdamagemodel.h"
+#include "playerbot/combat/damage_model.h"
 
 #include <cassert>
 #include <cmath>
 #include <iostream>
+
+using namespace playerbot;
 
 namespace {
 void close(double actual, double expected) { assert(std::abs(actual - expected) < 1e-10); }

@@ -5,33 +5,35 @@
 #include <cstring>
 #include <iostream>
 
-#include "playerbot.h"
-#include "playerbotdepotworkflow.h"
-#include "playerboteconomy.h"
-#include "playerbotequipmentpolicy.h"
-#include "playerbotgoalplanner.h"
-#include "playerbotprogressionplanners.h"
-#include "playerbotcombatruntime.h"
-#include "playerbotcombattarget.h"
-#include "playerbotnavigationruntime.h"
-#include "playerbotnavigationsession.h"
-#include "playerbottransitcombat.h"
-#include "playerbottopology.h"
-#include "playerbothuntregions.h"
-#include "playerbothuntruntime.h"
-#include "playerbothunttravelpolicy.h"
-#include "playerbothunttravelevidence.h"
-#include "playerbothuntrouteretention.h"
-#include "playerbotinventorypolicy.h"
-#include "playerbotstaminarest.h"
-#include "playerbotsupplyrecovery.h"
-#include "playerbotrecoveryloadout.h"
-#include "playerbotrecoveryprogress.h"
-#include "playerbothuntsupplyhandoff.h"
-#include "playerbotsupplystock.h"
-#include "playerbottelemetry.h"
-#include "playerbottestpolicy.h"
-#include "playerbotturnrouter.h"
+#include "playerbot/core/manager.h"
+#include "playerbot/economy/depot_workflow.h"
+#include "playerbot/economy/economy.h"
+#include "playerbot/progression/equipment_policy.h"
+#include "playerbot/progression/goal_planner.h"
+#include "playerbot/progression/progression_planners.h"
+#include "playerbot/combat/combat_runtime.h"
+#include "playerbot/combat/combat_target.h"
+#include "playerbot/nav/navigation_runtime.h"
+#include "playerbot/nav/navigation_session.h"
+#include "playerbot/combat/transit_combat.h"
+#include "playerbot/nav/topology.h"
+#include "playerbot/hunt/regions.h"
+#include "playerbot/hunt/runtime.h"
+#include "playerbot/hunt/travel_policy.h"
+#include "playerbot/hunt/travel_evidence.h"
+#include "playerbot/hunt/route_retention.h"
+#include "playerbot/economy/inventory_policy.h"
+#include "playerbot/core/stamina_rest.h"
+#include "playerbot/economy/supply_recovery.h"
+#include "playerbot/economy/recovery_loadout.h"
+#include "playerbot/economy/recovery_progress.h"
+#include "playerbot/hunt/supply_handoff.h"
+#include "playerbot/economy/supply_stock.h"
+#include "playerbot/core/telemetry.h"
+#include "playerbot/core/test_policy.h"
+#include "playerbot/core/turn_router.h"
+
+using namespace playerbot;
 
 namespace {
 void loggingContracts()
@@ -419,7 +421,6 @@ void huntCandidateTelemetryDeltas()
 
 void raisedHuntRecoveryReserve()
 {
-	using namespace playerbot;
 	PlayerBotHuntRegion income, xp;
 	income.atlasVariantId = 1;
 	xp.atlasVariantId = 2;

@@ -1,9 +1,11 @@
-#include "playerbotdepottelemetry.h"
+#include "playerbot/economy/depot_telemetry.h"
 
 #include <cassert>
 #include <iostream>
 
-using Telemetry = playerbot::PlayerBotDepotTelemetry;
+using namespace playerbot;
+
+using Telemetry = playerbot::PlayerBotDepotDiscoveryTelemetry;
 using namespace std::chrono;
 
 int main()

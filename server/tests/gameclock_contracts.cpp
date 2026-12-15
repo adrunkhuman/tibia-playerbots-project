@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "gameclock.h"
-#include "playerbotplanningbudget.h"
+#include "playerbot/core/planning_budget.h"
 #include "scheduler.h"
 #include "tasks.h"
 
@@ -96,16 +96,16 @@ void checkCoreClock()
 	assert(scaledDelay <= std::chrono::milliseconds(100));
 
 	// Global hunt planning budget tracks GameClock::realTime() dynamically.
-	const auto now = PlayerBotPlanningBudget::Clock::now();
+	const auto now = playerbot::PlayerBotPlanningBudget::Clock::now();
 	GameClock::configure(1);
-	auto& meteredBudget = playerBotHuntPlanningBudget();
+	auto& meteredBudget = playerbot::playerBotHuntPlanningBudget();
 	assert(meteredBudget.request(1, now).admitted);
 	assert(meteredBudget.finish(1, now + std::chrono::microseconds(50000)));
 	assert(!meteredBudget.request(2, now + std::chrono::microseconds(50000)).admitted);
 	meteredBudget.cancel(2, now + std::chrono::microseconds(50000));
 
 	GameClock::configure(0);
-	auto& unmeteredBudget = playerBotHuntPlanningBudget();
+	auto& unmeteredBudget = playerbot::playerBotHuntPlanningBudget();
 	assert(unmeteredBudget.request(2, now + std::chrono::microseconds(50000)).admitted);
 	assert(unmeteredBudget.finish(2, now + std::chrono::microseconds(50000)));
 

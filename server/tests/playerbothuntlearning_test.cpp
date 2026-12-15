@@ -1,8 +1,10 @@
-#include "playerbothuntpolicy.h"
+#include "playerbot/hunt/policy.h"
 
 #include <cassert>
 #include <cmath>
 #include <iostream>
+
+using namespace playerbot;
 
 namespace {
 PlayerBotHuntRegion region(uint64_t variant = 1)

@@ -7,10 +7,12 @@ c++ -std=c++17 -Iserver/src $(pkg-config --cflags luajit) \
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
-#include "playerbotdepotworkflow.h"
-#include "playerbotnavigation.h"
+#include "playerbot/economy/depot_workflow.h"
+#include "playerbot/nav/navigation.h"
 
 #include <cassert>
+
+using namespace playerbot;
 
 namespace {
 const Position origin(32345, 32225, 7);

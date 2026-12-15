@@ -1,8 +1,10 @@
-#include "playerbotdangersamplekey.h"
-#include "playerbotroutecache.h"
+#include "playerbot/nav/danger_sample_key.h"
+#include "playerbot/nav/route_cache.h"
 
 #include <cassert>
 #include <iostream>
+
+using namespace playerbot;
 
 int main() {
 	using Key = PlayerBotDangerSampleKey;

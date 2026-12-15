@@ -18,7 +18,7 @@
  */
 
 #include "otpch.h"
-#include "playerbotroutechanges.h"
+#include "playerbot/nav/route_changes.h"
 
 #include "monsters.h"
 #include "monster.h"
@@ -88,7 +88,7 @@ bool Monsters::loadFromXml(bool reloading /*= false*/)
 
 bool Monsters::reload()
 {
-	PlayerBotRouteChanges::invalidate();
+	playerbot::PlayerBotRouteChanges::invalidate();
 	loaded = false;
 
 	scriptInterface.reset();
@@ -98,7 +98,7 @@ bool Monsters::reload()
 
 ConditionDamage* Monsters::getDamageCondition(ConditionType_t conditionType,
         int32_t maxDamage, int32_t minDamage, int32_t startDamage, uint32_t tickInterval,
-        PlayerBotDamageCondition& metadata)
+        playerbot::PlayerBotDamageCondition& metadata)
 {
 	ConditionDamage* condition = static_cast<ConditionDamage*>(Condition::createCondition(CONDITIONID_COMBAT, conditionType, 0, 0));
 	condition->setParam(CONDITION_PARAM_TICKINTERVAL, tickInterval);

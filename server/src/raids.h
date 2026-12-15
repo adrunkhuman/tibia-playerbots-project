@@ -22,7 +22,7 @@
 
 #include "const.h"
 #include "position.h"
-#include "playerbotraidhazards.h"
+#include "playerbot/nav/raid_hazards.h"
 #include "baseevents.h"
 
 enum RaidState_t {
@@ -165,7 +165,7 @@ class RaidEvent
 
 		virtual bool executeEvent() = 0;
 		// Only statically configured spawns contribute; scripts/announcements do not.
-		virtual void appendPlayerBotHazards(std::vector<PlayerBotRaidFootprint>&) const {}
+		virtual void appendPlayerBotHazards(std::vector<playerbot::PlayerBotRaidFootprint>&) const {}
 		uint32_t getDelay() const {
 			return delay;
 		}
@@ -194,7 +194,7 @@ class SingleSpawnEvent final : public RaidEvent
 		bool configureRaidEvent(const pugi::xml_node& eventNode) override;
 
 		bool executeEvent() override;
-		void appendPlayerBotHazards(std::vector<PlayerBotRaidFootprint>& footprints) const override;
+		void appendPlayerBotHazards(std::vector<playerbot::PlayerBotRaidFootprint>& footprints) const override;
 
 	private:
 		std::string monsterName;
@@ -207,7 +207,7 @@ class AreaSpawnEvent final : public RaidEvent
 		bool configureRaidEvent(const pugi::xml_node& eventNode) override;
 
 		bool executeEvent() override;
-		void appendPlayerBotHazards(std::vector<PlayerBotRaidFootprint>& footprints) const override;
+		void appendPlayerBotHazards(std::vector<playerbot::PlayerBotRaidFootprint>& footprints) const override;
 
 	private:
 		std::list<MonsterSpawn> spawnList;

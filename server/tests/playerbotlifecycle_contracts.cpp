@@ -1,8 +1,10 @@
-#include "../src/playerbotlifecycle.h"
+#include "playerbot/core/lifecycle.h"
 
 #include <cassert>
 #include <iostream>
 #include <map>
+
+using namespace playerbot;
 
 int main()
 {

@@ -1,8 +1,10 @@
-#include "playerbotencounterforecast.h"
+#include "playerbot/combat/encounter_forecast.h"
 
 #include <cassert>
 #include <cmath>
 #include <iostream>
+
+using namespace playerbot;
 
 int main()
 {
