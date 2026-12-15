@@ -1,4 +1,4 @@
-#include "playerbotplanningbudget.h"
+#include "playerbot/core/planning_budget.h"
 
 #include <algorithm>
 #include <array>

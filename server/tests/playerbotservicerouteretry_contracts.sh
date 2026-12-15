@@ -6,8 +6,8 @@ build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT HUP INT TERM
 "${CXX:-c++}" ${CPPFLAGS:-} ${CXXFLAGS:-} -std=c++17 -Wall -Wextra -Werror \
     -Wno-error=reorder -Wno-missing-field-initializers -ffunction-sections -fdata-sections -I"$root/src" \
-    "$root/tests/playerbotservicerouteretry_contracts.cpp" "$root/src/playerbotserviceworkflow.cpp" \
-    "$root/src/playerbotnpcsession.cpp" "$root/src/playerbotservicesession.cpp" "$root/src/playerboteconomy.cpp" \
-    "$root/src/playerbotnavigationsession.cpp" \
+    "$root/tests/playerbotservicerouteretry_contracts.cpp" "$root/src/playerbot/economy/service_workflow.cpp" \
+    "$root/src/playerbot/progression/npc_session.cpp" "$root/src/playerbot/economy/service_session.cpp" "$root/src/playerbot/economy/economy.cpp" \
+    "$root/src/playerbot/nav/navigation_session.cpp" \
     ${LDFLAGS:-} -Wl,--gc-sections -o "$build/service-route-retry"
 "$build/service-route-retry"

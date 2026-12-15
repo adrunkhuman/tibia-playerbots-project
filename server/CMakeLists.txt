@@ -7,6 +7,7 @@ project(tfs)
 
 add_subdirectory(src)
 add_executable(tfs ${tfs_SRC})
+target_include_directories(tfs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 

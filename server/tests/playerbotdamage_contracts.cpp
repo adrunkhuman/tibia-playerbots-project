@@ -1,4 +1,4 @@
-#include "playerbotdamagemodel.h"
+#include "playerbot/combat/damage_model.h"
 
 #include <cassert>
 #include <cmath>

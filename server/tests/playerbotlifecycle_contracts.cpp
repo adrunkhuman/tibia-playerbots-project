@@ -1,4 +1,4 @@
-#include "../src/playerbotlifecycle.h"
+#include "playerbot/core/lifecycle.h"
 
 #include <cassert>
 #include <iostream>

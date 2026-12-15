@@ -3,7 +3,7 @@
 #include <cstring>
 #include <iostream>
 
-#include "playerbotprogressionruntime.h"
+#include "playerbot/progression/progression_runtime.h"
 
 namespace {
 PlayerBotEquipmentOfferEvaluation bagPlan()

@@ -1,5 +1,5 @@
-#include "playerbottravelsafety.h"
-#include "playerbotturnrouter.h"
+#include "playerbot/nav/travel_safety.h"
+#include "playerbot/core/turn_router.h"
 
 #include <cassert>
 #include <cmath>

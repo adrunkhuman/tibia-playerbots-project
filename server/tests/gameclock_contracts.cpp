@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "gameclock.h"
-#include "playerbotplanningbudget.h"
+#include "playerbot/core/planning_budget.h"
 #include "scheduler.h"
 #include "tasks.h"
 

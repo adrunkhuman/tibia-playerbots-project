@@ -1,14 +1,14 @@
 #include <iostream>
 
-#include "playerbottrainerroute.h"
-#include "playerbotplanningbudget.h"
-#include "playerbotpathsearch.h"
-#include "playerbotnavigationruntime.h"
-#include "playerbotprogressionplanners.h"
-#include "playerbotprogressionruntime.h"
-#include "playerbottransportsearch.h"
-#include "playerbothunttravelevidence.h"
-#include "playerbotturnrouter.h"
+#include "playerbot/progression/trainer_route.h"
+#include "playerbot/core/planning_budget.h"
+#include "playerbot/nav/path_search.h"
+#include "playerbot/nav/navigation_runtime.h"
+#include "playerbot/progression/progression_planners.h"
+#include "playerbot/progression/progression_runtime.h"
+#include "playerbot/nav/transport_search.h"
+#include "playerbot/hunt/travel_evidence.h"
+#include "playerbot/core/turn_router.h"
 #include "const.h"
 
 #include <cassert>

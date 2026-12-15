@@ -1,5 +1,5 @@
-#include "playerbotshortcutheuristic.h"
-#include "playerbotroutechanges.h"
+#include "playerbot/nav/shortcut_heuristic.h"
+#include "playerbot/nav/route_changes.h"
 
 #include <cassert>
 #include <chrono>

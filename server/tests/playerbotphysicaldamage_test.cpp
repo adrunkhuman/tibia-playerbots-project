@@ -1,4 +1,4 @@
-#include "playerbotphysicaldamage.h"
+#include "playerbot/combat/physical_damage.h"
 
 #include <cassert>
 #include <cmath>

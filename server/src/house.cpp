@@ -20,7 +20,7 @@
 #include "otpch.h"
 
 #include "gameclock.h"
-#include "playerbotroutechanges.h"
+#include "playerbot/nav/route_changes.h"
 
 #include "pugicast.h"
 

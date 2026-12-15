@@ -1,4 +1,4 @@
-#include "playerbotraidhazards.h"
+#include "playerbot/nav/raid_hazards.h"
 
 #include <cassert>
 #include <fstream>

@@ -1,5 +1,5 @@
-#include "playerbothunttiming.h"
-#include "playerbothunttriptiming.h"
+#include "playerbot/hunt/timing.h"
+#include "playerbot/hunt/trip_timing.h"
 
 #include <cassert>
 #include <chrono>

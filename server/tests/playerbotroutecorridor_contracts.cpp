@@ -1,6 +1,6 @@
-#include "playerbotroutecorridor.h"
-#include "playerbottopology.h"
-#include "playerbotpathsearch.h"
+#include "playerbot/nav/route_corridor.h"
+#include "playerbot/nav/topology.h"
+#include "playerbot/nav/path_search.h"
 
 #include <cassert>
 #include <iostream>

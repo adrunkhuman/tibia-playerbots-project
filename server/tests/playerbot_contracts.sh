@@ -5,8 +5,8 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT HUP INT TERM
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -ffunction-sections -fdata-sections -I"$root/src" \
-    "$root/tests/playerbot_contracts.cpp" "$root/src/playerbotgoalplanner.cpp" \
-    "$root/src/playerbothuntruntime.cpp" "$root/src/playerbothuntrouteselection.cpp" "$root/src/playerbothuntplanningsession.cpp" \
-    "$root/src/playerbothuntpolicy.cpp" "$root/src/playerbotequipmentpolicy.cpp" \
-    "$root/src/playerbotprogressionplanners.cpp" "$root/src/playerbotnavigationsession.cpp" -Wl,--gc-sections -o "$build/playerbot_contracts"
+    "$root/tests/playerbot_contracts.cpp" "$root/src/playerbot/progression/goal_planner.cpp" \
+    "$root/src/playerbot/hunt/runtime.cpp" "$root/src/playerbot/hunt/route_selection.cpp" "$root/src/playerbot/hunt/planning_session.cpp" \
+    "$root/src/playerbot/hunt/policy.cpp" "$root/src/playerbot/progression/equipment_policy.cpp" \
+    "$root/src/playerbot/progression/progression_planners.cpp" "$root/src/playerbot/nav/navigation_session.cpp" -Wl,--gc-sections -o "$build/playerbot_contracts"
 "$build/playerbot_contracts"

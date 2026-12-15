@@ -30,7 +30,7 @@
 #include "game.h"
 #include "iologindata.h"
 #include "monster.h"
-#include "playerbot.h"
+#include "playerbot/core/manager.h"
 #include "movement.h"
 #include "scheduler.h"
 #include "weapons.h"

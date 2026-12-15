@@ -19,7 +19,7 @@
 
 #include "otpch.h"
 
-#include "playerbot.h"
+#include "playerbot/core/manager.h"
 
 #include "protocolgame.h"
 

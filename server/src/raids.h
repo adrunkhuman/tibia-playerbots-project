@@ -22,7 +22,7 @@
 
 #include "const.h"
 #include "position.h"
-#include "playerbotraidhazards.h"
+#include "playerbot/nav/raid_hazards.h"
 #include "baseevents.h"
 
 enum RaidState_t {

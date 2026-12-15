@@ -1,6 +1,6 @@
-#include "playerbottravelsafety.h"
-#include "playerbotpathsearch.h"
-#include "playerbothuntregions.h"
+#include "playerbot/nav/travel_safety.h"
+#include "playerbot/nav/path_search.h"
+#include "playerbot/hunt/regions.h"
 
 #include <cassert>
 #include <iostream>

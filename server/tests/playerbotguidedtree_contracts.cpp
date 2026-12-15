@@ -1,5 +1,5 @@
-#include "playerbotpathsearch.h"
-#include "playerbotshortcutheuristic.h"
+#include "playerbot/nav/path_search.h"
+#include "playerbot/nav/shortcut_heuristic.h"
 
 #include <algorithm>
 #include <cassert>

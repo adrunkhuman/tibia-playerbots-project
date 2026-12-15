@@ -3,8 +3,8 @@
 #include <cstring>
 #include <iostream>
 
-#include "playerbotrangedposition.h"
-#include "playerbotnavigationsession.h"
+#include "playerbot/combat/ranged_position.h"
+#include "playerbot/nav/navigation_session.h"
 
 namespace {
 using Action = PlayerBotRangedAction;

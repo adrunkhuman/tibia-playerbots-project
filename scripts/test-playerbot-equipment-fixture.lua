@@ -7,7 +7,7 @@ local function read(path)
     file:close()
     return source
 end
-local potionTarget = assert(tonumber(read('server/src/playerbotinventorypolicy.h'):
+local potionTarget = assert(tonumber(read('server/src/playerbot/economy/inventory_policy.h'):
     match('healthPotionAmmoTarget%s*=%s*(%d+)')), 'missing production potion stock target')
 local weights = {}
 for id, body in read('server/data/items/items.xml'):gmatch('<item id="(%d+)"[^/>]*>(.-)</item>') do

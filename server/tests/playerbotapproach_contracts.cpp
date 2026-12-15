@@ -3,7 +3,7 @@
 #include <cstring>
 #include <iostream>
 
-#include "playerbotapproach.h"
+#include "playerbot/nav/approach.h"
 
 namespace {
 using Approach = PlayerBotApproach;

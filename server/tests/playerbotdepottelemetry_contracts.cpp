@@ -1,4 +1,4 @@
-#include "playerbotdepottelemetry.h"
+#include "playerbot/economy/depot_telemetry.h"
 
 #include <cassert>
 #include <iostream>

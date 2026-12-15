@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "playerbottopologycache.h"
+#include "playerbot/nav/topology_cache.h"
 
 namespace {
 

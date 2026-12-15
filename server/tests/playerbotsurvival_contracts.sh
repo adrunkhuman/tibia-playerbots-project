@@ -7,11 +7,11 @@ trap 'rm -rf "$build"' EXIT HUP INT TERM
 
 # CPPFLAGS can supply headers from a non-system Boost installation.
 # Word splitting is intentional for the conventional compiler flag variables.
-for source in playerbotsurvivalruntime playerbotrecoverysession playerbotspellruntime playerbotspellcalibration; do
+for source in playerbot/combat/survival_runtime playerbot/economy/recovery_session playerbot/combat/spell_runtime playerbot/combat/spell_calibration; do
     # Existing food/task warnings are unrelated to this policy. Keep other warnings fatal.
     "${CXX:-c++}" ${CPPFLAGS:-} ${CXXFLAGS:-} -std=c++17 -Wall -Wextra -Werror \
         -Wno-error=unused-variable -Wno-error=reorder -ffunction-sections -fdata-sections -I"$root/src" \
-        -c "$root/src/$source.cpp" -o "$build/$source.o"
+        -c "$root/src/$source.cpp" -o "$build/$(basename "$source").o"
 done
 "${CXX:-c++}" ${CPPFLAGS:-} ${CXXFLAGS:-} -std=c++17 -Wall -Wextra -Werror \
     -ffunction-sections -fdata-sections -I"$root/src" \

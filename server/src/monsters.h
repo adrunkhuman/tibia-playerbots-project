@@ -21,7 +21,7 @@
 #define FS_MONSTERS_H
 
 #include "creature.h"
-#include "playerbotdamagemodel.h"
+#include "playerbot/combat/damage_model.h"
 
 const uint32_t MAX_LOOTCHANCE = 100000;
 

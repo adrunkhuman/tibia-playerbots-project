@@ -1,3 +1,5 @@
+add_subdirectory(playerbot)
+
 set(tfs_SRC
 	${CMAKE_CURRENT_LIST_DIR}/otpch.cpp
 	${CMAKE_CURRENT_LIST_DIR}/actions.cpp
@@ -44,58 +46,7 @@ set(tfs_SRC
 	${CMAKE_CURRENT_LIST_DIR}/outputmessage.cpp
 	${CMAKE_CURRENT_LIST_DIR}/party.cpp
 	${CMAKE_CURRENT_LIST_DIR}/player.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbot.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotasyncwalk.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotcombat.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotcombatruntime.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotcontroller.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotnavsnapshot.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotplanningpool.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbottravelsafety.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotdepotworkflow.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotfixturedriver.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotdepotsession.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotdeparture.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotequipment.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotequipmentpolicy.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotequipmentadapter.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerboteconomy.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotgoalarbiter.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotgoalplanner.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbothuntpolicy.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbothuntplanningsession.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbothuntcoordinator.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbothuntruntime.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbothuntrouteselection.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbothunttravel.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotinventorypolicy.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotloot.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotlootpolicy.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotlootsession.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotlootworkflow.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotprogression.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotprogressionplanners.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotprogressionruntime.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotprogressionsession.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotrecoverysession.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotspellcalibration.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotspellruntime.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotsurvivalruntime.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotspells.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbottelemetry.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbottestpolicy.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbottopology.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotturnrouter.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotservice.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotservicesession.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotserviceworkflow.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbothuntregions.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbothuntregionadapter.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotnavigation.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotnavigationruntime.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotnavigationsession.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbotnpcsession.cpp
-	${CMAKE_CURRENT_LIST_DIR}/playerbottargetingsession.cpp
+	${playerbot_SRC}
 	${CMAKE_CURRENT_LIST_DIR}/position.cpp
 	${CMAKE_CURRENT_LIST_DIR}/protocol.cpp
 	${CMAKE_CURRENT_LIST_DIR}/protocolgame.cpp

@@ -18,7 +18,7 @@
  */
 
 #include "otpch.h"
-#include "playerbotroutechanges.h"
+#include "playerbot/nav/route_changes.h"
 
 #include "monsters.h"
 #include "monster.h"

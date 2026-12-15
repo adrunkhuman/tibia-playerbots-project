@@ -28,7 +28,7 @@
 #include "chat.h"
 #include "player.h"
 #include "game.h"
-#include "playerbottopology.h"
+#include "playerbot/nav/topology.h"
 #include "protocolstatus.h"
 #include "spells.h"
 #include "iologindata.h"

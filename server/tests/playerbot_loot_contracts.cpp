@@ -4,8 +4,8 @@
 #include <iostream>
 #include <utility>
 
-#include "playerbotlootpolicy.h"
-#include "playerbotlootworkflow.h"
+#include "playerbot/economy/loot_policy.h"
+#include "playerbot/economy/loot_workflow.h"
 
 namespace {
 const auto now = GameClock::time_point{};

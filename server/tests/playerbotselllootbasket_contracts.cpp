@@ -3,7 +3,7 @@
 #include <iostream>
 #include <vector>
 
-#include "playerbotselllootbasket.h"
+#include "playerbot/economy/sell_loot_basket.h"
 
 using playerbot::SellLootBasketItem;
 using playerbot::playerBotSellLootBasket;

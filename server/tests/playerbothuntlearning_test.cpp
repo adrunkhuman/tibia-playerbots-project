@@ -1,4 +1,4 @@
-#include "playerbothuntpolicy.h"
+#include "playerbot/hunt/policy.h"
 
 #include <cassert>
 #include <cmath>

@@ -1,4 +1,4 @@
-#include "playerbothealingpolicy.h"
+#include "playerbot/combat/healing_policy.h"
 
 #include <cassert>
 #include <iostream>

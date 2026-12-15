@@ -21,7 +21,7 @@
 #define FS_TELEPORT_H
 
 #include "tile.h"
-#include "playerbotroutechanges.h"
+#include "playerbot/nav/route_changes.h"
 
 class Teleport final : public Item, public Cylinder
 {

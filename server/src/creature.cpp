@@ -23,7 +23,7 @@
 #include "game.h"
 #include "monster.h"
 #include "player.h"
-#include "playerbot.h"
+#include "playerbot/core/manager.h"
 #include "configmanager.h"
 #include "events.h"
 #include "scheduler.h"

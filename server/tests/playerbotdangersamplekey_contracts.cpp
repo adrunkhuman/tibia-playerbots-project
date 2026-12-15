@@ -1,5 +1,5 @@
-#include "playerbotdangersamplekey.h"
-#include "playerbotroutecache.h"
+#include "playerbot/nav/danger_sample_key.h"
+#include "playerbot/nav/route_cache.h"
 
 #include <cassert>
 #include <iostream>

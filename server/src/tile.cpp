@@ -18,8 +18,8 @@
  */
 
 #include "otpch.h"
-#include "playerbotroutechanges.h"
-#include "playerbotrouteitemchange.h"
+#include "playerbot/nav/route_changes.h"
+#include "playerbot/nav/route_item_change.h"
 
 #include "tile.h"
 

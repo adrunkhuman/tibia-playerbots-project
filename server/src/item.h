@@ -20,7 +20,7 @@
 #ifndef FS_ITEM_H
 #define FS_ITEM_H
 
-#include "playerbotroutechanges.h"
+#include "playerbot/nav/route_changes.h"
 
 #include "cylinder.h"
 #include "thing.h"
