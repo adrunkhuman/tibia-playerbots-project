@@ -55,7 +55,7 @@ namespace playerbot {
 
 enum class PlayerBotLocalBlockerAction : uint8_t {
 	Yield,    // Pause briefly (1-2 ticks) without bumping or dropping the route.
-	Push,     // Push a pushable non-hostile creature 1 tile aside via normal creature move.
+	Push,     // Push a pushable creature 1 tile aside via normal creature move.
 	PullBack, // Step into wider safe space to lure a chaser or give an unpushable blocker room.
 	Detour,   // Suppress the blocked tile briefly (2 s) and replan / fall back to combat.
 	Breakout, // Boxed in (zero free adjacent tiles): trigger immediate combat breakout.
@@ -112,6 +112,7 @@ struct PlayerBotLocalBlockerObservation {
 	uint32_t goalDistance = 0;
 	bool canPushBlocker = false;
 	bool passivePullBackAllowed = false;
+	bool hostilePushAllowed = false;
 };
 
 // Pure local creature-blocker policy for organic corridor movement (#298, #268).
@@ -145,11 +146,13 @@ class PlayerBotLocalBlockerPolicy
 				pushCount = 0;
 				pullBackCount = 0;
 			}
+			const bool pushAllowed = (!observation.hostileAttacker || observation.hostilePushAllowed) &&
+			                         observation.canPushBlocker &&
+			                         pushCount < playerbot::localBlockerMaxPushes;
 			if (!observation.hasFreeNeighbor) {
 				yieldCount = 0;
 				tracked = false;
-				if (!observation.hostileAttacker && observation.canPushBlocker &&
-				    pushCount < playerbot::localBlockerMaxPushes) {
+				if (pushAllowed) {
 					++pushCount;
 					return PlayerBotLocalBlockerAction::Push;
 				}
@@ -171,8 +174,7 @@ class PlayerBotLocalBlockerPolicy
 			}
 			yieldCount = 0;
 			tracked = false;
-			if (!observation.hostileAttacker && observation.canPushBlocker &&
-			    pushCount < playerbot::localBlockerMaxPushes) {
+			if (pushAllowed) {
 				++pushCount;
 				return PlayerBotLocalBlockerAction::Push;
 			}

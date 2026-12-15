@@ -368,6 +368,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		uint32_t potionStockTarget(const Player& player) const;
 		// Every active supply kind in priority order, health potions first.
 		PlayerBotSupplyStocks supplyStocks(const Player& player) const;
+		bool isWandManaExhausted(const Player& player) const;
 		uint32_t carriedSupplyReserve(const Player& player, uint16_t itemId) const;
 		bool huntSuppliesReady(const Player& player) const;
 		uint64_t spellTrainingReserve(const Player& player, bool emergencyOnly = false) const;

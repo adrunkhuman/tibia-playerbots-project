@@ -12,11 +12,14 @@
 #define FS_PLAYERBOTCOMBATTARGET_H
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 
+#include "gameclock.h"
 #include "position.h"
 
 struct PlayerBotExpectedCorpse {
@@ -78,5 +81,30 @@ inline bool playerBotPreferDefensiveTarget(const PlayerBotDefensiveTarget& left,
 	                                        Position::getDistanceY(currentPosition, right.position));
 	return leftDistance == rightDistance ? left.id < right.id : leftDistance < rightDistance;
 }
+
+struct PlayerBotDefensiveProgressTracker {
+	std::optional<int32_t> lowestHealth;
+	GameClock::time_point lastProgress{};
+
+	void reset(GameClock::time_point now)
+	{
+		lowestHealth.reset();
+		lastProgress = now;
+	}
+
+	void observeHealth(int32_t health, GameClock::time_point now)
+	{
+		if (!lowestHealth || health < *lowestHealth) {
+			lowestHealth = health;
+			lastProgress = now;
+		}
+	}
+
+	bool timedOut(GameClock::time_point now, GameClock::duration timeout) const
+	{
+		return lowestHealth.has_value() && timeout > GameClock::duration::zero() &&
+		       now - lastProgress >= timeout;
+	}
+};
 
 #endif

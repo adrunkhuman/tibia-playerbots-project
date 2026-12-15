@@ -111,6 +111,7 @@ void PlayerBotTargetingSession::beginDefensiveCombat(PlayerBotDefensiveTarget ta
 {
 	activeDefensiveTarget = std::move(target);
 	defensiveCombatStarted = now;
+	defensiveProgress.reset(now);
 }
 
 void PlayerBotTargetingSession::updateDefensiveTargetPosition(const Position& position)
@@ -120,16 +121,30 @@ void PlayerBotTargetingSession::updateDefensiveTargetPosition(const Position& po
 	}
 }
 
+void PlayerBotTargetingSession::observeDefensiveTargetHealth(int32_t health, GameClock::time_point now)
+{
+	if (activeDefensiveTarget) {
+		defensiveProgress.observeHealth(health, now);
+	}
+}
+
 bool PlayerBotTargetingSession::defensiveCombatTimedOut(GameClock::time_point now,
 	                                                       GameClock::duration timeout) const
 {
 	return activeDefensiveTarget && now - defensiveCombatStarted >= timeout;
 }
 
+bool PlayerBotTargetingSession::defensiveCombatNoProgressTimedOut(GameClock::time_point now,
+	                                                                 GameClock::duration timeout) const
+{
+	return activeDefensiveTarget && defensiveProgress.timedOut(now, timeout);
+}
+
 std::optional<PlayerBotDefensiveTarget> PlayerBotTargetingSession::clearDefensiveTarget()
 {
 	std::optional<PlayerBotDefensiveTarget> target = std::move(activeDefensiveTarget);
 	activeDefensiveTarget.reset();
+	defensiveProgress.lowestHealth.reset();
 	return target;
 }
 

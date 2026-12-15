@@ -2396,6 +2396,23 @@ void transitCombat()
 	assert(episode.retainsDefense(42, stalled, intended, true));
 	assert(!playerBotDefensiveCombatTimeoutApplies(true, true));
 	assert(playerBotDefensiveCombatTimeoutApplies(false, true));
+	{
+		// Route-critical defensive combat must abort when target HP never drops,
+		// while actual damage progress resets the no-progress window.
+		PlayerBotDefensiveProgressTracker tracker;
+		const GameClock::time_point t0(std::chrono::seconds(100));
+		const auto limit = std::chrono::seconds(20);
+		tracker.reset(t0);
+		assert(!tracker.timedOut(t0 + limit, limit)); // no health observed yet
+		tracker.observeHealth(41, t0);
+		assert(!tracker.timedOut(t0 + std::chrono::seconds(19), limit));
+		tracker.observeHealth(41, t0 + std::chrono::seconds(15)); // unchanged HP does not reset
+		assert(tracker.timedOut(t0 + limit, limit));
+		tracker.observeHealth(38, t0 + std::chrono::seconds(21)); // damage resets timer
+		assert(!tracker.timedOut(t0 + std::chrono::seconds(40), limit));
+		tracker.observeHealth(40, t0 + std::chrono::seconds(35)); // target healing does not reset
+		assert(tracker.timedOut(t0 + std::chrono::seconds(41), limit));
+	}
 	// Non-route-critical hunt defense yields immediately when throwing weapons
 	// are exhausted (unless boxed in or intentionally running a recovery loadout).
 	assert(playerBotDefensiveCombatShouldAbortForExhaustedSupply(false, true, false, true, false));

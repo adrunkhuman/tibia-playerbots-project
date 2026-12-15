@@ -51,6 +51,7 @@ struct PlayerBotCombatTargetSnapshot {
 	bool attacksPlayer = false;
 	bool attackedByPlayer = false;
 	PlayerBotTarget target;
+	std::optional<int32_t> health;
 };
 
 struct PlayerBotCombatSnapshot {
@@ -72,6 +73,7 @@ inline std::optional<PlayerBotCombatDecision> playerBotDefensiveLifetimeCompleti
 struct PlayerBotCombatRuntimeConfig {
 	GameClock::duration combatTimeout;
 	GameClock::duration traversalSuppression;
+	GameClock::duration defensiveNoProgressTimeout = std::chrono::seconds(20);
 };
 
 inline bool playerBotDefensiveCombatTimeoutApplies(bool movementFallback, bool timedOut)
