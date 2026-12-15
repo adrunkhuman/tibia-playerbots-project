@@ -34,6 +34,8 @@
 #include <vector>
 
 class Player;
+namespace playerbot {
+
 struct PlayerBotTopologyDistances;
 class PlayerBotTopologyReachability;
 
@@ -1111,5 +1113,7 @@ class PlayerBotHuntRegionPlanner
 		                               uint32_t huntDurationSeconds,
 		                               const PlayerBotTopologyDistances* topologyDistances = nullptr) const;
 };
+
+} // namespace playerbot
 
 #endif

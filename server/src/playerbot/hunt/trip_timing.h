@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdint>
 
+namespace playerbot {
+
 // Creature::getStepDuration rounds the terrain/speed quotient to 50 ms.
 // Player walk delay doubles diagonal and floor-changing steps (lastStepCost),
 // unlike the three-times diagonal path-search heuristic. No live-tile shortcut:
@@ -40,5 +42,7 @@ inline uint32_t playerBotHuntTransitSeconds(double estimatedTravelSeconds)
 	return static_cast<uint32_t>(std::clamp(std::ceil(2 * std::max(0.0, estimatedTravelSeconds) + 60),
 	    60.0, maximumTransitSeconds));
 }
+
+} // namespace playerbot
 
 #endif

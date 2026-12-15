@@ -7,6 +7,8 @@
 #include <limits>
 #include <vector>
 
+using namespace playerbot;
+
 namespace {
 using Graph = std::vector<std::vector<PlayerBotTopologyEdge>>;
 

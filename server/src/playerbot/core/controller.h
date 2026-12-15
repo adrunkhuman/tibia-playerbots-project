@@ -67,13 +67,13 @@
 #include <optional>
 #include <set>
 
-struct PlayerBotHuntTravelWork;
-class PlayerBotTransportPassIncompleteCache;
-
 extern Game g_game;
 extern ConfigManager g_config;
 
 namespace playerbot {
+	struct PlayerBotHuntTravelWork;
+	class PlayerBotTransportPassIncompleteCache;
+
 	inline constexpr uint32_t navigationInterval = 1000;
 	inline constexpr uint32_t rangedPositionInterval = 400;
 	inline constexpr uint32_t huntRegionPathfindingCallsPerTurn = 1;
@@ -175,7 +175,6 @@ namespace playerbot {
 
 	void emitPlayerbotEvent(const std::string& playerName, uint32_t playerGuid, const std::string& controllerId,
 	                        const char* event, const Position& position, const std::string& fields = {});
-}
 
 class PlayerBotController : public std::enable_shared_from_this<PlayerBotController>
 {
@@ -559,7 +558,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		bool findDepotLocker(const Position& position, uint16_t expectedDepotId, uint16_t& lockerItemId) const;
 		bool depotApproachOccupied(const Player& player, const Position& approach) const;
 		bool discoverDepot(Player& player, const Position& currentPosition);
-		void emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry::Result result, const Position& position,
+		void emitDepotDiscovery(PlayerBotDepotDiscoveryTelemetry::Result result, const Position& position,
 		                        const char* reason = "none");
 		bool depotApproachStalled(Player& player, const Position& currentPosition, const Position& approach,
 		                          const PlayerBotNavigationRuntimeOutcome* navigation);
@@ -720,7 +719,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		uint32_t preparationFoodProvider = 0;
 		GameClock::time_point preparationDeadline;
 		PlayerBotDepotWorkflow depotWorkflow;
-		playerbot::PlayerBotDepotTelemetry depotDiscoveryTelemetry;
+		PlayerBotDepotDiscoveryTelemetry depotDiscoveryTelemetry;
 		int32_t lastDepotDiscoveryHealth = 0;
 		bool depotDiscoveryUnderAttack = false;
 		bool depotRouteUsesNpcTravel = false;
@@ -986,5 +985,7 @@ std::shared_ptr<PlayerBotHuntTravelEvidence> lastCompletedTravelEvidence;
 		mutable std::string lastAnnouncement;
 		mutable GameClock::time_point lastAnnouncementAt;
 };
+
+} // namespace playerbot
 
 #endif

@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <tuple>
 
+namespace playerbot {
+
 // Route-relevant state of a tile item. Runtime builds this from ItemType and
 // the item's permission attributes. Ordinary decorative IDs are deliberately
 // not identity-bearing; only supported passages, ground and interactive items
@@ -53,5 +55,7 @@ inline bool playerBotRouteItemUpdateAffectsNavigation(
 	// A field may change damage/condition even without changing its item ID.
 	return oldItem.magicField || newItem.magicField || oldItem.fields() != newItem.fields();
 }
+
+} // namespace playerbot
 
 #endif

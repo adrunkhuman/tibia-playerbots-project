@@ -22,9 +22,10 @@
 #include <iomanip>
 
 // Runtime spell-trainer discovery and normal NPC learning dialogue.
-using namespace playerbot;
 
 extern Spells* g_spells;
+
+namespace playerbot {
 
 namespace {
 	constexpr auto magicTrainingRetryDelay = std::chrono::seconds(2);
@@ -1197,3 +1198,5 @@ void PlayerBotController::processSpellTraining(Player* player, const Position& c
 	}
 	if (result.command.type != PlayerBotProgressionCommandType::Navigate) schedule(result.command.type == PlayerBotProgressionCommandType::Speak ? 1000 : SCHEDULER_MINTICKS);
 }
+
+} // namespace playerbot

@@ -13,6 +13,8 @@
 
 #include "position.h"
 
+namespace playerbot {
+
 // Include the entire combat profile: two bots may share a sample only when
 // their modeled damage and health inputs are identical. Float bits, rather
 // than float equality, preserve the exact attack factor (including signed 0).
@@ -78,5 +80,7 @@ struct PlayerBotDangerSampleKeyHash {
 		return key.combatHash ^ static_cast<size_t>(mixed);
 	}
 };
+
+} // namespace playerbot
 
 #endif

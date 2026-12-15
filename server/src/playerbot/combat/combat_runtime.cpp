@@ -14,6 +14,8 @@
 #include "gameclock.h"
 #include "playerbot/combat/targeting_session.h"
 
+namespace playerbot {
+
 class PlayerBotCombatRuntime::PlayerBotTargetingSessionImpl {
 	public:
 		PlayerBotTargetingSession value;
@@ -174,3 +176,5 @@ bool PlayerBotCombatRuntime::hasActiveCombat() const { return session->value.act
 std::optional<PlayerBotTarget> PlayerBotCombatRuntime::activeTarget() const { return session->value.activeTarget(); }
 std::optional<PlayerBotTraversalTarget> PlayerBotCombatRuntime::traversalTarget() const { return session->value.traversalTarget(); }
 std::optional<PlayerBotDefensiveTarget> PlayerBotCombatRuntime::defensiveTarget() const { return session->value.defensiveTarget(); }
+
+} // namespace playerbot

@@ -12,6 +12,8 @@
 #include <unordered_map>
 #include <utility>
 
+namespace playerbot {
+
 // Dispatcher-owned cache for completed, successful route connections. Key must
 // include every non-tile input (actor, permissions, risk, topology generation,
 // etc.). Callers decide whether a result is cacheable and supply its dynamic
@@ -100,5 +102,7 @@ private:
 	Entries entries;
 	Index index;
 };
+
+} // namespace playerbot
 
 #endif

@@ -22,6 +22,8 @@
 #include "gameclock.h"
 #include "position.h"
 
+namespace playerbot {
+
 struct PlayerBotExpectedCorpse {
 	uint16_t itemId = 0;
 	bool lootable = false;
@@ -106,5 +108,7 @@ struct PlayerBotDefensiveProgressTracker {
 		       now - lastProgress >= timeout;
 	}
 };
+
+} // namespace playerbot
 
 #endif

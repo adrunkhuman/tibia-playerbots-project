@@ -7,6 +7,8 @@
 class Item;
 class Player;
 
+namespace playerbot {
+
 class PlayerBotEquipmentAdapter
 {
 	public:
@@ -17,5 +19,7 @@ class PlayerBotEquipmentAdapter
 		static bool findCarriedUpgrade(const PlayerBotEquipmentPolicy& policy, Player& player,
 		                               Item*& selectedItem, PlayerBotEquipmentUpgrade& selectedUpgrade);
 };
+
+} // namespace playerbot
 
 #endif

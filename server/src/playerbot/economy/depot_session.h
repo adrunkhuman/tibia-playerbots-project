@@ -15,6 +15,8 @@
 
 enum slots_t : uint8_t;
 
+namespace playerbot {
+
 enum class PlayerBotDepotStage : uint8_t {
 	Discover,
 	Approach,
@@ -129,5 +131,7 @@ class PlayerBotDepotSession
 	bool candidatesReady = false;
 	PlayerBotDepotMove pendingMove{};
 };
+
+} // namespace playerbot
 
 #endif

@@ -10,7 +10,7 @@
 #include "playerbot/core/telemetry.h"
 
 namespace playerbot {
-class PlayerBotDepotTelemetry {
+class PlayerBotDepotDiscoveryTelemetry {
 public:
 	using Clock = GameClock;
 	enum class Result { Started, Progress, Fallback, Selected, Arrived, Failed, Cancelled };

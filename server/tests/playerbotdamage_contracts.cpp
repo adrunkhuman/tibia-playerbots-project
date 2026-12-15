@@ -4,6 +4,8 @@
 #include <cmath>
 #include <iostream>
 
+using namespace playerbot;
+
 namespace {
 void close(double actual, double expected) { assert(std::abs(actual - expected) < 1e-10); }
 

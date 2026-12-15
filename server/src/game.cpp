@@ -127,7 +127,7 @@ void Game::setGameState(GameState_t newState)
 		case GAME_STATE_SHUTDOWN: {
 			g_globalEvents->execute(GLOBALEVENT_SHUTDOWN);
 			// Save bots via their normal logout path before stopping the dispatcher.
-			g_playerBots.shutdown();
+			playerbot::g_playerBots.shutdown();
 
 			//kick all players that are still online
 			auto it = players.begin();
@@ -563,7 +563,7 @@ bool Game::removeCreature(Creature* creature, bool isLogout/* = true*/)
 		return false;
 	}
 	if (Player* player = creature->getPlayer(); player && player->isPlayerBot()) {
-		g_playerBots.onPlayerRemoved(*player);
+		playerbot::g_playerBots.onPlayerRemoved(*player);
 	}
 
 	Tile* tile = creature->getTile();
@@ -3436,7 +3436,7 @@ bool Game::playerSpeakTo(Player* player, SpeakClasses type, const std::string& r
                          const std::string& text)
 {
 	Player* toPlayer = getPlayerByName(receiver);
-	if (g_playerBots.handleLogControl(*player, receiver, text)) {
+	if (playerbot::g_playerBots.handleLogControl(*player, receiver, text)) {
 		return true;
 	}
 	if (!toPlayer) {
@@ -3902,7 +3902,7 @@ bool Game::combatChangeHealth(Creature* attacker, Creature* target, CombatDamage
 		target->gainHealth(attacker, damage.primary.value);
 		realHealthChange = target->getHealth() - realHealthChange;
 		if (realHealthChange > 0) {
-			g_playerBots.onHealthGain(attacker, *target, static_cast<uint32_t>(realHealthChange));
+			playerbot::g_playerBots.onHealthGain(attacker, *target, static_cast<uint32_t>(realHealthChange));
 		}
 
 		if (realHealthChange > 0 && !target->isInGhostMode()) {
@@ -4169,7 +4169,7 @@ bool Game::combatChangeHealth(Creature* attacker, Creature* target, CombatDamage
 		}
 
 		target->drainHealth(attacker, realDamage);
-		g_playerBots.onCombatDamage(attacker, *target, static_cast<uint32_t>(realDamage));
+		playerbot::g_playerBots.onCombatDamage(attacker, *target, static_cast<uint32_t>(realDamage));
 		addCreatureHealth(spectators, target);
 	}
 
@@ -4552,7 +4552,7 @@ void Game::updateWorldTime()
 void Game::shutdown()
 {
 	std::cout << "Shutting down..." << std::flush;
-	g_playerBots.shutdown();
+	playerbot::g_playerBots.shutdown();
 
 	g_scheduler.shutdown();
 	g_databaseTasks.shutdown();
@@ -5065,14 +5065,14 @@ bool Game::reload(ReloadTypes_t reloadType)
 {
 	auto rebuildPlayerBotTopology = [this]() {
 		if (!g_config.getBoolean(ConfigManager::PLAYERBOT_ENABLED)) return;
-		PlayerBotTopology::instance().build(map);
-		PlayerBotHuntRegionPlanner::rebuildAtlas();
+		playerbot::PlayerBotTopology::instance().build(map);
+		playerbot::PlayerBotHuntRegionPlanner::rebuildAtlas();
 	};
 	auto invalidatePlayerBotTopology = []() {
-		if (g_config.getBoolean(ConfigManager::PLAYERBOT_ENABLED)) PlayerBotTopology::instance().invalidate();
+		if (g_config.getBoolean(ConfigManager::PLAYERBOT_ENABLED)) playerbot::PlayerBotTopology::instance().invalidate();
 	};
 	auto rebuildPlayerBotAtlas = []() {
-		if (g_config.getBoolean(ConfigManager::PLAYERBOT_ENABLED)) PlayerBotHuntRegionPlanner::rebuildAtlas();
+		if (g_config.getBoolean(ConfigManager::PLAYERBOT_ENABLED)) playerbot::PlayerBotHuntRegionPlanner::rebuildAtlas();
 	};
 	switch (reloadType) {
 		case RELOAD_TYPE_ACTIONS: {
@@ -5164,7 +5164,7 @@ bool Game::reload(ReloadTypes_t reloadType)
 				std::cout << "[Error - Game::reload] Failed to reload monsters." << std::endl;
 				std::terminate();
 			}
-			PlayerBotHuntRegionPlanner::invalidateCache();
+			playerbot::PlayerBotHuntRegionPlanner::invalidateCache();
 
 			g_actions->reload();
 			g_config.reload();

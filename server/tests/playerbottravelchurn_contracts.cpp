@@ -5,6 +5,8 @@
 #include <cassert>
 #include <iostream>
 
+using namespace playerbot;
+
 namespace {
 using Field = PlayerBotTravelDangerField;
 using Memory = PlayerBotTravelSafetyMemory;

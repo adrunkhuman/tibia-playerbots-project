@@ -9,6 +9,8 @@
 
 #include "gameclock.h"
 
+namespace playerbot {
+
 // One instance per dispatcher, shared by all hunt controllers. All calls are made on
 // that dispatcher; this is cooperative admission, not a deadline or preemption.
 // Credit refills at 50% of elapsed time (50 ms per 100 ms), capped at a 12 ms
@@ -194,5 +196,7 @@ inline PlayerBotPlanningBudget& playerBotHuntPlanningBudget()
 	budget.setMetered(GameClock::realTime());
 	return budget;
 }
+
+} // namespace playerbot
 
 #endif

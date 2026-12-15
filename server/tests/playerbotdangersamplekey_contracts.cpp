@@ -4,6 +4,8 @@
 #include <cassert>
 #include <iostream>
 
+using namespace playerbot;
+
 int main() {
 	using Key = PlayerBotDangerSampleKey;
 	using Cache = PlayerBotRouteCache<Key, double, PlayerBotDangerSampleKeyHash>;

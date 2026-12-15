@@ -10,6 +10,8 @@
 #include "playerbot/economy/inventory_policy.h"
 #include "position.h"
 
+namespace playerbot {
+
 struct PlayerBotEconomyOffer {
 	uint16_t itemId = 0;
 	uint32_t buyPrice = 0;
@@ -168,5 +170,7 @@ class PlayerBotDispositionPolicy
 		}
 		uint32_t bankWithdrawal(const PlayerBotEconomyInventorySnapshot& inventory, uint32_t coinWeight) const;
 };
+
+} // namespace playerbot
 
 #endif

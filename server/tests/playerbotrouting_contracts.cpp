@@ -15,6 +15,8 @@
 #include <limits>
 #include <memory>
 
+using namespace playerbot;
+
 namespace {
 using Segment = PlayerBotTransportSegment;
 using Result = PlayerBotNavigationResult;

@@ -9,6 +9,8 @@
 #include "gameclock.h"
 #include "playerbot/economy/depot_session.h"
 
+namespace playerbot {
+
 void PlayerBotDepotSession::reset()
 {
 	depotAttempts = 0;
@@ -129,3 +131,5 @@ PlayerBotDepotMoveVerification PlayerBotDepotSession::verifyMove(uint32_t invent
 	verification.result = PlayerBotDepotMoveResult::Rejected;
 	return verification;
 }
+
+} // namespace playerbot

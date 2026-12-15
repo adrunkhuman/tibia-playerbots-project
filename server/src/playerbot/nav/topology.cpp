@@ -20,6 +20,8 @@
 #include <queue>
 #include <unordered_set>
 
+namespace playerbot {
+
 namespace {
 	constexpr uint16_t sectorSize = 32;
 	constexpr uint32_t topologyEdgeMovementCost = sectorSize * 10;
@@ -1480,3 +1482,5 @@ bool PlayerBotTopology::buildOrLoad(const Map& map, const std::string& cachePath
 	saveCache(cachePath, fingerprint);
 	return false;
 }
+
+} // namespace playerbot

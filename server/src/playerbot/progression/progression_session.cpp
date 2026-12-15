@@ -5,6 +5,8 @@
 
 #include "playerbot/progression/progression_session.h"
 
+namespace playerbot {
+
 void PlayerBotRewardSession::begin(PlayerBotRewardPlan value)
 {
 	reward = std::move(value);
@@ -125,3 +127,5 @@ void PlayerBotEquipmentPurchaseSession::observeContainerOpen(size_t depth)
 {
 	if (nestedContainer.depth == depth) nestedContainer = {};
 }
+
+} // namespace playerbot

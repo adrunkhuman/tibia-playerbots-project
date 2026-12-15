@@ -1507,7 +1507,7 @@ void Player::drainHealth(Creature* attacker, int32_t damage)
 {
 	Creature::drainHealth(attacker, damage);
 	if (isPlayerBot() && damage > 0) {
-		g_playerBots.onHealthDrain(*this, static_cast<uint32_t>(damage));
+		playerbot::g_playerBots.onHealthDrain(*this, static_cast<uint32_t>(damage));
 	}
 	sendStats();
 }
@@ -1681,7 +1681,7 @@ void Player::addExperience(Creature* source, uint64_t exp, bool sendText/* = fal
 		    static_cast<uint32_t>(health - healthBeforeLevel) : 0;
 		const uint32_t manaRestored = mana > manaBeforeLevel ? mana - manaBeforeLevel : 0;
 		if (isPlayerBot()) {
-			g_playerBots.onLevelRestoration(*this, healthRestored, manaRestored);
+			playerbot::g_playerBots.onLevelRestoration(*this, healthRestored, manaRestored);
 		}
 
 		updateBaseSpeed();
@@ -4524,6 +4524,6 @@ void Player::updateRegeneration()
 void Player::onCreatureSay(Creature* creature, SpeakClasses type, const std::string& text)
 {
 	if (playerBot && creature && creature->getNpc()) {
-		g_playerBots.onNpcReply(getID(), creature->getID(), static_cast<uint8_t>(type), text);
+		playerbot::g_playerBots.onNpcReply(getID(), creature->getID(), static_cast<uint8_t>(type), text);
 	}
 }

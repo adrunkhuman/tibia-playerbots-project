@@ -10,6 +10,8 @@
 #include "gameclock.h"
 #include "playerbot/core/turn_router.h"
 
+namespace playerbot {
+
 class PlayerBotTransitCombat
 {
 	public:
@@ -132,5 +134,7 @@ class PlayerBotTransitProgress
 		std::set<Position> visited;
 		Clock::time_point lastProgress, lastObserved;
 };
+
+} // namespace playerbot
 
 #endif

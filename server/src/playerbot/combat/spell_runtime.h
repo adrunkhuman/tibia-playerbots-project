@@ -14,6 +14,8 @@
 #include <optional>
 #include <string>
 
+namespace playerbot {
+
 struct PlayerBotSpellPendingCast {
 	std::string name;
 	PlayerBotSpellRole role = PlayerBotSpellRole::Healing;
@@ -82,5 +84,7 @@ class PlayerBotSpellRuntime
 		bool engineCastExecuting = false;
 		GameClock::time_point retryAfter;
 };
+
+} // namespace playerbot
 
 #endif

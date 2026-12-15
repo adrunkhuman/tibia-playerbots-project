@@ -14,6 +14,8 @@
 #include "playerbot/progression/equipment_policy.h"
 #include "position.h"
 
+namespace playerbot {
+
 class PlayerBotProgressionRuntime;
 
 enum class PlayerBotProgressionProcedure : uint8_t {
@@ -254,5 +256,7 @@ class PlayerBotProgressionSession
 	void reset() { procedure = PlayerBotProgressionProcedure::None; }
 	PlayerBotProgressionProcedure procedure = PlayerBotProgressionProcedure::None;
 };
+
+} // namespace playerbot
 
 #endif

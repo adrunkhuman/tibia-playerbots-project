@@ -6,6 +6,8 @@
 #include "playerbot/combat/ranged_position.h"
 #include "playerbot/nav/navigation_session.h"
 
+using namespace playerbot;
+
 namespace {
 using Action = PlayerBotRangedAction;
 

@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 
+namespace playerbot {
+
 class PlayerBotGoalArbiter {
 	public:
 		enum class TopLevelGoal : uint8_t {
@@ -77,5 +79,7 @@ class PlayerBotGoalArbiter {
 		GameClock::time_point magicTrainingCooldownUntil;
 		GameClock::time_point sellLootCooldownUntil;
 };
+
+} // namespace playerbot
 
 #endif

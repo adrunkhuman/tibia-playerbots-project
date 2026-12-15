@@ -5,6 +5,8 @@
 
 #include "playerbot/economy/service_session.h"
 
+namespace playerbot {
+
 void PlayerBotServiceSession::reset()
 {
 	shop = {};
@@ -96,3 +98,5 @@ PlayerBotServiceVerification PlayerBotServiceSession::verifyBankWithdrawal(uint6
 	return {before, ++bankRetries >= maximumRetries ? PlayerBotServiceVerificationResult::Rejected :
 	                                                PlayerBotServiceVerificationResult::Retry};
 }
+
+} // namespace playerbot

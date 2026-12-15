@@ -16,6 +16,8 @@
 
 #include <algorithm>
 
+namespace playerbot {
+
 void PlayerBotLootSession::begin(uint32_t targetId, const Position& deathPosition, PlayerBotExpectedCorpse expectedCorpse,
                                  const Position& currentPosition, GameClock::time_point now)
 {
@@ -226,3 +228,5 @@ void PlayerBotLootSession::suppressLootItem(uint16_t itemId)
 {
 	unavailableItems.insert(itemId);
 }
+
+} // namespace playerbot

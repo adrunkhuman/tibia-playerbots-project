@@ -9,6 +9,8 @@
 #include <queue>
 #include <utility>
 
+namespace playerbot {
+
 struct PlayerBotTransportSegment {
 	PlayerBotNavigationResult result = PlayerBotNavigationResult::NodeLimit;
 	double seconds = 0;
@@ -241,5 +243,7 @@ private:
 	// cancellation/context change. No cross-pass negative reachability cache.
 	std::map<std::pair<size_t, size_t>, PlayerBotTransportSegment> connections;
 };
+
+} // namespace playerbot
 
 #endif

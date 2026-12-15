@@ -13,6 +13,8 @@
 
 #include "position.h"
 
+namespace playerbot {
+
 struct PlayerBotShortcut {
 	Position source;
 	Position destination;
@@ -193,5 +195,7 @@ private:
 	uint32_t minX = 0, minY = 0, width = 0, height = 0, cellSize = 1;
 	std::vector<uint32_t> costs;
 };
+
+} // namespace playerbot
 
 #endif

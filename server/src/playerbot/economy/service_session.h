@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <optional>
 
+namespace playerbot {
+
 struct PlayerBotServiceTransaction {
 	uint16_t itemId = 0;
 	uint32_t amount = 0;
@@ -64,5 +66,7 @@ class PlayerBotServiceSession
 	bool depositPending = false;
 	bool withdrawalPending = false;
 };
+
+} // namespace playerbot
 
 #endif

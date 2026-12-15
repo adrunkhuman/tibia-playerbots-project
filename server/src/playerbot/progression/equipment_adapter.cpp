@@ -11,6 +11,8 @@
 
 extern Weapons* g_weapons;
 
+namespace playerbot {
+
 namespace {
 	PlayerBotEquipmentWeaponType weaponType(WeaponType_t type)
 	{
@@ -144,3 +146,5 @@ bool PlayerBotEquipmentAdapter::findCarriedUpgrade(const PlayerBotEquipmentPolic
 	selectedUpgrade = selected->upgrade;
 	return true;
 }
+
+} // namespace playerbot

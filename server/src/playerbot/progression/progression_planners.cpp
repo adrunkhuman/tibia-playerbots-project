@@ -11,6 +11,8 @@
 #include "playerbot/economy/supply_policy.h"
 #include "playerbot/progression/trainer_route.h"
 
+namespace playerbot {
+
 namespace {
 	// TFS inventory-slot values; keep this pure planner independent of Creature.
 	constexpr slots_t equipmentRightSlot = static_cast<slots_t>(5);
@@ -351,3 +353,5 @@ PlayerBotRewardDecision PlayerBotRewardPlanner::select(const PlayerBotRewardPlan
 	}
 	return decision;
 }
+
+} // namespace playerbot

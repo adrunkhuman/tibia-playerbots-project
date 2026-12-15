@@ -4,6 +4,8 @@
 
 #include <cstdint>
 
+namespace playerbot {
+
 struct PlayerBotCombatProfile {
 	uint32_t level = 0;
 	int32_t maximumHealth = 0;
@@ -30,5 +32,7 @@ struct PlayerBotCombatProfile {
 	// CombatType_t bitmask; stored as uint32_t to keep this header standalone.
 	uint32_t magicCombatType = 0;
 };
+
+} // namespace playerbot
 
 #endif

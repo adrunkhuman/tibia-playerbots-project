@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+namespace playerbot {
+
 struct PlayerBotSurvivalTargetObservation {
 	uint32_t id = 0;
 	int32_t health = 0;
@@ -202,5 +204,7 @@ class PlayerBotSurvivalRuntime
 		PlayerBotSpellRuntime spells;
 		PlayerBotSpellCalibration calibration;
 };
+
+} // namespace playerbot
 
 #endif

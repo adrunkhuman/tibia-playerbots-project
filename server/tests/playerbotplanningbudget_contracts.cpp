@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <iostream>
 
+using namespace playerbot;
+
 using Budget = PlayerBotPlanningBudget;
 using namespace std::chrono;
 

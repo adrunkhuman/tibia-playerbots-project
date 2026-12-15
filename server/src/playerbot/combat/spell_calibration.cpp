@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <array>
 
+namespace playerbot {
+
 namespace {
 	constexpr uint16_t maximumCalibrationSamples = 64;
 	constexpr size_t maximumCalibrationProfiles = 12;
@@ -264,3 +266,5 @@ std::optional<std::string> PlayerBotSpellCalibration::takeEvictedProfile()
 	evictedProfile.reset();
 	return result;
 }
+
+} // namespace playerbot

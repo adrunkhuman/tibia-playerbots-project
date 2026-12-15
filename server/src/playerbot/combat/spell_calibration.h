@@ -14,6 +14,8 @@
 
 class Player;
 
+namespace playerbot {
+
 enum class PlayerBotSpellRole : uint8_t {
 	Healing,
 	Support,
@@ -128,5 +130,7 @@ class PlayerBotSpellCalibration
 		uint32_t observationSequence = 0;
 		std::optional<std::string> evictedProfile;
 };
+
+} // namespace playerbot
 
 #endif

@@ -12,6 +12,8 @@ c++ -std=c++17 -Iserver/src -I/usr/include/luajit-2.1 \
 #include "playerbot/economy/service_workflow.h"
 #include "playerbot/economy/supply_recovery.h"
 
+using namespace playerbot;
+
 namespace {
 constexpr uint32_t sellerId = 7;
 const Position northTile(32399, 32219, 7);

@@ -24,8 +24,9 @@
 #include <array>
 #include <tuple>
 
+namespace playerbot {
+
 // Playerbot lifecycle, scheduling, navigation execution, and telemetry.
-using namespace playerbot;
 
 namespace {
 	constexpr uint32_t maximumNpcTravelApproachPortals = 4;
@@ -484,7 +485,7 @@ void PlayerBotController::stop(const char* reason, const Position& position)
 
 	clearTrainerWork();
 	retirePreparation(g_game.getPlayerByID(playerId), position, reason);
-	emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry::Result::Cancelled, position, reason);
+	emitDepotDiscovery(PlayerBotDepotDiscoveryTelemetry::Result::Cancelled, position, reason);
 	cancelHuntPlanning(reason, position);
 	const bool wasRunning = turnRouter.running();
 	const char* previous = turnRouter.stateName();
@@ -2478,3 +2479,5 @@ void PlayerBotController::navigate()
 	}
 	processTraversal(player, currentPosition);
 }
+
+} // namespace playerbot

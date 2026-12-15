@@ -3,6 +3,8 @@
 
 #include <cstdint>
 
+namespace playerbot {
+
 enum class PlayerBotCyclePhase : uint8_t {
 	Idle,
 	Service,
@@ -102,5 +104,7 @@ class PlayerBotTurnRouter
 		PlayerBotCyclePhase phase = PlayerBotCyclePhase::ReturnToDepot;
 		PlayerBotScenarioStage stage = PlayerBotScenarioStage::Traverse;
 };
+
+} // namespace playerbot
 
 #endif

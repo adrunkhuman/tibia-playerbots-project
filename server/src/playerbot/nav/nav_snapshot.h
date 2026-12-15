@@ -13,6 +13,8 @@
 
 class Map;
 
+namespace playerbot {
+
 // Compact immutable copy-on-write snapshot of map tile walkability, doors,
 // sight-blocking, heights, and floor/teleport/tool transitions for lock-free
 // off-thread pathfinding and line-of-sight danger sampling.
@@ -158,5 +160,7 @@ private:
 	uint64_t epoch_ = 0;
 	uint64_t revision_ = 0;
 };
+
+} // namespace playerbot
 
 #endif

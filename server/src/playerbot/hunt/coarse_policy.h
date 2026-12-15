@@ -3,6 +3,8 @@
 
 #include <vector>
 
+namespace playerbot {
+
 enum class PlayerBotHuntCoarseVerdict { Reachable, Disconnected, Unknown };
 
 // Only a complete answer from the topology can prove disconnection. A goal
@@ -19,5 +21,7 @@ PlayerBotHuntCoarseVerdict playerBotHuntCoarseVerdict(
 	}
 	return allGoalsKnown ? PlayerBotHuntCoarseVerdict::Disconnected : PlayerBotHuntCoarseVerdict::Unknown;
 }
+
+} // namespace playerbot
 
 #endif

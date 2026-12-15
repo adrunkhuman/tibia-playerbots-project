@@ -14,7 +14,8 @@
 #include "gameclock.h"
 #include "playerbot/progression/npc_capabilities.h"
 #include "playerbot/nav/topology.h"
-using namespace playerbot;
+
+namespace playerbot {
 
 bool PlayerBotController::recoveryEquipmentProtected(uint16_t itemId) const
 {
@@ -307,7 +308,7 @@ bool PlayerBotController::resumeBackpackUpgrade(Player& player, const Position& 
 	backpackUpgradeDepotId = static_cast<uint16_t>(depotId);
 	backpackUpgradeToken = token;
 	backpackUpgradeDepot.reset();
-	emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry::Result::Cancelled, position, "backpack_upgrade_restored");
+	emitDepotDiscovery(PlayerBotDepotDiscoveryTelemetry::Result::Cancelled, position, "backpack_upgrade_restored");
 	depotWorkflow.reset();
 	sellLootPlan.reset();
 	uint32_t matches = 0;
@@ -797,7 +798,7 @@ void PlayerBotController::beginEquipmentPurchase(Player& player, const Position&
 {
 	backpackUpgradeDepot.reset();
 	if (evaluation.bagUpgrade) {
-		emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry::Result::Cancelled, position, "equipment_purchase_started");
+		emitDepotDiscovery(PlayerBotDepotDiscoveryTelemetry::Result::Cancelled, position, "equipment_purchase_started");
 		depotWorkflow.reset();
 		sellLootPlan.reset();
 	}
@@ -852,7 +853,7 @@ void PlayerBotController::finishEquipmentPurchase(Player* player, const Position
 	    !purchase.toolAcquisition) {
 		readinessRepairFailures = succeeded ? 0 : readinessRepairFailures + 1;
 	}
-	emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry::Result::Cancelled, position, reason);
+	emitDepotDiscovery(PlayerBotDepotDiscoveryTelemetry::Result::Cancelled, position, reason);
 	if (player) {
 		if (succeeded) {
 			Npc* npc = g_game.getNpcByID(purchase.npcId);
@@ -984,8 +985,8 @@ void PlayerBotController::processEquipmentPurchase(Player* player, const Positio
 			}
 		}
 		observation.depotReached = Position::areInRange<1, 1, 0>(position, backpackUpgradeDepot->approachPosition);
-		emitDepotDiscovery(observation.depotReached ? playerbot::PlayerBotDepotTelemetry::Result::Arrived :
-		    playerbot::PlayerBotDepotTelemetry::Result::Progress, position);
+		emitDepotDiscovery(observation.depotReached ? PlayerBotDepotDiscoveryTelemetry::Result::Arrived :
+		    PlayerBotDepotDiscoveryTelemetry::Result::Progress, position);
 		if (!observation.depotReached) {
 			if (!processNavigation(player, position, backpackUpgradeDepot->approachPosition)) {
 				observation.depotNavigationFailed = navigationRuntime.fixedTargetRouteFailureCount() >= maximumProgressionAttempts ||
@@ -1233,3 +1234,5 @@ void PlayerBotController::processEquipmentPurchase(Player* player, const Positio
 	schedule(actionIssued || (result.command.type == PlayerBotProgressionCommandType::None && result.reason &&
 	                          std::strcmp(result.reason, "action_unavailable") == 0) ? navigationDecisionDelay(*player) : SCHEDULER_MINTICKS);
 }
+
+} // namespace playerbot

@@ -16,6 +16,8 @@
 
 enum slots_t : uint8_t;
 
+namespace playerbot {
+
 // Standard 8.60 inventory slots are numbered 0 through 10.
 inline constexpr size_t playerBotEquipmentSlotCount = 11;
 
@@ -269,5 +271,7 @@ class PlayerBotEquipmentPolicy
 		                const PlayerBotEquipmentItemSnapshot& candidate, slots_t& slot, uint16_t& replacedItemId,
 		                uint16_t& displacedLeftItemId, uint16_t& displacedRightItemId, std::string& rejection) const;
 };
+
+} // namespace playerbot
 
 #endif

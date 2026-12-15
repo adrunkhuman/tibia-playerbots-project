@@ -12,6 +12,8 @@
 
 #include "position.h"
 
+namespace playerbot {
+
 // global.lua and Container.createLootItem share the SAME inclusive integer roll.
 // Lua keeps the division/modulo fractional; Game.createItem converts count to an
 // integer. Enumerate once per loaded loot definition, never per scoring turn.
@@ -237,4 +239,6 @@ inline PlayerBotHuntViability playerBotHuntViability(
 	result.eligible = result.replenishingSpawns >= 3 && result.replenishingSpawns * 2 >= points.size();
 	return result;
 }
+} // namespace playerbot
+
 #endif

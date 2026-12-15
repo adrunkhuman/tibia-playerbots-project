@@ -12,6 +12,8 @@
 
 #include <deque>
 
+namespace playerbot {
+
 // Dispatcher-only dependency tracking, not a map snapshot or topology revision.
 // The bounded journal also detects changes to previously absent tiles. Overflow
 // invalidates conservatively. No observer remains installed between turns.
@@ -392,5 +394,7 @@ private:
 	inline static Scope* lastReadObserver = nullptr;
 	inline static uint64_t lastReadTile = std::numeric_limits<uint64_t>::max();
 };
+
+} // namespace playerbot
 
 #endif

@@ -3,6 +3,8 @@
 
 #include "playerbot/nav/navigation.h"
 
+namespace playerbot {
+
 // At most eight adjacent approaches plus the spawn fallback. Score must return
 // no value for physically/coarsely unusable tiles. Unsafe tiles never compete
 // with safe alternatives, even when geometrically closer.
@@ -23,5 +25,7 @@ std::optional<Position> playerBotHuntApproach(const Position& spawn, double maxi
 	if (score(spawn) && playerBotNavigationPeakAccepts(maximumPeak, sample(spawn))) return spawn;
 	return std::nullopt;
 }
+
+} // namespace playerbot
 
 #endif

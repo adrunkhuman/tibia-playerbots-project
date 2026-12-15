@@ -12,6 +12,8 @@
 
 #include "playerbot/nav/navigation_runtime.h"
 
+namespace playerbot {
+
 PlayerBotNavigationRuntimeOutcome PlayerBotNavigationRuntime::process(const PlayerBotNavigationRuntimeInput& input)
 {
 	PlayerBotNavigationRuntimeOutcome outcome;
@@ -151,3 +153,5 @@ void PlayerBotNavigationRuntime::dispatchNextStep(bool canDoAction, PlayerBotNav
 	outcome.command = outcome.nextStep->action == PlayerBotNavigationAction::Move ?
 		PlayerBotNavigationRuntimeCommand::Move : PlayerBotNavigationRuntimeCommand::Use;
 }
+
+} // namespace playerbot

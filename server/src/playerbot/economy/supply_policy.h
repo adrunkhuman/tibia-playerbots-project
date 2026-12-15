@@ -15,6 +15,8 @@
 
 #include "playerbot/economy/supply_stock.h"
 
+namespace playerbot {
+
 // Spawn-rate damage already includes every attacker's isolated fight. Only
 // concurrent exposure is additional; both totals must describe the same crowd.
 inline double playerBotCrowdDamageInflation(double crowdDamage, double isolatedDamage)
@@ -392,5 +394,7 @@ inline bool playerBotAffordableAfterReserve(uint64_t money, uint64_t reserve, ui
 {
 	return money >= reserve && money - reserve >= price;
 }
+
+} // namespace playerbot
 
 #endif

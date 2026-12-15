@@ -8,6 +8,8 @@
 #include <cassert>
 #include <iostream>
 
+using namespace playerbot;
+
 namespace {
 using namespace std::chrono_literals;
 const Position source(100, 100, 7), direct(101, 100, 7), seller(102, 100, 7);

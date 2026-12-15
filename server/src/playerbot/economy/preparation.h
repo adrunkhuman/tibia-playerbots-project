@@ -8,6 +8,8 @@
 #include <array>
 #include <optional>
 
+namespace playerbot {
+
 // Domain evaluators own the requirement. Pending means missing evidence, not
 // failure or permission to execute a route. Preparation never carries a hunt route.
 enum class PlayerBotReadiness { Pending, Executable, Blocked };
@@ -90,5 +92,7 @@ class PlayerBotPreparationBudget {
 		uint32_t attempts = 0;
 		bool observedRegeneration = false;
 };
+
+} // namespace playerbot
 
 #endif

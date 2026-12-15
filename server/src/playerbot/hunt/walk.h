@@ -23,6 +23,8 @@ extern ConfigManager g_config;
 #include <iomanip>
 #include <sstream>
 
+namespace playerbot {
+
 struct PlayerBotAsyncWalkContext {
 	PlayerBotNavActorSnapshot actor;
 	std::shared_ptr<const PlayerBotNavSnapshot> nav;
@@ -570,5 +572,7 @@ private:
 	uint64_t asyncTopologyGeneration = 0;
 	bool asyncFallbackSync = false;
 };
+
+} // namespace playerbot
 
 #endif

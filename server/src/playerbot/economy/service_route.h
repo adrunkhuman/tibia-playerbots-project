@@ -5,6 +5,8 @@
 #include "playerbot/nav/navigation_runtime.h"
 #include "playerbot/economy/service_workflow.h"
 
+namespace playerbot {
+
 // Service execution uses the shared sliced router even when the quote excludes
 // NPC travel. Keep that restriction in the request, not in a planner fallback.
 inline PlayerBotHuntRouteRequest playerBotServiceRouteRequest(
@@ -27,5 +29,7 @@ inline bool playerBotServiceRouteQuoteAllows(const PlayerBotServiceLiquidationPl
 	return !quote || ((quote->allowNpcTravel || !requiresNpcTravel) && metrics.fare <= quote->maximumFare &&
 	    (quote->maximumRouteSteps == 0 || metrics.steps <= quote->maximumRouteSteps));
 }
+
+} // namespace playerbot
 
 #endif

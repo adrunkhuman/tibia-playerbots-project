@@ -21,6 +21,8 @@
 #include <optional>
 #include <set>
 
+namespace playerbot {
+
 enum class PlayerBotPendingMovementResult : uint8_t {
 	None,
 	Completed,
@@ -113,5 +115,7 @@ class PlayerBotNavigationSession
 		bool worldChangePending = false;
 		bool detectedOscillation = false;
 };
+
+} // namespace playerbot
 
 #endif

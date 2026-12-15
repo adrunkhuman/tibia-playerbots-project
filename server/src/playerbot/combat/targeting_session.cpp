@@ -13,6 +13,8 @@
 #include "playerbot/combat/targeting_session.h"
 #include "gameclock.h"
 
+namespace playerbot {
+
 namespace {
 	uint32_t targetDistance(const Position& from, const Position& target)
 	{
@@ -173,3 +175,5 @@ std::optional<PlayerBotTarget> PlayerBotTargetingSession::activeTarget() const
 	}
 	return std::nullopt;
 }
+
+} // namespace playerbot

@@ -14,7 +14,8 @@
 #include "guild.h"
 #include "house.h"
 
-using namespace playerbot;
+
+namespace playerbot {
 
 namespace {
 	constexpr uint16_t shovelToolItemId = 2554;
@@ -729,3 +730,5 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 	huntTravelWork.reset();
 	return result;
 }
+
+} // namespace playerbot

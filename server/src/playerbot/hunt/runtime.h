@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 
+namespace playerbot {
+
 struct PlayerBotEquipmentHuntSummary;
 
 enum class PlayerBotHuntRuntimeCommand : uint8_t {
@@ -331,5 +333,7 @@ class PlayerBotHuntRuntime
 		std::vector<size_t> pendingTransportOffers;
 		std::vector<size_t> pendingScoreCandidates;
 };
+
+} // namespace playerbot
 
 #endif

@@ -28,8 +28,9 @@
 #include "depotchest.h"
 #include "depotlocker.h"
 
+namespace playerbot {
+
 // NPC service discovery, shopping, banking, and depot handling.
-using namespace playerbot;
 
 namespace {
 	constexpr size_t maximumServiceProviderApproaches = 8;
@@ -1021,7 +1022,7 @@ void PlayerBotController::setCyclePhase(CyclePhase phase, const Position& positi
 	}
 	if (turnRouter.cyclePhase() == CyclePhase::ReturnToDepot && phase != CyclePhase::ReturnToDepot) {
 		if (phase != CyclePhase::DepositLoot) {
-			emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry::Result::Cancelled, position, reason);
+			emitDepotDiscovery(PlayerBotDepotDiscoveryTelemetry::Result::Cancelled, position, reason);
 		}
 		depotSourceRouteSearch.reset();
 	}
@@ -1042,7 +1043,7 @@ void PlayerBotController::beginReturn(Player* player, const Position& position, 
 {
 	clearTrainerWork();
 	retirePreparation(player, position, reason);
-	emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry::Result::Cancelled, position, reason);
+	emitDepotDiscovery(PlayerBotDepotDiscoveryTelemetry::Result::Cancelled, position, reason);
 	huntTravelBudgetPhase = HuntTravelBudgetPhase::ReturnToDepot;
 	huntExitValidationAttempted = false;
 	// The selected exit depot belongs to the hunt area. A hunt that ends before
@@ -2419,15 +2420,15 @@ bool PlayerBotController::depotApproachOccupied(const Player& player, const Posi
 	});
 }
 
-void PlayerBotController::emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry::Result result,
+void PlayerBotController::emitDepotDiscovery(PlayerBotDepotDiscoveryTelemetry::Result result,
                                             const Position& position, const char* reason)
 {
 	if (telemetry.terminalLogged()) return;
 	depotDiscoveryTelemetry.observe(depotWorkflow.snapshot());
 	const auto record = depotDiscoveryTelemetry.report(GameClock::now(), result);
 	if (!record) return;
-	using Result = playerbot::PlayerBotDepotTelemetry::Result;
-	using Intent = playerbot::PlayerBotDepotTelemetry::Intent;
+	using Result = PlayerBotDepotDiscoveryTelemetry::Result;
+	using Intent = PlayerBotDepotDiscoveryTelemetry::Intent;
 	const char* resultName = record->result == Result::Started ? "started" :
 	    record->result == Result::Fallback ? "fallback" : record->result == Result::Selected ? "selected" :
 	    record->result == Result::Arrived ? "arrived" : record->result == Result::Failed ? "failed" :
@@ -2492,7 +2493,7 @@ void PlayerBotController::emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry:
 bool PlayerBotController::discoverDepot(Player& player, const Position& currentPosition)
 {
 	const auto now = GameClock::now();
-	using DepotTelemetry = playerbot::PlayerBotDepotTelemetry;
+	using DepotTelemetry = PlayerBotDepotDiscoveryTelemetry;
 	if (travelDeferred && now < travelRetryAt) {
 		schedule(blockedRouteRetryInterval);
 		return false;
@@ -3185,7 +3186,7 @@ void PlayerBotController::processDeposit(Player* player, const Position& current
 	PlayerBotDepotObservation observation;
 	if (command.snapshot.hasSelectedDepot) {
 		observation.atApproach = fixtureDepot.synthetic || Position::areInRange<1, 1, 0>(currentPosition, command.snapshot.selected.lockerPosition);
-		if (observation.atApproach) emitDepotDiscovery(playerbot::PlayerBotDepotTelemetry::Result::Arrived, currentPosition);
+		if (observation.atApproach) emitDepotDiscovery(PlayerBotDepotDiscoveryTelemetry::Result::Arrived, currentPosition);
 		if (observation.atApproach && huntTravelBudgetPhase == HuntTravelBudgetPhase::ReturnToDepot) {
 			huntTravelBudgetPhase = HuntTravelBudgetPhase::Supply;
 		}
@@ -3563,3 +3564,5 @@ void PlayerBotController::processDeposit(Player* player, const Position& current
 	}
 	schedule(navigationDecisionDelay(*player));
 }
+
+} // namespace playerbot

@@ -7,6 +7,8 @@
 #include <cstring>
 #ifndef _WIN32
 #include <strings.h>
+namespace playerbot {
+
 #endif
 
 PlayerBotHuntRuntime::PlayerBotHuntRuntime(std::vector<Position> fallbackPatrol) :
@@ -658,3 +660,5 @@ void PlayerBotHuntRuntime::resetPatrolFailures()
 	patrolFailureTarget = Position();
 	patrolFailureStarted = {};
 }
+
+} // namespace playerbot

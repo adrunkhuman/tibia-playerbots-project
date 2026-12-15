@@ -5,6 +5,8 @@
 #include <iostream>
 #include <random>
 
+using namespace playerbot;
+
 namespace {
 double fixedReference(int damage, int armor, int defense)
 {

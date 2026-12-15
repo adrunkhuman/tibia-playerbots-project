@@ -13,8 +13,9 @@
 #include "playerbot/core/controller.h"
 #include "gameclock.h"
 
+namespace playerbot {
+
 // This file is the engine adapter: it discovers owned corpses, snapshots opened containers, and dispatches workflow commands.
-using namespace playerbot;
 
 namespace {
 	struct CorpseDiscovery {
@@ -532,3 +533,5 @@ void PlayerBotController::lootCorpse(Player* player, const Position& currentPosi
 		                   item->getClientID(), command.cargo.index, currentPosition, command.count, item, destination);
 	}
 }
+
+} // namespace playerbot

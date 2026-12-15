@@ -15,8 +15,9 @@
 #include "gameclock.h"
 #include "playerbot/combat/spell_calibration.h"
 
+namespace playerbot {
+
 // Goal arbitration and reward discovery, claiming, and equipment.
-using namespace playerbot;
 
 namespace {
 	constexpr uint64_t maximumRewardRouteNodes = 100000;
@@ -1509,3 +1510,5 @@ void PlayerBotController::processProgression(Player* player, const Position& cur
 		processEquipmentPurchase(player, currentPosition);
 	}
 }
+
+} // namespace playerbot

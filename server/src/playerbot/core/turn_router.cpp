@@ -2,6 +2,8 @@
 
 #include "playerbot/core/turn_router.h"
 
+namespace playerbot {
+
 namespace {
 	constexpr bool routingContract()
 	{
@@ -70,3 +72,5 @@ const char* PlayerBotTurnRouter::stateName() const
 	if (running()) return scenarioStageName(stage);
 	return controllerLifecycle == PlayerBotControllerLifecycle::Paused ? "paused" : "stopped";
 }
+
+} // namespace playerbot

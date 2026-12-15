@@ -2,6 +2,8 @@
 
 #include "playerbot/economy/service_workflow.h"
 
+namespace playerbot {
+
 namespace {
 	constexpr uint32_t npcReplyDelay = 1000;
 	constexpr uint32_t maximumShopTransactionAmount = 100;
@@ -679,3 +681,5 @@ PlayerBotServiceCommand PlayerBotServiceWorkflow::advanceImpl(const PlayerBotSer
 	}
 	return advanceBank(observation, disposition);
 }
+
+} // namespace playerbot

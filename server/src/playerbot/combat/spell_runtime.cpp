@@ -8,6 +8,8 @@
 #include "playerbot/combat/spell_runtime.h"
 #include "gameclock.h"
 
+namespace playerbot {
+
 namespace {
 	constexpr uint32_t maximumSpellObservationValue = 10000;
 	constexpr int32_t maximumHasteObservationDelay = 2000;
@@ -150,3 +152,5 @@ bool PlayerBotSpellRuntime::canRetry(GameClock::time_point now) const
 {
 	return now >= retryAfter;
 }
+
+} // namespace playerbot

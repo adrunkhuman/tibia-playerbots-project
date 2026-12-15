@@ -245,12 +245,12 @@ void Raid::startRaid()
 {
 	RaidEvent* raidEvent = getNextRaidEvent();
 	if (raidEvent) {
-		std::vector<PlayerBotRaidFootprint> footprints;
+		std::vector<playerbot::PlayerBotRaidFootprint> footprints;
 		for (const RaidEvent* event : raidEvents) {
 			event->appendPlayerBotHazards(footprints);
 		}
 		// Local emptiness before any configured wave spawns is not clearance.
-		PlayerBotRaidHazards::instance().activate(name, footprints, true);
+		playerbot::PlayerBotRaidHazards::instance().activate(name, footprints, true);
 		state = RAIDSTATE_EXECUTING;
 		nextEventEvent = g_scheduler.addEvent(createSchedulerTask(raidEvent->getDelay(), std::bind(&Raid::executeRaidEvent, this, raidEvent)));
 	}
@@ -258,10 +258,10 @@ void Raid::startRaid()
 
 void Raid::executeRaidEvent(RaidEvent* raidEvent)
 {
-	std::vector<PlayerBotRaidFootprint> footprints;
+	std::vector<playerbot::PlayerBotRaidFootprint> footprints;
 	raidEvent->appendPlayerBotHazards(footprints);
 	if (!footprints.empty()) {
-		std::vector<PlayerBotRaidFootprint> allFootprints, remainingFootprints;
+		std::vector<playerbot::PlayerBotRaidFootprint> allFootprints, remainingFootprints;
 		for (size_t i = 0; i < raidEvents.size(); ++i) {
 			raidEvents[i]->appendPlayerBotHazards(allFootprints);
 			if (i > nextEvent) raidEvents[i]->appendPlayerBotHazards(remainingFootprints);
@@ -270,8 +270,8 @@ void Raid::executeRaidEvent(RaidEvent* raidEvent)
 		// activation forecast with fresh IDs, then update only pending state.
 		// Both changes precede spawning on the dispatcher; no controller sees
 		// the intermediate snapshot. Non-spawn events change nothing.
-		PlayerBotRaidHazards::instance().activate(name, allFootprints);
-		PlayerBotRaidHazards::instance().setPending(name, remainingFootprints);
+		playerbot::PlayerBotRaidHazards::instance().activate(name, allFootprints);
+		playerbot::PlayerBotRaidHazards::instance().setPending(name, remainingFootprints);
 	}
 	if (raidEvent->executeEvent()) {
 		nextEvent++;
@@ -292,7 +292,7 @@ void Raid::resetRaid()
 {
 	// Event completion/failure does not remove already spawned monsters.
 	// Retain warnings, but failed/cancelled future waves no longer block clearance.
-	PlayerBotRaidHazards::instance().retirePending(name);
+	playerbot::PlayerBotRaidHazards::instance().retirePending(name);
 	nextEvent = 0;
 	state = RAIDSTATE_IDLE;
 	g_game.raids.setRunning(nullptr);
@@ -301,7 +301,7 @@ void Raid::resetRaid()
 
 void Raid::stopEvents()
 {
-	PlayerBotRaidHazards::instance().retirePending(name);
+	playerbot::PlayerBotRaidHazards::instance().retirePending(name);
 	if (nextEventEvent != 0) {
 		g_scheduler.stopEvent(nextEventEvent);
 		nextEventEvent = 0;
@@ -411,7 +411,7 @@ bool SingleSpawnEvent::configureRaidEvent(const pugi::xml_node& eventNode)
 	return true;
 }
 
-void SingleSpawnEvent::appendPlayerBotHazards(std::vector<PlayerBotRaidFootprint>& footprints) const
+void SingleSpawnEvent::appendPlayerBotHazards(std::vector<playerbot::PlayerBotRaidFootprint>& footprints) const
 {
 	footprints.push_back({position, position, {{monsterName, 1}}});
 }
@@ -554,9 +554,9 @@ bool AreaSpawnEvent::configureRaidEvent(const pugi::xml_node& eventNode)
 	return true;
 }
 
-void AreaSpawnEvent::appendPlayerBotHazards(std::vector<PlayerBotRaidFootprint>& footprints) const
+void AreaSpawnEvent::appendPlayerBotHazards(std::vector<playerbot::PlayerBotRaidFootprint>& footprints) const
 {
-	PlayerBotRaidFootprint footprint{fromPos, toPos, {}};
+	playerbot::PlayerBotRaidFootprint footprint{fromPos, toPos, {}};
 	for (const MonsterSpawn& spawn : spawnList) {
 		// uniform_random accepts reversed bounds. Report the configured upper
 		// bound, not a random roll or the number of successful placements.

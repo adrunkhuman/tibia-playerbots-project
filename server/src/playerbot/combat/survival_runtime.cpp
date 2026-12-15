@@ -13,6 +13,8 @@
 
 #include <algorithm>
 
+namespace playerbot {
+
 namespace {
 	constexpr int32_t healingHealthPercent = 60;
 	// Provisional rescue threshold: do not delay direct healing for mana or training.
@@ -473,3 +475,5 @@ std::optional<PlayerBotMagicTrainingCommand> PlayerBotSurvivalRuntime::decideMag
 	}
 	return useful ? useful : refresh;
 }
+
+} // namespace playerbot

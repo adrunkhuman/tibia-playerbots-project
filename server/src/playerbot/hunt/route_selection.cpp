@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+namespace playerbot {
+
 PlayerBotHuntRouteSelection::PlayerBotHuntRouteSelection(std::vector<PlayerBotHuntRegion> candidates) :
 	candidates(std::move(candidates))
 {
@@ -293,3 +295,5 @@ PlayerBotHuntRouteResult PlayerBotHuntRouteSelection::observe(const PlayerBotHun
 	default: return {};
 	}
 }
+
+} // namespace playerbot

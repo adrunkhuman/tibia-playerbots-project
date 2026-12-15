@@ -14,6 +14,8 @@
 #include "gameclock.h"
 #include "playerbot/hunt/regions.h"
 
+namespace playerbot {
+
 struct PlayerBotHuntCombatEvidence {
 	double activeSeconds = 0;
 	uint32_t kills = 0;
@@ -159,5 +161,7 @@ class PlayerBotHuntPolicy
 		double frontier = 0.20;
 		uint8_t qualifyingHuntsToHold = 0;
 };
+
+} // namespace playerbot
 
 #endif

@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <vector>
 
+namespace playerbot {
+
 struct PlayerBotEncounterAttacker {
 	PlayerBotDamageRates damage;
 	double fightSeconds = 0;
@@ -156,5 +158,7 @@ inline PlayerBotEncounterSurvival playerBotEncounterSurvival(const PlayerBotEnco
 	result.survived = result.finalHealth > 0;
 	return result;
 }
+
+} // namespace playerbot
 
 #endif

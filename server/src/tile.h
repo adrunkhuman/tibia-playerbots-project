@@ -212,11 +212,11 @@ class Tile : public Cylinder
 			return hasBitSet(flag, this->flags);
 		}
 		void setFlag(uint32_t flag) {
-			if ((this->flags & flag) != flag) PlayerBotRouteChanges::changed(getPosition(), PlayerBotRouteChanges::Cause::TileFlag);
+			if ((this->flags & flag) != flag) playerbot::PlayerBotRouteChanges::changed(getPosition(), playerbot::PlayerBotRouteChanges::Cause::TileFlag);
 			this->flags |= flag;
 		}
 		void resetFlag(uint32_t flag) {
-			if (this->flags & flag) PlayerBotRouteChanges::changed(getPosition(), PlayerBotRouteChanges::Cause::TileFlag);
+			if (this->flags & flag) playerbot::PlayerBotRouteChanges::changed(getPosition(), playerbot::PlayerBotRouteChanges::Cause::TileFlag);
 			this->flags &= ~flag;
 		}
 

@@ -4,6 +4,8 @@
 #include <iostream>
 #include <limits>
 
+using namespace playerbot;
+
 int main()
 {
 	const PlayerBotHealingSpellValue light{"Light", 20, 19.9};

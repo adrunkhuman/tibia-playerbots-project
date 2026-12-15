@@ -13,8 +13,9 @@
 #include "playerbot/core/controller.h"
 #include "gameclock.h"
 
+namespace playerbot {
+
 // Rookgaard Oracle discovery, dialogue, and departure verification.
-using namespace playerbot;
 
 PlayerBotDeparturePlannerSnapshot PlayerBotController::departureSnapshot(const Player& player) const
 {
@@ -230,3 +231,5 @@ void PlayerBotController::processOracleDeparture(Player* player, const Position&
 	}
 	if (result.command.type != PlayerBotProgressionCommandType::Navigate) schedule(result.command.type == PlayerBotProgressionCommandType::Speak ? 1000 : SCHEDULER_MINTICKS);
 }
+
+} // namespace playerbot

@@ -4,6 +4,8 @@
 
 #include "playerbot/economy/inventory_policy.h"
 
+namespace playerbot {
+
 namespace {
 	uint32_t providerDistance(const Position& from, const Position& to)
 	{
@@ -86,3 +88,5 @@ uint32_t PlayerBotDispositionPolicy::bankWithdrawal(const PlayerBotEconomyInvent
 	}
 	return amount;
 }
+
+} // namespace playerbot

@@ -8,6 +8,8 @@
 #include "playerbot/economy/loot_policy.h"
 #include "playerbot/economy/loot_session.h"
 
+namespace playerbot {
+
 enum class PlayerBotLootCommandType : uint8_t {
 	None,
 	Navigate,
@@ -149,5 +151,7 @@ class PlayerBotLootWorkflow
 		std::optional<PlayerBotLootGroundItemState> discardedGroundItem;
 		bool replacementNeedsRecovery = false;
 };
+
+} // namespace playerbot
 
 #endif

@@ -9,6 +9,8 @@
 #include <random>
 #include <type_traits>
 
+using namespace playerbot;
+
 namespace {
 using Memory = PlayerBotTravelSafetyMemory;
 using Field = PlayerBotTravelDangerField;

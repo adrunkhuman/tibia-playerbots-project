@@ -14,6 +14,8 @@
 #include "gameclock.h"
 #include "playerbot/combat/targeting_session.h"
 
+namespace playerbot {
+
 class PlayerBotLootWorkflow;
 
 enum class PlayerBotLootNavigationTransition : uint8_t {
@@ -189,5 +191,7 @@ class PlayerBotLootSession
 		bool looted = false;
 		bool navigationPaused = false;
 };
+
+} // namespace playerbot
 
 #endif

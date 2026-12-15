@@ -7,6 +7,8 @@
 #include "playerbot/economy/loot_policy.h"
 #include "playerbot/economy/loot_workflow.h"
 
+using namespace playerbot;
+
 namespace {
 const auto now = GameClock::time_point{};
 const void* pointer(uintptr_t value) { return reinterpret_cast<const void*>(value); }

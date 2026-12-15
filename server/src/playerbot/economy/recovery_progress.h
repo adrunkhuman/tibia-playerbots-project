@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <optional>
 
+namespace playerbot {
+
 enum class PlayerBotRecoveryProgressResult { NotPending, Progress, NoProgress, Exhausted };
 
 class PlayerBotRecoveryProgressBudget
@@ -50,5 +52,7 @@ inline int64_t playerBotRecoveryFundingShortfall(uint64_t replacement, uint64_t 
 	const int64_t bounded = static_cast<int64_t>(magnitude < uint64_t(INT64_MAX) ? magnitude : INT64_MAX - 1);
 	return replacement >= funds ? bounded : -bounded;
 }
+
+} // namespace playerbot
 
 #endif

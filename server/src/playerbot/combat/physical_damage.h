@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdint>
 
+namespace playerbot {
+
 inline double playerBotExpectedPhysicalHit(int32_t minimum, int32_t maximum, int32_t armor, int32_t defense)
 {
 	if (minimum > maximum) std::swap(minimum, maximum);
@@ -63,5 +65,7 @@ inline double playerBotExpectedMagicHit(int32_t minimum, int32_t maximum, bool i
 	const double mean = (minimum + maximum) / 2.0;
 	return std::max(0.0, mean * ((100 - elementMod) / 100.0));
 }
+
+} // namespace playerbot
 
 #endif

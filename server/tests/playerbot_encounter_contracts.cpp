@@ -4,6 +4,8 @@
 #include <cmath>
 #include <iostream>
 
+using namespace playerbot;
+
 int main()
 {
 	PlayerBotDamageRates weak;

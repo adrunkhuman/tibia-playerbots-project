@@ -16,6 +16,8 @@
 #include <mutex>
 #include <unordered_map>
 
+namespace playerbot {
+
 namespace {
 	constexpr uint32_t asyncCardinalCost = 10;
 	constexpr uint32_t asyncDiagonalCost = 30;
@@ -595,3 +597,5 @@ PlayerBotAsyncWalkResult playerBotRunAsyncWalkSearch(const PlayerBotAsyncWalkReq
 	}
 	return out;
 }
+
+} // namespace playerbot

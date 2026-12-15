@@ -34,6 +34,8 @@ extern ConfigManager g_config;
 extern Monsters g_monsters;
 extern Spells* g_spells;
 
+namespace playerbot {
+
 namespace {
 	constexpr int32_t heatRadius = 8;
 	constexpr int32_t maximumRegionRadius = 24;
@@ -1689,3 +1691,5 @@ PlayerBotHuntCorridorDanger PlayerBotHuntRegionAdapter::corridorDanger(const Pla
 	result.dangerRatio = expectedDamage / combat.maximumHealth;
 	return result;
 }
+
+} // namespace playerbot

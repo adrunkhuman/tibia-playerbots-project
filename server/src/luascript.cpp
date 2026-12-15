@@ -4635,7 +4635,7 @@ int LuaScriptInterface::luaGameReload(lua_State* L)
 		const bool globalLoaded = g_luaEnvironment.loadFile("data/global.lua") == 0;
 		const bool librariesLoaded = g_scripts->loadScripts("scripts/lib", true, true);
 		const bool scriptsReloaded = globalLoaded && librariesLoaded && g_game.reload(RELOAD_TYPE_SCRIPTS);
-		if (!globalLoaded || !librariesLoaded) PlayerBotTopology::instance().invalidate();
+		if (!globalLoaded || !librariesLoaded) playerbot::PlayerBotTopology::instance().invalidate();
 		pushBoolean(L, globalLoaded);
 		pushBoolean(L, librariesLoaded && scriptsReloaded);
 		lua_gc(g_luaEnvironment.getLuaState(), LUA_GCCOLLECT, 0);

@@ -8,6 +8,8 @@
 #include <limits>
 #include <string_view>
 
+namespace playerbot {
+
 struct PlayerBotHealingSpellValue {
 	std::string_view name;
 	uint32_t manaCost = 0;
@@ -42,5 +44,7 @@ inline bool playerBotHealingPurchaseImproves(const PlayerBotHealingSpellValue& c
 	return candidateEfficiency > learnedEfficiency ||
 	       (candidateEfficiency == learnedEfficiency && candidate.manaCost < learned.manaCost);
 }
+
+} // namespace playerbot
 
 #endif

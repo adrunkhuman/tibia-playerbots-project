@@ -9,6 +9,8 @@
 #include <random>
 #include <set>
 
+using namespace playerbot;
+
 namespace {
 struct Arc { Position from, to; uint32_t cost; };
 

@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+namespace playerbot {
+
 // Directed graph-hop allowance around itinerary nodes. Node IDs and the
 // outgoing callback must refer to the same topology generation. A missing
 // tile-to-node mapping is not evidence that the tile is unreachable: callers
@@ -68,5 +70,7 @@ private:
 	std::vector<uint8_t> seeded;
 	std::vector<uint32_t> seeds;
 };
+
+} // namespace playerbot
 
 #endif

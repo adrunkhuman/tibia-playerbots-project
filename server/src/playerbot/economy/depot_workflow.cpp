@@ -7,6 +7,8 @@
 
 #include <map>
 
+namespace playerbot {
+
 void PlayerBotDepotWorkflow::reset()
 {
 	session.reset();
@@ -305,3 +307,5 @@ PlayerBotDepotCommand PlayerBotDepotWorkflow::command(PlayerBotDepotCommandType 
 {
 	return {type, outcome, snapshot(), std::move(telemetry)};
 }
+
+} // namespace playerbot

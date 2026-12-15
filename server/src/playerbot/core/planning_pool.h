@@ -11,6 +11,8 @@
 #include <thread>
 #include <vector>
 
+namespace playerbot {
+
 // Dedicated multi-core worker pool for read-only playerbot route planning.
 // Workers must never touch live TFS world state (Map, Tile, Item, Creature,
 // Player, PlayerBotRouteChanges). Every in-flight job brackets Dispatcher
@@ -54,5 +56,7 @@ private:
 	bool stopping = false;
 	std::atomic<size_t> inFlightCount{0};
 };
+
+} // namespace playerbot
 
 #endif

@@ -18,11 +18,12 @@
 #include "container.h"
 #include "spells.h"
 
-using namespace playerbot;
 
 extern Spells* g_spells;
 
-uint32_t playerbot::recoveryPotionRouteReserve(uint16_t vocationId, int32_t maximumHealth,
+namespace playerbot {
+
+uint32_t recoveryPotionRouteReserve(uint16_t vocationId, int32_t maximumHealth,
 	                                            uint32_t routeDangerCost, uint32_t healthLossCost)
 {
 	if (maximumHealth <= 0 || routeDangerCost == 0 || healthLossCost == 0) return healthPotionReturnThreshold;
@@ -315,3 +316,5 @@ bool PlayerBotInventoryPolicy::isActionableSlottedItem(const Player& player, con
 	       !isItemValidForSlot(item, slot) && !isProtectedInventoryItem(item) &&
 	       !isProtectedDepositItem(player, item);
 }
+
+} // namespace playerbot

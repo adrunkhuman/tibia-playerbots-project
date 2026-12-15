@@ -12,6 +12,8 @@
 
 #include "gameclock.h"
 
+namespace playerbot {
+
 struct PlayerBotPotionAttempt {
 	int32_t health = 0;
 	int32_t healthMaximum = 0;
@@ -87,5 +89,7 @@ class PlayerBotRecoverySession
 		uint32_t foodFailures = 0;
 		GameClock::time_point foodRetryAfter;
 };
+
+} // namespace playerbot
 
 #endif

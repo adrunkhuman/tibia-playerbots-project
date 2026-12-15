@@ -15,6 +15,8 @@
 
 #include "position.h"
 
+namespace playerbot {
+
 struct PlayerBotRaidMonster {
 	std::string name;
 	uint32_t count;
@@ -162,5 +164,7 @@ private:
 	uint64_t generation = 0;
 	uint64_t nextId = 1;
 };
+
+} // namespace playerbot
 
 #endif

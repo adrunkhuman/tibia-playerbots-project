@@ -18,9 +18,9 @@
 
 #include <mutex>
 
-using namespace playerbot;
 
 namespace playerbot {
+
 	std::string jsonString(const std::string& value)
 	{
 		std::ostringstream escaped;
@@ -134,7 +134,6 @@ namespace playerbot {
 		}
 		std::cout << output.str() << std::flush;
 	}
-}
 
 PlayerBotManager g_playerBots;
 
@@ -654,3 +653,5 @@ void PlayerBotManager::finalizeAbandonedDeath(uint32_t guid, uint64_t generation
 	clearController(*record);
 	record->state.suspend();
 }
+
+} // namespace playerbot

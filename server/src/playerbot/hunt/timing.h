@@ -9,6 +9,8 @@
 
 #include "gameclock.h"
 
+namespace playerbot {
+
 // Per-call only: no session-sized snapshots or state retained between slices.
 enum class PlayerBotHuntSlicePart : size_t {
 	Setup, Transport, Score, ScoreCompletion, Evidence, RouteBookkeeping, RouteChecks, Other, Count
@@ -192,5 +194,7 @@ struct PlayerBotHuntSliceCounters {
 	}
 	int64_t us(PlayerBotHuntSlicePart part) const { return partUs[static_cast<size_t>(part)]; }
 };
+
+} // namespace playerbot
 
 #endif

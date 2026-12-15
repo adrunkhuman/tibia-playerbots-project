@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+namespace playerbot {
+
 // Pure post-scoring policy. Runtime owns one selector per scored planning pass;
 // the controller answers requests with route/discovery results and live economics.
 // routeValidated on a candidate means a safe depot exit, not final admissibility.
@@ -125,5 +127,7 @@ class PlayerBotHuntRouteSelection
 		uint64_t sequence = 0;
 		std::optional<PlayerBotHuntRouteRequest> pending;
 };
+
+} // namespace playerbot
 
 #endif

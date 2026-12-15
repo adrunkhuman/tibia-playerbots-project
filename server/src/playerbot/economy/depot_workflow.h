@@ -9,6 +9,8 @@
 
 #include <optional>
 
+namespace playerbot {
+
 enum class PlayerBotDepotCommandType : uint8_t {
 	None,
 	Scan,
@@ -231,5 +233,7 @@ class PlayerBotDepotWorkflow
 		uint32_t suppressedApproaches = 0;
 		uint32_t unsafeRouteCandidates = 0;
 };
+
+} // namespace playerbot
 
 #endif

@@ -8,6 +8,8 @@
 #include "playerbot/economy/recovery_session.h"
 #include "gameclock.h"
 
+namespace playerbot {
+
 bool PlayerBotRecoverySession::hasPendingPotion() const
 {
 	return potionPending;
@@ -102,3 +104,5 @@ bool PlayerBotRecoverySession::canRetryFood(GameClock::time_point now) const
 {
 	return now >= foodRetryAfter;
 }
+
+} // namespace playerbot

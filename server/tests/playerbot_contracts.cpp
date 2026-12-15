@@ -33,6 +33,8 @@
 #include "playerbot/core/test_policy.h"
 #include "playerbot/core/turn_router.h"
 
+using namespace playerbot;
+
 namespace {
 void loggingContracts()
 {
@@ -419,7 +421,6 @@ void huntCandidateTelemetryDeltas()
 
 void raisedHuntRecoveryReserve()
 {
-	using namespace playerbot;
 	PlayerBotHuntRegion income, xp;
 	income.atlasVariantId = 1;
 	xp.atlasVariantId = 2;

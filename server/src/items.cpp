@@ -236,7 +236,7 @@ void Items::clear()
 
 bool Items::reload()
 {
-	PlayerBotRouteChanges::invalidate();
+	playerbot::PlayerBotRouteChanges::invalidate();
 	clear();
 	loadFromOtb("data/items/items.otb");
 

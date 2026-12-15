@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <vector>
 
+namespace playerbot {
+
 enum class PlayerBotSupplyKind : uint8_t {
 	HealthPotion,
 	ManaPotion,
@@ -363,5 +365,7 @@ inline PlayerBotSupplyKindBudget playerBotSupplyKindBudget(const PlayerBotSupply
 	              budget.expected <= budget.routine;
 	return budget;
 }
+
+} // namespace playerbot
 
 #endif

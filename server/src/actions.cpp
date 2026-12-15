@@ -59,7 +59,7 @@ void Actions::clearMap(ActionUseMap& map, bool fromLua)
 
 void Actions::clear(bool fromLua)
 {
-	PlayerBotRouteChanges::invalidate();
+	playerbot::PlayerBotRouteChanges::invalidate();
 	clearMap(useItemMap, fromLua);
 	clearMap(uniqueItemMap, fromLua);
 	clearMap(actionItemMap, fromLua);

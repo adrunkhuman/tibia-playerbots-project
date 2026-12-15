@@ -13,6 +13,8 @@
 #include "const.h"
 #include "playerbot/progression/npc_session.h"
 
+namespace playerbot {
+
 namespace {
 	constexpr uint32_t npcReplyDelay = 1000;
 }
@@ -73,3 +75,5 @@ PlayerBotNpcSessionOutcome PlayerBotNpcSession::advanceShop(const PlayerBotNpcSh
 	pendingDelay = 0;
 	return {PlayerBotNpcSessionResult::Pending, 0};
 }
+
+} // namespace playerbot

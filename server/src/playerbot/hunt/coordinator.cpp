@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <utility>
 
+namespace playerbot {
+
 PlayerBotHuntCoordinator::PlayerBotHuntCoordinator(
 	PlayerBotHuntCoordinatorConfig config, std::map<uint64_t, GameClock::time_point>& sharedCooldowns) :
 	combatRuntime(std::move(config.combat)), lootWorkflow(std::move(config.loot)),
@@ -216,3 +218,5 @@ void PlayerBotHuntCoordinator::applyCooldown(const std::optional<PlayerBotHuntRu
 {
 	if (command) huntRegionCooldowns[command->variantId] = now + command->duration;
 }
+
+} // namespace playerbot

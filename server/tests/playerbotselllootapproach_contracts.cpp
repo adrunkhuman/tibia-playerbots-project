@@ -8,6 +8,8 @@
 
 #include "playerbot/economy/sell_loot_approach.h"
 
+using namespace playerbot;
+
 using playerbot::SellLootApproach;
 using playerbot::playerBotSellLootApproaches;
 

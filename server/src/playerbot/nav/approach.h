@@ -20,6 +20,8 @@
 
 #include "position.h"
 
+namespace playerbot {
+
 // Shared approach to a set of acceptable tiles: a depot locker, a service NPC,
 // a sell-loot seller, or an NPC-travel captain. Callers keep their own route
 // validation, safety, and economics; this owns tile choice and retry bounds.
@@ -186,5 +188,7 @@ inline const char* playerBotApproachVerdictName(PlayerBotApproachVerdict verdict
 	}
 	return "unknown";
 }
+
+} // namespace playerbot
 
 #endif

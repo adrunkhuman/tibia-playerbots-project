@@ -4,6 +4,8 @@
 #include <cmath>
 #include <iostream>
 
+using namespace playerbot;
+
 namespace {
 PlayerBotHuntRegion region(uint64_t variant = 1)
 {

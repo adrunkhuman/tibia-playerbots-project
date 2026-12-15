@@ -13,6 +13,8 @@
 #include <cmath>
 #include <limits>
 
+namespace playerbot {
+
 namespace {
 	constexpr std::array<uint16_t, 3> navLadderIds = {1386, 3678, 5543};
 	constexpr std::array<uint16_t, 1> navDownUseIds = {430};
@@ -644,3 +646,5 @@ bool PlayerBotNavSnapshot::validateStep(const PlayerBotNavActorSnapshot& actor, 
 	}
 	return false;
 }
+
+} // namespace playerbot

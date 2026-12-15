@@ -6,6 +6,8 @@
 #include <iostream>
 #include <string>
 
+using namespace playerbot;
+
 int main()
 {
 	// Terrain comes from the route, not the fast town tile at planning time.

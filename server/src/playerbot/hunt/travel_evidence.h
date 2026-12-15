@@ -11,6 +11,8 @@
 #include <memory>
 #include <tuple>
 
+namespace playerbot {
+
 // Completed route facts only; no search frontier or live engine pointers. The
 // watch covers all detailed connections, not just the executable first paid leg.
 struct PlayerBotHuntTravelEvidence {
@@ -116,5 +118,7 @@ struct PlayerBotHuntRouteEvidence {
 		return true;
 	}
 };
+
+} // namespace playerbot
 
 #endif

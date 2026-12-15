@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+namespace playerbot {
+
 inline constexpr uint64_t playerBotTransportSegmentMaxConnectionNodes = 30000;
 
 inline std::string playerBotTransportSegmentContextPrefix(const std::string& profile,
@@ -167,5 +169,7 @@ private:
 	uint64_t activeRevision = 0;
 	PlayerBotRouteCache<std::string, Entry> cache;
 };
+
+} // namespace playerbot
 
 #endif

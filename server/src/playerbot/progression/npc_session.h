@@ -13,6 +13,8 @@
 
 #include <cstdint>
 
+namespace playerbot {
+
 enum class PlayerBotNpcSessionResult : uint8_t {
 	Pending,
 	Ready,
@@ -68,5 +70,7 @@ class PlayerBotNpcSession
 		bool greetingAcknowledged = false;
 		PlayerBotNpcConversationStep conversationStep = PlayerBotNpcConversationStep::Greet;
 };
+
+} // namespace playerbot
 
 #endif

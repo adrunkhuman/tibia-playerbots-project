@@ -6,6 +6,8 @@
 #include <optional>
 #include <utility>
 
+namespace playerbot {
+
 // Controller-owned evidence: at most the current outbound request and the best
 // fully validated candidate. The pure selector never owns executable plans.
 template<class Evidence>
@@ -48,5 +50,7 @@ private:
 	std::optional<Evidence> current;
 	std::optional<Winner> best;
 };
+
+} // namespace playerbot
 
 #endif

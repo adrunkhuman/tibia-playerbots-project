@@ -19,6 +19,8 @@
 #include "playerbot/hunt/runtime.h"
 #include "playerbot/economy/loot_workflow.h"
 
+namespace playerbot {
+
 struct PlayerBotHuntCoordinatorConfig {
 	PlayerBotCombatRuntimeConfig combat;
 	PlayerBotLootWorkflowConfig loot;
@@ -180,5 +182,7 @@ class PlayerBotHuntCoordinator
 		PlayerBotHuntRuntime huntRuntime;
 		std::map<uint64_t, GameClock::time_point>& huntRegionCooldowns;
 };
+
+} // namespace playerbot
 
 #endif

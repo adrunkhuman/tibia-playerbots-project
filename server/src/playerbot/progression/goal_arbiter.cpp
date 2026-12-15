@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <stdexcept>
 
+namespace playerbot {
+
 namespace {
 	uint8_t goalOrder(PlayerBotGoalArbiter::TopLevelGoal goal)
 	{
@@ -164,3 +166,5 @@ const GameClock::time_point& PlayerBotGoalArbiter::cooldownUntil(TopLevelGoal go
 		default: throw std::logic_error("goal has no cooldown");
 	}
 }
+
+} // namespace playerbot

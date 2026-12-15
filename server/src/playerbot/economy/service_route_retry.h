@@ -6,6 +6,8 @@
 #include <optional>
 #include <tuple>
 
+namespace playerbot {
+
 // A new frontier is not a new service request. Keep incomplete-search retries
 // outside the sliced search so rebuilding it cannot renew the allowance.
 class PlayerBotServiceRouteRetry {
@@ -60,5 +62,7 @@ private:
 	uint32_t retries = 0;
 	uint32_t backoffs = 0;
 };
+
+} // namespace playerbot
 
 #endif

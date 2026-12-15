@@ -7,6 +7,8 @@
 #include <map>
 #include <tuple>
 
+namespace playerbot {
+
 // Metadata for the delayed, decaying conditions built by Monsters::getDamageCondition.
 // Scripted spells and fields are not inferred from their names.
 struct PlayerBotDamageCondition {
@@ -128,5 +130,7 @@ struct PlayerBotDamageRates {
 		return result;
 	}
 };
+
+} // namespace playerbot
 
 #endif

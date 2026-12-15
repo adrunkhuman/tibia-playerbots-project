@@ -7,6 +7,8 @@
 #include <cassert>
 #include <iostream>
 
+using namespace playerbot;
+
 namespace {
 using namespace std::chrono_literals;
 using Result = PlayerBotNavigationResult;

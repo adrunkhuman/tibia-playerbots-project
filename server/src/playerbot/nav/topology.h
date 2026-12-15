@@ -21,6 +21,8 @@
 #include "playerbot/nav/shortcut_heuristic.h"
 
 class Map;
+namespace playerbot {
+
 class PlayerBotNavSnapshot;
 struct PlayerBotNavigationGoal;
 struct PlayerBotNavigationCostPolicy;
@@ -332,5 +334,7 @@ class PlayerBotTopology
 		uint32_t components = 0;
 		uint64_t topologyGeneration = 0;
 };
+
+} // namespace playerbot
 
 #endif

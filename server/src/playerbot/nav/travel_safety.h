@@ -20,6 +20,8 @@
 #include "position.h"
 #include "playerbot/nav/navigation.h"
 
+namespace playerbot {
+
 // Per-bot evidence, owned outside a controller so recovery need not forget it.
 // Only caller-supplied observations change knowledge; there is no world access.
 class PlayerBotTravelSafetyMemory {
@@ -456,5 +458,7 @@ inline std::optional<uint32_t> playerBotChooseCorneredTravelTarget(
 	if (!best) return std::nullopt;
 	return best->id;
 }
+
+} // namespace playerbot
 
 #endif

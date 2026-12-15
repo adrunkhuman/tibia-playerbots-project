@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <utility>
 
+namespace playerbot {
+
 PlayerBotLootWorkflow::PlayerBotLootWorkflow(PlayerBotLootWorkflowConfig config) : config(config), policy(config.preferredFoodCount) {}
 
 PlayerBotLootCommand PlayerBotLootWorkflow::begin(uint32_t targetId, const Position& deathPosition, PlayerBotExpectedCorpse expectedCorpse,
@@ -396,3 +398,5 @@ PlayerBotLootDecision PlayerBotLootWorkflow::advance(const PlayerBotLootWorkflow
 	decision.command.item = item;
 	return decision;
 }
+
+} // namespace playerbot

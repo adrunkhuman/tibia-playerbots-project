@@ -12,6 +12,8 @@
 
 #include <algorithm>
 
+namespace playerbot {
+
 PlayerBotLootSelection PlayerBotLootPolicy::select(const std::vector<PlayerBotLootItemSnapshot>& items,
 	const PlayerBotLootInventorySnapshot& inventory, const std::set<uint16_t>& unavailableItems) const
 {
@@ -165,3 +167,5 @@ PlayerBotLootReplacement PlayerBotLootPolicy::replacementFor(const PlayerBotLoot
 	}
 	return replacement;
 }
+
+} // namespace playerbot

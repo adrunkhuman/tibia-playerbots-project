@@ -17,6 +17,8 @@
 
 #include "position.h"
 
+namespace playerbot {
+
 // Position policy for a bot whose weapon outranges melee (#235). Attacks fire
 // automatically while a target is set and in range, and walking never delays
 // them (classicAttackSpeed), so this only decides where to stand: hold, step
@@ -118,5 +120,7 @@ inline PlayerBotRangedPositionDecision playerBotRangedPosition(const PlayerBotRa
 	                  outsideBehind ? "retreat_outside_region" : "retreat_blocked";
 	return decision;
 }
+
+} // namespace playerbot
 
 #endif

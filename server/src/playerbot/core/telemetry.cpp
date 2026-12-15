@@ -14,7 +14,8 @@
 #include "gameclock.h"
 #include "playerbot/core/telemetry.h"
 
-using namespace playerbot;
+
+namespace playerbot {
 
 PlayerBotTelemetry::PlayerBotTelemetry(std::string playerName, uint32_t playerGuid, std::string controllerId) :
 	playerName(std::move(playerName)), playerGuid(playerGuid), controllerId(std::move(controllerId))
@@ -184,3 +185,5 @@ void PlayerBotTelemetry::emitTerminal(const char* reason, const Position& positi
 	emit("terminal", position, std::string("\"reason\":") + jsonString(reason));
 	terminal = true;
 }
+
+} // namespace playerbot

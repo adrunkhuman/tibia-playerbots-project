@@ -11,6 +11,8 @@
 #include "playerbot/progression/progression_session.h"
 #include "playerbot/economy/service_session.h"
 
+namespace playerbot {
+
 enum class PlayerBotProgressionCommandType : uint8_t {
 	None, Navigate, Use, Open, Equip, Speak, Shop, Finish, ServiceFallback,
 };
@@ -239,5 +241,7 @@ class PlayerBotProgressionRuntime {
 			bool resumeService = false;
 		} readinessEquipment;
 };
+
+} // namespace playerbot
 
 #endif

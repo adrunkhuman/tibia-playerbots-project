@@ -21,6 +21,8 @@
 #include "gameclock.h"
 #include "playerbot/combat/combat_target.h"
 
+namespace playerbot {
+
 // The combat runtime supplies only candidates that are valid under controller policy.
 class PlayerBotTargetingSession
 {
@@ -64,5 +66,7 @@ class PlayerBotTargetingSession
 		std::unordered_map<uint32_t, GameClock::time_point> suppressedTraversalTargets;
 		std::unordered_map<uint32_t, GameClock::time_point> suppressedDefensiveTargets;
 };
+
+} // namespace playerbot
 
 #endif

@@ -12,6 +12,8 @@ c++ -std=c++17 -Iserver/src $(pkg-config --cflags luajit) \
 
 #include <cassert>
 
+using namespace playerbot;
+
 namespace {
 const Position origin(32345, 32225, 7);
 const PlayerBotDepotCandidate nearest{2, 2591, {32352, 32225, 7}, {32352, 32226, 7}, 0};

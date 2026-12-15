@@ -28,11 +28,14 @@
 #include "position.h"
 
 class Player;
+class Item;
+class Tile;
+
+namespace playerbot {
+
 class PlayerBotPathSearch;
 class PlayerBotTopologyHeuristic;
 class PlayerBotRouteCorridor;
-class Item;
-class Tile;
 
 inline constexpr uint64_t playerBotNavigationMaximumExpandedNodes = 100000;
 
@@ -484,5 +487,7 @@ class PlayerBotNavigator
 		                          const std::set<Position>& blockedPositions,
 		                          PlayerBotNavigationStep& step) const;
 };
+
+} // namespace playerbot
 
 #endif

@@ -6,6 +6,8 @@
 
 #include <cassert>
 
+using namespace playerbot;
+
 namespace {
 using Retry = PlayerBotServiceRouteRetry;
 using Decision = Retry::Decision;

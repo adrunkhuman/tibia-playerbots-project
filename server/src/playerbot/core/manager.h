@@ -22,11 +22,12 @@
 #include <memory>
 #include <string>
 
-class PlayerBotController;
 class Creature;
 class Player;
 
 namespace playerbot {
+	class PlayerBotController;
+
 	enum class PlayerBotLogControl : uint8_t { None, On, Off };
 
 	inline PlayerBotLogControl parseLogControl(const std::string& text)
@@ -56,7 +57,6 @@ namespace playerbot {
 
 	std::string jsonString(const std::string& value);
 	std::string utcTimestamp();
-}
 
 class PlayerBotManager
 {
@@ -124,5 +124,7 @@ class PlayerBotManager
 };
 
 extern PlayerBotManager g_playerBots;
+
+} // namespace playerbot
 
 #endif

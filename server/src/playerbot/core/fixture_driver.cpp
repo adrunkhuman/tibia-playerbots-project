@@ -42,6 +42,8 @@ extern Actions* g_actions;
 extern Game g_game;
 extern Monsters g_monsters;
 
+namespace playerbot {
+
 namespace {
 	constexpr uint32_t maximumRepeatedNavigationStepFailures = 3;
 	constexpr uint32_t maximumCorpseNavigationFailures = 6;
@@ -86,29 +88,29 @@ namespace {
 	}
 }
 
-playerbot::PlayerBotFixtureDriver::PlayerBotFixtureDriver(const PlayerBotTestPolicy& policy) : policy(paladinFixturePolicy(policy))
+PlayerBotFixtureDriver::PlayerBotFixtureDriver(const PlayerBotTestPolicy& policy) : policy(paladinFixturePolicy(policy))
 {
 	if (policy.forceRepeatedNavigationStepFailures) forcedNavigationStepFailuresRemaining = maximumRepeatedNavigationStepFailures;
 	if (policy.forceCorpseNavigationFailures) forcedNavigationStepFailuresRemaining = maximumCorpseNavigationFailures;
 	if (policy.forcePatrolRouteFailures) forcedNavigationPlanFailuresRemaining = maximumPatrolRouteFailures;
 }
 
-playerbot::PlayerBotFixtureStorageObservation playerbot::PlayerBotFixtureDriver::goalLoop(bool engineSelectGoal) const
+playerbot::PlayerBotFixtureStorageObservation PlayerBotFixtureDriver::goalLoop(bool engineSelectGoal) const
 {
 	return {false, engineSelectGoal && policy.progressionEnabled};
 }
 
-playerbot::PlayerBotFixtureStorageObservation playerbot::PlayerBotFixtureDriver::progressionGoalLoop(bool engineSelectGoal) const
+playerbot::PlayerBotFixtureStorageObservation PlayerBotFixtureDriver::progressionGoalLoop(bool engineSelectGoal) const
 {
 	return {false, engineSelectGoal && policy.continuousGoalSelection};
 }
 
-playerbot::PlayerBotFixtureHuntObservation playerbot::PlayerBotFixtureDriver::huntObservation() const
+playerbot::PlayerBotFixtureHuntObservation PlayerBotFixtureDriver::huntObservation() const
 {
 	return {!policy.fixedFixtureRoute};
 }
 
-std::vector<Position> playerbot::PlayerBotFixtureDriver::huntPatrol() const
+std::vector<Position> PlayerBotFixtureDriver::huntPatrol() const
 {
 	const char* mode = std::getenv("PLAYERBOT_GAMEPLAY_MODE");
 	if (mode && (std::strcmp(mode, "paladin_healing_economy") == 0 ||
@@ -122,12 +124,12 @@ std::vector<Position> playerbot::PlayerBotFixtureDriver::huntPatrol() const
 	return {fixtureHuntPatrol.begin(), fixtureHuntPatrol.end()};
 }
 
-playerbot::PlayerBotFixtureLocalRouteRecovery playerbot::PlayerBotFixtureDriver::localRouteRecovery() const
+playerbot::PlayerBotFixtureLocalRouteRecovery PlayerBotFixtureDriver::localRouteRecovery() const
 {
 	return {policy.localRouteRecoveryFixture, svargrondRecoveryDestination, svargrondRecoverySuppressedPosition};
 }
 
-std::optional<Position> playerbot::PlayerBotFixtureDriver::travelSafetyGoal() const
+std::optional<Position> PlayerBotFixtureDriver::travelSafetyGoal() const
 {
 	// Keep the same destination across recovery; only ordinary safety/navigation
 	// may decide when to approach it. The matching runway is fixture Lua data.
@@ -141,53 +143,53 @@ std::optional<Position> playerbot::PlayerBotFixtureDriver::travelSafetyGoal() co
 	return std::nullopt;
 }
 
-Position playerbot::PlayerBotFixtureDriver::navigationPreflightGoal() const
+Position PlayerBotFixtureDriver::navigationPreflightGoal() const
 {
 	return fixtureHuntPatrol.front();
 }
 
-playerbot::PlayerBotFixtureProviderObservation playerbot::PlayerBotFixtureDriver::observeProvider(
+playerbot::PlayerBotFixtureProviderObservation PlayerBotFixtureDriver::observeProvider(
 	bool engineAvailable, uint16_t itemId, bool buying, uint32_t engineInventoryCount) const
 {
 	const bool suppressed = !buying && policy.suppressSlottedLootSeller && itemId == 2398;
 	return {!suppressed && engineAvailable, suppressed ? 0 : engineInventoryCount};
 }
 
-playerbot::PlayerBotFixtureProviderObservation playerbot::PlayerBotFixtureDriver::observeEquipmentOffer(bool engineAvailable) const
+playerbot::PlayerBotFixtureProviderObservation PlayerBotFixtureDriver::observeEquipmentOffer(bool engineAvailable) const
 {
 	return {engineAvailable && policy.equipmentPurchasesEnabled, 0};
 }
 
-playerbot::PlayerBotFixtureStorageObservation playerbot::PlayerBotFixtureDriver::equipmentStorageObservation() const
+playerbot::PlayerBotFixtureStorageObservation PlayerBotFixtureDriver::equipmentStorageObservation() const
 {
 	return {policy.pauseAfterEquipmentStorageRejection, false};
 }
 
-playerbot::PlayerBotFixtureRoutePlan playerbot::PlayerBotFixtureDriver::navigationPlan(uint64_t engineMaximumExpandedNodes,
+playerbot::PlayerBotFixtureRoutePlan PlayerBotFixtureDriver::navigationPlan(uint64_t engineMaximumExpandedNodes,
 	                                                                                      bool npcApproach) const
 {
 	return {(npcApproach && policy.forceNpcApproachRouteFailures) || forcedNavigationPlanFailuresRemaining != 0,
 	        engineMaximumExpandedNodes};
 }
 
-playerbot::PlayerBotFixtureEngineCommand playerbot::PlayerBotFixtureDriver::navigationStepCommand()
+playerbot::PlayerBotFixtureEngineCommand PlayerBotFixtureDriver::navigationStepCommand()
 {
 	if (forcedNavigationStepFailuresRemaining == 0) return {};
 	--forcedNavigationStepFailuresRemaining;
 	return {false, 0};
 }
 
-void playerbot::PlayerBotFixtureDriver::observeNavigationPlan(bool attempted)
+void PlayerBotFixtureDriver::observeNavigationPlan(bool attempted)
 {
 	if (attempted && forcedNavigationPlanFailuresRemaining != 0) --forcedNavigationPlanFailuresRemaining;
 }
-playerbot::PlayerBotFixtureStorageObservation playerbot::PlayerBotFixtureDriver::navigationRecovery(bool routeUnavailable) const
+playerbot::PlayerBotFixtureStorageObservation PlayerBotFixtureDriver::navigationRecovery(bool routeUnavailable) const
 {
 	return {routeUnavailable && policy.forceRepeatedNavigationStepFailures && forcedNavigationStepFailuresRemaining != 0, false};
 }
-void playerbot::PlayerBotFixtureDriver::resetHuntPlanningRouteFailures() { forcedUnreachable = false; forcedNodeLimit = false; }
+void PlayerBotFixtureDriver::resetHuntPlanningRouteFailures() { forcedUnreachable = false; forcedNodeLimit = false; }
 
-playerbot::PlayerBotFixtureRoutePlan playerbot::PlayerBotFixtureDriver::huntRoutePlan(uint64_t engineMaximumExpandedNodes)
+playerbot::PlayerBotFixtureRoutePlan PlayerBotFixtureDriver::huntRoutePlan(uint64_t engineMaximumExpandedNodes)
 {
 	if (policy.forceFirstHuntCandidateUnreachable && !forcedUnreachable) {
 		forcedUnreachable = true;
@@ -200,7 +202,7 @@ playerbot::PlayerBotFixtureRoutePlan playerbot::PlayerBotFixtureDriver::huntRout
 	return {false, engineMaximumExpandedNodes};
 }
 
-PlayerBotHuntPlanningObservation playerbot::PlayerBotFixtureDriver::huntPlanningObservation() const
+PlayerBotHuntPlanningObservation PlayerBotFixtureDriver::huntPlanningObservation() const
 {
 	PlayerBotHuntPlanningObservation observation;
 	observation.candidatesAvailable = !policy.forceHuntScopeExhaustion;
@@ -210,18 +212,18 @@ PlayerBotHuntPlanningObservation playerbot::PlayerBotFixtureDriver::huntPlanning
 	return observation;
 }
 
-void playerbot::PlayerBotFixtureDriver::observeHuntPlanning(const PlayerBotHuntRuntimeOutcome& outcome)
+void PlayerBotFixtureDriver::observeHuntPlanning(const PlayerBotHuntRuntimeOutcome& outcome)
 {
 	if (outcome.command == PlayerBotHuntRuntimeCommand::PlanningStarted) ++huntPlanningStarts;
 	if (outcome.command == PlayerBotHuntRuntimeCommand::PlanningCancelled) planningCancelled = true;
 	if (outcome.staleRevision) planningRevisionInvalidated = true;
 }
 
-void playerbot::PlayerBotFixtureDriver::beginDelayedInitialization()
+void PlayerBotFixtureDriver::beginDelayedInitialization()
 {
 	delayedInitializationPending = policy.magicTrainingFixture || policy.deferProgressionFixtureInitialization;
 }
-playerbot::PlayerBotFixtureInitialization playerbot::PlayerBotFixtureDriver::delayedInitializationStatus(Player& player)
+playerbot::PlayerBotFixtureInitialization PlayerBotFixtureDriver::delayedInitializationStatus(Player& player)
 {
 	if (!delayedInitializationPending) return PlayerBotFixtureInitialization::NotPending;
 	if (policy.deferProgressionFixtureInitialization) {
@@ -233,7 +235,7 @@ playerbot::PlayerBotFixtureInitialization playerbot::PlayerBotFixtureDriver::del
 	delayedInitializationPending = false;
 	return PlayerBotFixtureInitialization::Ready;
 }
-playerbot::PlayerBotFixtureStorageObservation playerbot::PlayerBotFixtureDriver::depotRestartObservation(Player& player,
+playerbot::PlayerBotFixtureStorageObservation PlayerBotFixtureDriver::depotRestartObservation(Player& player,
 	DepotRestartCheckpoint checkpoint)
 {
 	if (policy.depotRestartCheckpoint != checkpoint) return {};
@@ -243,26 +245,26 @@ playerbot::PlayerBotFixtureStorageObservation playerbot::PlayerBotFixtureDriver:
 	return {true, false};
 }
 
-playerbot::PlayerBotFixtureDepotEndpoint playerbot::PlayerBotFixtureDriver::depotEndpoint() const
+playerbot::PlayerBotFixtureDepotEndpoint PlayerBotFixtureDriver::depotEndpoint() const
 {
 	return {policy.fixedFixtureRoute, fixtureDepotPosition, fixtureDepotPosition, fixtureDepotTilePosition, 0, 0};
 }
-playerbot::PlayerBotFixtureEngineCommand playerbot::PlayerBotFixtureDriver::depotMoveCommand(uint8_t requestedCount) const
+playerbot::PlayerBotFixtureEngineCommand PlayerBotFixtureDriver::depotMoveCommand(uint8_t requestedCount) const
 {
 	return {true, static_cast<uint8_t>(policy.depotMoveFixture == DepotMoveFixture::Partial && requestedCount > 1 ? requestedCount - 1 : requestedCount)};
 }
 
-void playerbot::PlayerBotFixtureDriver::prepareDepotMoveDestination(DepotChest& chest) const
+void PlayerBotFixtureDriver::prepareDepotMoveDestination(DepotChest& chest) const
 {
 	if (policy.depotMoveFixture == DepotMoveFixture::Rejected) chest.setMaxDepotItems(chest.getItemHoldingCount());
 }
 
-playerbot::PlayerBotFixtureEngineCommand playerbot::PlayerBotFixtureDriver::equipmentPurchaseCommand() const
+playerbot::PlayerBotFixtureEngineCommand PlayerBotFixtureDriver::equipmentPurchaseCommand() const
 {
 	return {!policy.forceEquipmentPurchaseRejected, 1};
 }
 
-playerbot::PlayerBotFixtureStorageObservation playerbot::PlayerBotFixtureDriver::equipmentPurchaseCompletion(Player& player) const
+playerbot::PlayerBotFixtureStorageObservation PlayerBotFixtureDriver::equipmentPurchaseCompletion(Player& player) const
 {
 	if (policy.toolReplenishmentFixture) {
 		const Cylinder& inventory = player;
@@ -274,12 +276,12 @@ playerbot::PlayerBotFixtureStorageObservation playerbot::PlayerBotFixtureDriver:
 	player.addStorageValue(gameplayFixtureReadyStorage, -1);
 	return {true, false};
 }
-uint64_t playerbot::PlayerBotFixtureDriver::observedMagicTrainingMana(uint64_t engineObservation) const
+uint64_t PlayerBotFixtureDriver::observedMagicTrainingMana(uint64_t engineObservation) const
 {
 	return policy.forceMagicTrainingVerificationFailure ? engineObservation + 1 : engineObservation;
 }
 
-std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver::runAdaptiveChallenge(Player& player)
+std::vector<playerbot::PlayerBotFixtureEvent> PlayerBotFixtureDriver::runAdaptiveChallenge(Player& player)
 {
 	if (!policy.adaptiveChallengeFixture || adaptiveChallengeRun) return {};
 	adaptiveChallengeRun = true;
@@ -453,7 +455,7 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 	return events;
 }
 
-void playerbot::PlayerBotFixtureDriver::runMultibotLifecycleProbe(Player& player, bool recovered,
+void PlayerBotFixtureDriver::runMultibotLifecycleProbe(Player& player, bool recovered,
                                                                    std::function<bool()> queuedTurn)
 {
 	// Only the mounted two-bot fixture enables dispatcher-side manager intervention.
@@ -538,7 +540,7 @@ void playerbot::PlayerBotFixtureDriver::runMultibotLifecycleProbe(Player& player
 	g_scheduler.addEvent(createSchedulerTask(pending ? 100 : recovering ? 5000 : 3500, std::move(removeFixture)));
 }
 
-std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver::runDoorPassagesContract(Player& player)
+std::vector<playerbot::PlayerBotFixtureEvent> PlayerBotFixtureDriver::runDoorPassagesContract(Player& player)
 {
 	if (!policy.doorPassagesFixture || !g_actions) return {};
 
@@ -1060,7 +1062,7 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 	    {"physical_forecast_contract", physicalContract}};
 }
 
-std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver::runBridgeShovelProbe(Player& player,
+std::vector<playerbot::PlayerBotFixtureEvent> PlayerBotFixtureDriver::runBridgeShovelProbe(Player& player,
     const PlayerBotNavigationCostPolicy& costPolicy)
 {
 	if (!policy.bridgeRouteFixture) return {};
@@ -1124,7 +1126,7 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 	return {{"bridge_shovel_probe", fields.str()}};
 }
 
-std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver::runShovelPassagesContract(Player& player)
+std::vector<playerbot::PlayerBotFixtureEvent> PlayerBotFixtureDriver::runShovelPassagesContract(Player& player)
 {
 	if (!policy.mutablePortalRouteFixture) return {};
 
@@ -1256,7 +1258,7 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 	return {{"shovel_passages_contract", fields.str()}};
 }
 
-std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver::runDepotRiskFallbackContract() const
+std::vector<playerbot::PlayerBotFixtureEvent> PlayerBotFixtureDriver::runDepotRiskFallbackContract() const
 {
 	if (!policy.depotRiskFallbackFixture) return {};
 	const auto now = GameClock::now();
@@ -1326,7 +1328,7 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 	return {{"depot_risk_fallback_contract", fields.str()}};
 }
 
-std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver::runSpellCalibration(Player& player)
+std::vector<playerbot::PlayerBotFixtureEvent> PlayerBotFixtureDriver::runSpellCalibration(Player& player)
 {
 	if (!policy.spellCalibrationFixture) return {};
 	std::vector<PlayerBotFixtureEvent> events;
@@ -1352,7 +1354,7 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 	return events;
 }
 
-std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver::runMagicTraining(Player& player)
+std::vector<playerbot::PlayerBotFixtureEvent> PlayerBotFixtureDriver::runMagicTraining(Player& player)
 {
 	if (!policy.magicTrainingFixture) return {};
 	std::vector<PlayerBotFixtureEvent> events;
@@ -1381,3 +1383,5 @@ std::vector<playerbot::PlayerBotFixtureEvent> playerbot::PlayerBotFixtureDriver:
 	if (player.getZone() == ZONE_PROTECTION) events.push_back({"magic_training_fixture", std::string("\"source\":\"authoritative_forecast\",\"case\":\"protection_zone\",\"active\":") + (active.getManaForecast(player, EVENT_CREATURE_THINK_INTERVAL) ? "true" : "false")});
 	return events;
 }
+
+} // namespace playerbot

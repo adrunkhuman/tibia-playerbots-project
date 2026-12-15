@@ -21,6 +21,8 @@
 #include "gameclock.h"
 #include "playerbot/hunt/regions.h"
 
+namespace playerbot {
+
 struct PlayerBotHuntPlanningSnapshot {
 	Position playerPosition;
 	uint32_t playerLevel = 0;
@@ -150,5 +152,7 @@ class PlayerBotHuntPlanningSession
 		uint64_t totalScoringTimeUs = 0;
 		Phase phase = Phase::Transport;
 };
+
+} // namespace playerbot
 
 #endif

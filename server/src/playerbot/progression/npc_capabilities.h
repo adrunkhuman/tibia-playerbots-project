@@ -10,6 +10,8 @@
 
 #include "npc.h"
 
+namespace playerbot {
+
 enum class PlayerBotNpcCapability : uint8_t { Shop, SpellTrainer, Travel, Banker };
 
 inline const std::string* playerBotNpcMetadata(const Npc& npc)
@@ -56,5 +58,7 @@ inline std::vector<Npc*> playerBotNpcProviders(const std::map<uint32_t, Npc*>& n
 	});
 	return providers;
 }
+
+} // namespace playerbot
 
 #endif

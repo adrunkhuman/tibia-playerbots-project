@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <utility>
 
+namespace playerbot {
+
 PlayerBotHuntPlanningSession::PlayerBotHuntPlanningSession(PlayerBotHuntPlanningStart start) :
 	candidateIndices(std::move(start.scan.candidateIndices)), transportOffers(std::move(start.transportOffers)),
 	planningReason(std::move(start.reason)), planningStarted(start.started), planningProfile(std::move(start.profile)),
@@ -150,3 +152,5 @@ void PlayerBotHuntPlanningSession::refreshSuitableCandidates()
 	suitableCandidateCount = static_cast<uint32_t>(std::count_if(scoredRegions.begin(), scoredRegions.end(),
 		[](const PlayerBotHuntRegion& region) { return region.suitable; }));
 }
+
+} // namespace playerbot

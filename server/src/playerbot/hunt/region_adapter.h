@@ -11,6 +11,8 @@
 #include <unordered_map>
 #include <vector>
 
+namespace playerbot {
+
 class PlayerBotNavSnapshot;
 class PlayerBotTravelDangerField;
 
@@ -83,5 +85,7 @@ class PlayerBotHuntRegionAdapter
 		                                                   const std::deque<PlayerBotNavigationStep>& steps,
 		                                                   const Position& destinationCenter, uint32_t stepDurationMs);
 };
+
+} // namespace playerbot
 
 #endif

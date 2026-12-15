@@ -10,6 +10,8 @@
 
 #include "gameclock.h"
 
+namespace playerbot {
+
 // Shared departure prerequisite. Round up so integer health cannot fall below
 // the planner's required fraction; ordinary emergency healing is independent.
 inline uint32_t playerBotSupplyRecoveryRequiredHealth(uint32_t maximumHealth)
@@ -140,5 +142,7 @@ inline bool playerBotSurvivalSellAccepted(bool degraded, const PlayerBotSurvival
 	return degraded && !candidate.normalPlanAccepted && candidate.sourceReachable &&
 	       candidate.sellerReachable && candidate.routeSafe && candidate.fare <= candidate.funds;
 }
+
+} // namespace playerbot
 
 #endif

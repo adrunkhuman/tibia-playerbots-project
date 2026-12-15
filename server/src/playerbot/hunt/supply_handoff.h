@@ -3,6 +3,8 @@
 
 #include "playerbot/hunt/route_selection.h"
 
+namespace playerbot {
+
 // Controller-local evidence. Position is deliberately absent: returning to the
 // same shop is not progress. A successful hunt or changed planning facts is.
 struct PlayerBotHuntSupplyFacts {
@@ -102,5 +104,7 @@ class PlayerBotHuntSupplyHandoff
 		// indefinitely, but cannot grow retained failure evidence without bound.
 		std::vector<Failure> failures;
 };
+
+} // namespace playerbot
 
 #endif

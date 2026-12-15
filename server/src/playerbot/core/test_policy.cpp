@@ -12,7 +12,9 @@
 
 #include "playerbot/core/test_policy.h"
 
-const playerbot::PlayerBotTestPolicy& playerbot::playerBotTestPolicyFromEnvironment()
+namespace playerbot {
+
+const playerbot::PlayerBotTestPolicy& playerBotTestPolicyFromEnvironment()
 {
 	static const PlayerBotTestPolicy policy = []() {
 		const char* gameplayModeValue = std::getenv("PLAYERBOT_GAMEPLAY_MODE");
@@ -206,3 +208,5 @@ const playerbot::PlayerBotTestPolicy& playerbot::playerBotTestPolicyFromEnvironm
 	}();
 	return policy;
 }
+
+} // namespace playerbot

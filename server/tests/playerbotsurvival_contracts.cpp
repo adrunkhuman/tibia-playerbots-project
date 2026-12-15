@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <iostream>
 
+using namespace playerbot;
+
 namespace {
 using Command = PlayerBotSurvivalCommandType;
 using Clock = GameClock;

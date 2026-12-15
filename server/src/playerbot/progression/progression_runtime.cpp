@@ -6,6 +6,8 @@
 #include "playerbot/progression/progression_runtime.h"
 #include "gameclock.h"
 
+namespace playerbot {
+
 PlayerBotGoalArbiter::GoalDecision PlayerBotProgressionRuntime::selectGoal(const PlayerBotGoalPlannerSnapshot& snapshot)
 {
 	PlayerBotGoalArbiter::GoalDecision decision = arbiter.decide(planner.candidates(snapshot));
@@ -624,3 +626,5 @@ PlayerBotProgressionOutcome PlayerBotProgressionRuntime::advanceEquipmentPurchas
 	}
 	return result(PlayerBotProgressionCommandType::Finish, PlayerBotProgressionOutcomeType::Failed, "invalid_equipment_stage");
 }
+
+} // namespace playerbot

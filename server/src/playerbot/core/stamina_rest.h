@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <limits>
 
+namespace playerbot {
+
 inline constexpr uint16_t playerBotStaminaNormalCapMinutes = 2400;
 inline constexpr uint16_t playerBotStaminaHappyCapMinutes = 2520;
 inline constexpr uint16_t playerBotStaminaDefaultRestThresholdMinutes = 840;
@@ -67,5 +69,7 @@ inline uint32_t playerBotStaminaRestDurationSeconds(uint16_t currentMinutes, uin
 	       happyGain * playerBotStaminaHappySecondsPerMinute +
 	       playerBotStaminaRestMarginSeconds;
 }
+
+} // namespace playerbot
 
 #endif

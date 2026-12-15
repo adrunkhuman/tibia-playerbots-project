@@ -7,6 +7,8 @@
 #include <string_view>
 #include <type_traits>
 
+using namespace playerbot;
+
 namespace {
 using Records = std::vector<PlayerBotRaidHazard>;
 

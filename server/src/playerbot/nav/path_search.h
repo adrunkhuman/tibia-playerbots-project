@@ -8,6 +8,8 @@
 #include <queue>
 #include <vector>
 
+namespace playerbot {
+
 // A dispatcher-owned frontier. Callbacks are borrowed for one advance only;
 // no Player, Tile, or cost-policy closure survives a yield.
 class PlayerBotPathSearch {
@@ -379,5 +381,7 @@ private:
 	std::vector<Slot> table;
 	size_t tableCount = 0;
 };
+
+} // namespace playerbot
 
 #endif

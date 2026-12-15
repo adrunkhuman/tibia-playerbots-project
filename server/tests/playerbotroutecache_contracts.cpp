@@ -4,6 +4,8 @@
 #include <iostream>
 #include <string>
 
+using namespace playerbot;
+
 namespace {
 struct Key {
 	int connection;

@@ -6,6 +6,8 @@
 #include <cstdint>
 #include "playerbot/combat/combat_profile.h"
 
+namespace playerbot {
+
 inline constexpr uint32_t playerBotRecoveryEquipmentSlots = 2;
 
 enum class PlayerBotDepotUpgradeAction { None, Equip, DepositWorn };
@@ -51,5 +53,7 @@ inline bool playerBotRecoveryThrowingWeaponDepleted(uint16_t actualItemId, uint1
 	return actualItemId == 0 && targetItemId != 0 && targetBreakableDistance &&
 	       otherActualId == otherTargetId && spareCarried;
 }
+
+} // namespace playerbot
 
 #endif

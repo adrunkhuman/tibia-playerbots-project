@@ -93,7 +93,7 @@ struct spellBlock_t {
 	uint32_t range = 0;
 	int32_t minCombatValue = 0;
 	int32_t maxCombatValue = 0;
-	PlayerBotDamageCondition damageCondition;
+	playerbot::PlayerBotDamageCondition damageCondition;
 	bool conditionOnly = false;
 	bool combatSpell = false;
 	bool isMelee = false;
@@ -258,7 +258,7 @@ class Monsters
 	private:
 		ConditionDamage* getDamageCondition(ConditionType_t conditionType,
 		                                    int32_t maxDamage, int32_t minDamage, int32_t startDamage, uint32_t tickInterval,
-		                                    PlayerBotDamageCondition& metadata);
+		                                    playerbot::PlayerBotDamageCondition& metadata);
 		bool deserializeSpell(const pugi::xml_node& node, spellBlock_t& sb, const std::string& description = "");
 
 		MonsterType* loadMonster(const std::string& file, const std::string& monsterName, bool reloading = false);

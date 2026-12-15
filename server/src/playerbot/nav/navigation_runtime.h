@@ -20,6 +20,8 @@
 #include <optional>
 #include <tuple>
 
+namespace playerbot {
+
 struct PlayerBotNpcTravelOfferIdentity {
 	uint32_t npcId = 0;
 	Position destination;
@@ -334,5 +336,7 @@ class PlayerBotNavigationRuntime
 		PlayerBotFixedTargetFailureTracker fixedTargetFailures;
 		std::optional<PlayerBotNavigationGoal> fixedTargetGoal;
 };
+
+} // namespace playerbot
 
 #endif

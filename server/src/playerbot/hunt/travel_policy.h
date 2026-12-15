@@ -5,6 +5,8 @@
 
 #include <map>
 
+namespace playerbot {
+
 // Optional travel must meet the risk budget; an owed hunt return chooses the
 // least-risk executable exit even when every route exceeds that budget.
 enum class PlayerBotRouteIntent { Optional, ForcedReturn };
@@ -73,5 +75,7 @@ inline PlayerBotNavigationResult playerBotHuntAggregateRouteResult(
 	    playerBotNavigationRiskAccepts(risk, danger, peak);
 	return !safe && transportIncomplete ? PlayerBotNavigationResult::NodeLimit : result;
 }
+
+} // namespace playerbot
 
 #endif

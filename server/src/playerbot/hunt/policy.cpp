@@ -10,6 +10,8 @@
 #include <cmath>
 #include <numeric>
 
+namespace playerbot {
+
 namespace {
 	constexpr double minimumChallengeFrontier = 0.10;
 	// Keep exploration above the old 0.40 ceiling, but below parity threat.
@@ -522,3 +524,5 @@ PlayerBotHuntPerformanceUpdate PlayerBotHuntPolicy::observePerformance(uint64_t 
 	update.observed = true;
 	return update;
 }
+
+} // namespace playerbot

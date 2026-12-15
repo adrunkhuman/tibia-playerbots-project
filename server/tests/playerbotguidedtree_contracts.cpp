@@ -10,6 +10,8 @@
 #include <random>
 #include <vector>
 
+using namespace playerbot;
+
 namespace {
 using Result = PlayerBotNavigationResult;
 using Arc = PlayerBotPathSearch::Arc;

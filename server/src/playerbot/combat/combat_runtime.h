@@ -19,6 +19,8 @@
 #include "gameclock.h"
 #include "playerbot/combat/combat_target.h"
 
+namespace playerbot {
+
 enum class PlayerBotCombatCommand : uint8_t {
 	None,
 	AttackTraversal,
@@ -119,5 +121,7 @@ class PlayerBotCombatRuntime
 		class PlayerBotTargetingSessionImpl;
 		std::unique_ptr<PlayerBotTargetingSessionImpl> session;
 };
+
+} // namespace playerbot
 
 #endif

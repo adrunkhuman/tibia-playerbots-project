@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <utility>
 
+namespace playerbot {
+
 namespace {
 	constexpr int32_t serviceGoalBaseUtility = 400;
 	constexpr int32_t spellTrainingGoalUtility = 550;
@@ -113,3 +115,5 @@ std::vector<PlayerBotGoalArbiter::GoalCandidate> PlayerBotGoalPlanner::candidate
 	}
 	return result;
 }
+
+} // namespace playerbot

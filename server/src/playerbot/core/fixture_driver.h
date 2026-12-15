@@ -12,11 +12,12 @@
 
 class Player;
 class DepotChest;
-struct PlayerBotHuntPlanningObservation;
-struct PlayerBotHuntRuntimeOutcome;
-struct PlayerBotNavigationCostPolicy;
 
 namespace playerbot {
+	struct PlayerBotHuntPlanningObservation;
+	struct PlayerBotHuntRuntimeOutcome;
+	struct PlayerBotNavigationCostPolicy;
+
 	enum class PlayerBotFixtureInitialization : uint8_t { NotPending, Waiting, Cancelled, Ready };
 	struct PlayerBotFixtureRoutePlan {
 		bool forceFailure = false;

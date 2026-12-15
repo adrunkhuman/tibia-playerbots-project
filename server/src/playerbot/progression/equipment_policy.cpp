@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 
+namespace playerbot {
+
 namespace {
 	constexpr slots_t slot(uint8_t value) { return static_cast<slots_t>(value); }
 	constexpr slots_t head = slot(1);
@@ -572,3 +574,5 @@ bool PlayerBotEquipmentPolicy::prefers(const PlayerBotEquipmentOfferEvaluation& 
 	if (candidate.toolAcquisition != current.toolAcquisition) return candidate.toolAcquisition;
 	return candidate.rule > current.rule || (candidate.rule == current.rule && (candidate.carried != current.carried ? candidate.carried : candidate.price < current.price || (candidate.price == current.price && (candidate.travelSteps < current.travelSteps || (candidate.travelSteps == current.travelSteps && (candidate.itemId < current.itemId || (candidate.itemId == current.itemId && candidate.npcId < current.npcId)))))));
 }
+
+} // namespace playerbot

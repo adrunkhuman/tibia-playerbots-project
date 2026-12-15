@@ -9,6 +9,8 @@
 
 extern Dispatcher g_dispatcher;
 
+namespace playerbot {
+
 PlayerBotPlanningPool& PlayerBotPlanningPool::instance()
 {
 	static PlayerBotPlanningPool pool;
@@ -129,3 +131,5 @@ void PlayerBotPlanningPool::workerMain()
 		g_dispatcher.endBoundedExternalWork(job.barrierGameMs);
 	}
 }
+
+} // namespace playerbot

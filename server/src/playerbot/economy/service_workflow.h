@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 
+namespace playerbot {
+
 enum class PlayerBotServiceStage : uint8_t { Discover, SellLoot, BuySupplies, Bank, Complete, Failed };
 enum class PlayerBotServiceIntent : uint8_t { Resupply, ResupplyWithLocalSale, PreparationPurchase };
 enum class PlayerBotServiceCommandType : uint8_t {
@@ -242,5 +244,7 @@ class PlayerBotServiceWorkflow
 		bool survivalRestock = false;
 		bool bankingForSpace = false;
 };
+
+} // namespace playerbot
 
 #endif

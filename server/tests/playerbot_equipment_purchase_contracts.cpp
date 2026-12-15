@@ -5,6 +5,8 @@
 
 #include "playerbot/progression/progression_runtime.h"
 
+using namespace playerbot;
+
 namespace {
 PlayerBotEquipmentOfferEvaluation bagPlan()
 {

@@ -11,6 +11,8 @@
 #include <tuple>
 #include <utility>
 
+namespace playerbot {
+
 // The saved boarding walk remains executable while its endpoint is in the
 // selected captain's live talking range. Never substitute a generic follow path.
 inline std::optional<Position> playerBotTrainerBoardingApproach(const PlayerBotNavigationRoutePlan& route, Position source)
@@ -184,5 +186,7 @@ private:
 	Work& active;
 	Work& owned;
 };
+
+} // namespace playerbot
 
 #endif

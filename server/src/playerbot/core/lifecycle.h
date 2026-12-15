@@ -3,6 +3,8 @@
 
 #include <cstdint>
 
+namespace playerbot {
+
 // Dispatcher-owned tokens are never reused, even if the same GUID is reserved again.
 // A cancelled scheduler task may already be queued on the dispatcher.
 class PlayerBotLifecycleClock
@@ -56,5 +58,7 @@ public:
 private:
 	Phase current = Phase::Reserved;
 };
+
+} // namespace playerbot
 
 #endif

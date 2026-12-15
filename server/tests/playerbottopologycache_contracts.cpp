@@ -11,6 +11,8 @@
 
 #include "playerbot/nav/topology_cache.h"
 
+using namespace playerbot;
+
 namespace {
 
 using namespace playerbot::topologycache;

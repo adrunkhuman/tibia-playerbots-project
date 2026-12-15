@@ -13,6 +13,8 @@
 
 #include "playerbot/nav/navigation_session.h"
 
+namespace playerbot {
+
 void PlayerBotNavigationSession::clear()
 {
 	steps.clear();
@@ -192,3 +194,5 @@ std::optional<PlayerBotNavigationOscillation> PlayerBotNavigationSession::observ
 	detectedOscillation = true;
 	return PlayerBotNavigationOscillation{suppressedTarget, suppressedExpected, previousPosition};
 }
+
+} // namespace playerbot

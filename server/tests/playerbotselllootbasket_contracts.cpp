@@ -5,6 +5,8 @@
 
 #include "playerbot/economy/sell_loot_basket.h"
 
+using namespace playerbot;
+
 using playerbot::SellLootBasketItem;
 using playerbot::playerBotSellLootBasket;
 

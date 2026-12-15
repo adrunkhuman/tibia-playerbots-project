@@ -14,6 +14,8 @@
 #include <set>
 #include <vector>
 
+namespace playerbot {
+
 struct PlayerBotAsyncWalkRequest {
 	Position source;
 	std::vector<Position> goals;
@@ -64,5 +66,7 @@ struct PlayerBotAsyncWalkJob {
 // PlayerBotPlanningPool worker thread; never accesses live TFS world state.
 PlayerBotAsyncWalkResult playerBotRunAsyncWalkSearch(const PlayerBotAsyncWalkRequest& request,
                                                      const std::atomic<bool>* cancelled = nullptr);
+
+} // namespace playerbot
 
 #endif

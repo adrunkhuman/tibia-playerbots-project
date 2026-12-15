@@ -26,10 +26,11 @@
 #include <utility>
 
 // Playerbot survival, combat targeting, and hunt orchestration.
-using namespace playerbot;
 
 extern Spells* g_spells;
 extern Weapons* g_weapons;
+
+namespace playerbot {
 
 namespace {
 	constexpr uint64_t maximumTargetApproachExpandedNodes = 10000;
@@ -3658,3 +3659,5 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 	}
 	schedule(reached.command == PlayerBotHuntPatrolCommand::WaitAtWaypoint ? 1000 : SCHEDULER_MINTICKS);
 }
+
+} // namespace playerbot

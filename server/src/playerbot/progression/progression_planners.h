@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+namespace playerbot {
+
 struct PlayerBotRouteEstimate {
 	bool reachable = false;
 	bool nodeLimitReached = false;
@@ -267,5 +269,7 @@ class PlayerBotRewardPlanner
 		void finalizeInspection(const PlayerBotRewardInspectionContext& context,
 		                       PlayerBotRewardInspection& inspection) const;
 };
+
+} // namespace playerbot
 
 #endif

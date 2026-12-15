@@ -9,6 +9,8 @@
 
 #include <string>
 
+namespace playerbot {
+
 struct PlayerBotGoalPlannerSnapshot {
 	bool departureRequired = false;
 	bool departureEligible = false;
@@ -71,5 +73,7 @@ class PlayerBotGoalPlanner {
 		PlayerBotGoalArbiter::GoalCandidate serviceCandidate(const PlayerBotGoalPlannerSnapshot& snapshot) const;
 		PlayerBotGoalArbiter::GoalCandidate forcedServiceCandidate(std::string reason) const;
 };
+
+} // namespace playerbot
 
 #endif

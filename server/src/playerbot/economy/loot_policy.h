@@ -8,6 +8,8 @@
 #include <set>
 #include <vector>
 
+namespace playerbot {
+
 struct PlayerBotLootItemSnapshot {
 	uint16_t itemId = 0;
 	uint16_t clientId = 0;
@@ -133,5 +135,7 @@ class PlayerBotLootPolicy
 	private:
 		uint32_t preferredFoodCount;
 };
+
+} // namespace playerbot
 
 #endif

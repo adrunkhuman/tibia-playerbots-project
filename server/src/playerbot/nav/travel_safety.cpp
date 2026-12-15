@@ -11,6 +11,8 @@
 
 extern Monsters g_monsters;
 
+namespace playerbot {
+
 namespace {
 	constexpr auto observationInterval = std::chrono::milliseconds(250);
 	constexpr auto retryInterval = std::chrono::seconds(1);
@@ -463,3 +465,5 @@ bool PlayerBotController::processTravelSafety(Player* player, const Position& po
 	schedule(100);
 	return true;
 }
+
+} // namespace playerbot

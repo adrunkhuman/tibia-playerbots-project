@@ -4,6 +4,8 @@
 #include <iostream>
 #include <map>
 
+using namespace playerbot;
+
 int main()
 {
 	PlayerBotLifecycleClock clock;

@@ -5,6 +5,8 @@
 
 #include "playerbot/hunt/region_adapter.h"
 
+namespace playerbot {
+
 PlayerBotHuntPlanningProfile playerBotHuntPlanningProfile(const Player& player, const PlayerBotCombatProfile& combat,
 	                                                       double challengeFrontier)
 {
@@ -73,3 +75,5 @@ PlayerBotHuntRegionScore PlayerBotHuntRegionPlanner::score(Player& player, const
 	return PlayerBotHuntRegionAdapter::score(player, profile, revision, candidateIndex, excludedVariants, performance,
 	                                        huntDurationSeconds, topologyDistances);
 }
+
+} // namespace playerbot

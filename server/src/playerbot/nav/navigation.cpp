@@ -34,6 +34,8 @@
 extern Game g_game;
 extern Actions* g_actions;
 
+namespace playerbot {
+
 namespace {
 	constexpr uint32_t cardinalCost = 10;
 	constexpr uint32_t diagonalCost = cardinalCost * 3;
@@ -771,3 +773,5 @@ std::optional<PlayerBotNavigationResult> PlayerBotNavigator::advance(
 		                      return goal.reached(p) ? 0u : cardinalCost;
 	                      });
 }
+
+} // namespace playerbot
