@@ -102,15 +102,64 @@ jobs:
             sleep "$((attempt * 10))"
           done
 
-      - name: Build server image (cached)
+      - name: Build server toolchain image (cached)
         uses: docker/build-push-action@v6
         with:
           context: server
+          target: toolchain
+          load: true
+          tags: angelion-toolchain:ci
+          cache-from: type=gha,scope=server-toolchain
+          cache-to: type=gha,scope=server-toolchain,mode=max
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: server-ccache-ubuntu24-${{ hashFiles('server/Dockerfile', 'server/CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            server-ccache-ubuntu24-${{ hashFiles('server/Dockerfile', 'server/CMakeLists.txt') }}-
+
+      - name: Compile server binary with persisted ccache
+        run: |
+          mkdir -p "${{ runner.temp }}/ccache" "${{ runner.temp }}/server-build"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD/server:/src:ro" \
+            -v "${{ runner.temp }}/ccache:/ccache" \
+            -v "${{ runner.temp }}/server-build:/build" \
+            -e HOME=/tmp \
+            -e CCACHE_DIR=/ccache \
+            -e CCACHE_BASEDIR=/src \
+            -e CCACHE_MAXSIZE=512M \
+            -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+            angelion-toolchain:ci \
+            sh -eu -c '
+              ccache --zero-stats
+              cmake -S /src -B /build -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+                -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+                -DCMAKE_CXX_FLAGS=-fpch-preprocess \
+                -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+                -DENABLE_LTO=OFF \
+                -DDISABLE_STATS=1 \
+                -DSKIP_GIT=ON \
+                -DUSE_LUAJIT=ON
+              cmake --build /build --parallel "$(nproc)"
+              ccache --show-stats
+            '
+
+      - name: Package server image (cached)
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          target: runtime-prebuilt
+          build-contexts: |
+            prebuilt=${{ runner.temp }}/server-build
           load: true
           tags: angelion-server:latest
-          cache-from: |
-            type=gha,scope=server-runtime
-            type=gha,scope=server-toolchain
+          cache-from: type=gha,scope=server-runtime
           cache-to: type=gha,scope=server-runtime,mode=max
 
       - name: Start database and provision normal roster
