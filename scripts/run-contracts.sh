@@ -1,7 +1,9 @@
 #!/bin/sh
-# Run all non-Docker C++ and Lua contract suites in parallel.
-# Intended for both local development (inside the builder container or a host
+# Build and run all non-Docker C++ (CMake/CTest) and standalone Lua contract suites.
+# Intended for both local development (inside the toolchain container or a host
 # with server development headers) and GitHub Actions.
+# Optional arguments are forwarded to ctest (e.g. -R playerbot_contracts); when
+# arguments are given, only matching C++ suites are built and run.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -10,22 +12,54 @@ cd "$root"
 jobs="${CONTRACT_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 export CPPFLAGS="${CPPFLAGS:--I/usr/include/luajit-2.1}"
 
+cleanup_build=0
+if [ -n "${CONTRACTS_BUILD_DIR:-}" ]; then
+    build_dir="$CONTRACTS_BUILD_DIR"
+    mkdir -p "$build_dir"
+else
+    build_dir=$(mktemp -d)
+    cleanup_build=1
+fi
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+cleanup() {
+    rm -rf "$tmp"
+    if [ "$cleanup_build" = "1" ]; then
+        rm -rf "$build_dir"
+    fi
+}
+trap cleanup EXIT HUP INT TERM
 
-# Build list of commands: every C++ contract script + standalone Lua contracts.
+cmake_args=""
+if command -v ninja >/dev/null 2>&1; then
+    cmake_args="$cmake_args -G Ninja"
+fi
+if command -v ccache >/dev/null 2>&1; then
+    cmake_args="$cmake_args -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+fi
+
+cxx_flags="${CPPFLAGS:-} ${CXXFLAGS:-}"
+# shellcheck disable=SC2086
+cmake -S "$root/server/tests" -B "$build_dir" $cmake_args \
+    -DCMAKE_CXX_FLAGS="$cxx_flags" >/dev/null
+cmake --build "$build_dir" --parallel "$jobs"
+
+if [ "$#" -gt 0 ]; then
+    ctest --test-dir "$build_dir" --output-on-failure --parallel "$jobs" "$@"
+    exit 0
+fi
+
+ctest --test-dir "$build_dir" --output-on-failure --parallel "$jobs"
+
+# Run standalone Lua contract suites in parallel.
 {
-    for script in server/tests/*.sh; do
-        printf 'sh %s\n' "$script"
-    done
     for script in server/tests/*_contracts.lua scripts/test-*.lua; do
         [ -f "$script" ] || continue
         printf 'luajit %s\n' "$script"
     done
-} > "$tmp/jobs.txt"
+} > "$tmp/lua_jobs.txt"
 
-total=$(wc -l < "$tmp/jobs.txt")
-printf 'Running %s C++/Lua contract suites across %s workers...\n' "$total" "$jobs"
+lua_total=$(wc -l < "$tmp/lua_jobs.txt")
+printf 'Running %s Lua contract suites across %s workers...\n' "$lua_total" "$jobs"
 
 fail_flag="$tmp/failed"
 xargs -P "$jobs" -I{} sh -c '
@@ -42,10 +76,10 @@ xargs -P "$jobs" -I{} sh -c '
         touch "$fail"
         exit 1
     fi
-' _ '{}' "$fail_flag" < "$tmp/jobs.txt" || true
+' _ '{}' "$fail_flag" < "$tmp/lua_jobs.txt" || true
 
 if [ -f "$fail_flag" ]; then
-    echo "One or more contract suites failed." >&2
+    echo "One or more Lua contract suites failed." >&2
     exit 1
 fi
-printf 'All %s C++/Lua contract suites passed.\n' "$total"
+printf 'All C++ and Lua contract suites passed.\n'

@@ -15,7 +15,7 @@ For persistence checks, restart or recreate only the server with `--no-deps`. Re
 | Change | Run | Passing establishes | Does not establish |
 | --- | --- | --- | --- |
 | Documentation only | Check local links and command targets; run `git diff --check` | References and examples match the worktree | Runtime behavior |
-| Pure playerbot policy or telemetry parsing | `sh server/tests/playerbot_contracts.sh`, `sh server/tests/playerbot_loot_contracts.sh` for cargo changes, and affected `scripts/test-playerbot-*-assertions.ps1` | Deterministic contracts and captured-log assertions | Loaded-world integration |
+| Pure playerbot policy or telemetry parsing | `sh scripts/run-contracts.sh` (or `-R <regex>` for one C++ suite) and affected `scripts/test-playerbot-*-assertions.ps1` | Deterministic contracts and captured-log assertions | Loaded-world integration |
 | Fixtures or scenario isolation | `lua scripts/test-playerbot-fixture-isolation.lua` plus the affected Lua fixture check | Fixture setup is isolated and expected state is seeded | Ordinary autonomous behavior |
 | Server, Compose, or cross-stack behavior | Server smoke test below | Fresh provisioning, startup, lifecycle output, and ports | Gameplay or client compatibility |
 | Navigation or corpse looting | `pwsh -File scripts/test-playerbot-gameplay.ps1 -Focused -FullNavigation -CorpseLoot` | Integrated movement, recovery, corpse opening, and bounded loot failure paths | Whole-map routing or a progression soak |
@@ -38,9 +38,9 @@ Recovery checks separate policy from engine integration:
 
 | Non-Docker check | Covers |
 | --- | --- |
-| `sh server/tests/playerbot_contracts.sh` | Legal loadouts, skills, receipts, space and gear protection, sliced scoring, net income, safety and no-progress bounds |
-| `sh server/tests/playerbothuntlearning_test.sh` | Short-outing potion-spike regression, pooled local/global exposure, capability/atlas boundaries, and challenge progression with immediate danger backoff |
-| `sh server/tests/playerbotsurvival_contracts.sh` | Suppressed routine spending; emergency healing preserved |
+| `sh scripts/run-contracts.sh -R playerbot_contracts` | Legal loadouts, skills, receipts, space and gear protection, sliced scoring, net income, safety and no-progress bounds |
+| `sh scripts/run-contracts.sh -R playerbothuntlearning_test` | Short-outing potion-spike regression, pooled local/global exposure, capability/atlas boundaries, and challenge progression with immediate danger backoff |
+| `sh scripts/run-contracts.sh -R playerbotsurvival_contracts` | Suppressed routine spending; emergency healing preserved |
 | `pwsh -File scripts/test-playerbot-recovery-assertions.ps1` | Valid recovery evidence or bounded rejection in the zero-funds scenario |
 | `lua server/tests/playerbot_recovery_fixture_contracts.lua`; `pwsh -File server/tests/playerbot_recovery_fixture_assertions.ps1` | Positive fixture setup, round-trip assertions, negative controls and fail-fast waits |
 
@@ -95,44 +95,13 @@ pwsh -File scripts/test-playerbot-magic-training-assertions.ps1
 pwsh -File scripts/test-playerbot-supply-assertions.ps1
 ```
 
-On Linux, the C++ contract checks require a C++17 compiler. The survival checks compile the real spell and recovery runtimes and also need the server's development headers; `CPPFLAGS` can select a non-system Boost installation. Lua fixture checks require Lua or LuaJIT. `sh scripts/run-contracts.sh` runs all C++ and standalone Lua contract suites in parallel; individual suites can also be run directly:
+On Linux, the C++ contract checks require CMake and a C++17 compiler (Ninja and `ccache` are used automatically when installed). Suites that exercise runtime modules against server headers also need the server's development headers; `CPPFLAGS` can select a non-system Boost or LuaJIT include path. Lua fixture checks require Lua or LuaJIT. `sh scripts/run-contracts.sh` builds and runs all 36 C++ suites via CTest plus all standalone Lua suites in parallel (set `CONTRACTS_BUILD_DIR` to reuse build artifacts across runs, or pass CTest flags such as `-R <regex>` to run a subset):
 
 ```sh
-sh server/tests/playerbot_contracts.sh
-sh server/tests/playerbothuntlearning_test.sh
-sh server/tests/playerbothealing_contracts.sh
-sh server/tests/playerbotsurvival_contracts.sh
-sh server/tests/playerbotlifecycle_contracts.sh
-sh server/tests/playerbotapproach_contracts.sh
-sh server/tests/playerbotrangedposition_contracts.sh
-sh server/tests/playerbothunttiming_contracts.sh
-sh server/tests/gameclock_contracts.sh
-sh server/tests/playerbotdamage_contracts.sh
-sh server/tests/playerbotphysicaldamage_test.sh
-sh server/tests/playerbot_encounter_contracts.sh
-sh server/tests/playerbotrouting_contracts.sh
-sh server/tests/playerbottrainer_contracts.sh
-sh server/tests/playerbotserviceroute_contracts.sh
-sh server/tests/playerbotselllootapproach_contracts.sh
-sh server/tests/playerbotselllootbasket_contracts.sh
-sh server/tests/playerbotselllootfilter_contracts.sh
-sh server/tests/playerbotshortcutheuristic_contracts.sh
-sh server/tests/playerbotroutecorridor_contracts.sh
-sh server/tests/playerbotguidedtree_contracts.sh
-sh server/tests/playerbotroutecache_contracts.sh
-sh server/tests/playerbotdangersamplekey_contracts.sh
-sh server/tests/playerbotraidhazards_contracts.sh
-sh server/tests/playerbottravelsafety_contracts.sh
-sh server/tests/playerbottravelchurn_contracts.sh
-sh server/tests/playerbotservicerouteretry_contracts.sh
-sh server/tests/playerbotlocalblocker_contracts.sh
-sh server/tests/playerbottopologycache_contracts.sh
-# Uses server development headers; set CPPFLAGS as described below.
-sh server/tests/playerbottransientnavigation_contracts.sh
-sh server/tests/playerbotplanningbudget_contracts.sh
-sh server/tests/playerbotdepottelemetry_contracts.sh
-sh server/tests/playerbot_loot_contracts.sh
-sh server/tests/playerbot_equipment_purchase_contracts.sh
+sh scripts/run-contracts.sh
+# Run one C++ contract suite via CTest:
+sh scripts/run-contracts.sh -R playerbot_contracts
+# Or invoke standalone Lua contract suites directly:
 lua server/tests/playerbot_door_passages_contracts.lua
 lua scripts/test-playerbot-fixture-isolation.lua
 lua scripts/test-playerbot-equipment-fixture.lua
@@ -144,6 +113,8 @@ lua scripts/test-playerbot-supply-fixture.lua
 lua scripts/test-playerbot-coin-estimation.lua
 luajit scripts/test-maealil-healing-keywords.lua
 ```
+
+All C++ contract targets are registered in [`server/tests/CMakeLists.txt`](../server/tests/CMakeLists.txt), which fails CMake configuration if any `server/tests/*.cpp` file is left unregistered.
 
 The trainer contracts exercise paid-fare plus spell/supply reserve boundaries, sliced transport continuation, independent trainer/hunt/service work slots, world/provider/fund invalidation, turn priority, and the real paid-learning session after a verified travel receipt. They also link the production trainer-arbitration phase with the shared planning budget: after another controller denies preparation admission, both positive and negative trainer decisions are reused and the next admission advances preparation. A real navigation-runtime/path-search contract blocks the direct post-landing step, resumes a four-step sliced detour with the request's exclusions, and verifies that no second fare is authorized. On Linux, use `CPPFLAGS='-I/tmp/angelion-test-includes -I/usr/include/luajit-2.1'` when those development headers are outside the default include paths. These checks do not run NPC dialogue or the loaded world. Existing `-SpellTraining` scenarios still cover local trainer learning; they do not establish Edron-to-mainland trainer travel.
 
