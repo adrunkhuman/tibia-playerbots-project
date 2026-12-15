@@ -2223,10 +2223,15 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 				lastStepFailure = {cause, blocker->getName()};
 				const bool hasFree = hasFreeWalkableNeighbor(*player, currentPosition);
 				const bool hostileAttacker = blocker->getMonster() && blocker->getAttackedCreature() == player;
+				const PlayerBotSupplyStock* exhausted = hostileAttacker ?
+				    playerBotExhaustedSupply(supplyStocks(*player), supplyRecovery.active()) : nullptr;
+				const bool throwingWeaponExhausted = exhausted && exhausted->rule.kind == PlayerBotSupplyKind::ThrowingWeapon;
+				const bool hostilePushAllowed = hostileAttacker &&
+				    (!hasFree || isWandManaExhausted(*player) || throwingWeaponExhausted);
 				const PlayerBotNavigationStep* afterBlocker = navigationRuntime.followingStep();
 				const std::optional<Position> nextStepPos = afterBlocker ?
 				    std::optional<Position>(afterBlocker->expectedPosition) : std::nullopt;
-				const std::optional<Position> pushDest = !hostileAttacker ?
+				const std::optional<Position> pushDest = (!hostileAttacker || hostilePushAllowed) ?
 				    selectPushDestination(*player, *blocker, currentPosition, nextStepPos) : std::nullopt;
 				const bool passiveCannotAttack = !hostileAttacker &&
 				    (!blocker->getMonster() || !blocker->isAttackable() ||
@@ -2236,7 +2241,7 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 				    selectPullBackStep(*player, currentPosition, resolvedStep->target, risk) : std::nullopt;
 				const PlayerBotLocalBlockerAction action = localBlockerPolicy.decide({
 				    currentPosition, resolvedStep->target, hostileAttacker, hasFree, pullBack.has_value(),
-				    goal.distance(currentPosition), pushDest.has_value(), passiveCannotAttack,
+				    goal.distance(currentPosition), pushDest.has_value(), passiveCannotAttack, hostilePushAllowed,
 				});
 				if (action == PlayerBotLocalBlockerAction::Yield) {
 					telemetry.emit("navigation_progress", currentPosition,

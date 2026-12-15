@@ -281,8 +281,10 @@ namespace {
 	}
 
 	std::optional<std::pair<double, double>> manageablePassageFight(
-		Player& player, const std::vector<Creature*>& attackers, const Creature& target, double workSeconds)
+		Player& player, const std::vector<Creature*>& attackers, const Creature& target, double workSeconds,
+		bool supplyRecoveryActive)
 	{
+		if (wandManaExhausted(player, supplyRecoveryActive)) return std::nullopt;
 		const PlayerBotCombatProfile combat = huntCombatProfile(player);
 		PlayerBotDamageRates incoming;
 		double targetFightSeconds = 0;
@@ -321,6 +323,11 @@ namespace {
 		}
 		return catalog;
 	}
+}
+
+bool PlayerBotController::isWandManaExhausted(const Player& player) const
+{
+	return wandManaExhausted(player, supplyRecovery.active());
 }
 
 PlayerBotExpectedCorpse PlayerBotController::expectedCorpseFor(const Creature& target) const
@@ -1017,7 +1024,8 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 	if (movementFallback || boxedIn) {
 		auto considerBlocker = [&](Creature* creature, const std::vector<Creature*>& activeGroup) {
 			const auto risk = manageablePassageFight(*player, activeGroup, *creature,
-			    passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse));
+			    passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse),
+			    supplyRecovery.active());
 			if (!risk) return;
 			PlayerBotDefensiveTarget candidate;
 			candidate.id = creature->getID();
@@ -1157,6 +1165,7 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 			observed.attacksPlayer = target->getAttackedCreature() == player;
 			observed.attackedByPlayer = player->getAttackedCreature() == target;
 			observed.target = {target->getID(), target->getPosition(), target->getName()};
+			observed.health = target->getHealth();
 		}
 	}
 	const bool targetLifetimeComplete = defensive &&
@@ -1204,7 +1213,8 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 		const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelDeferred &&
 		                     !hasFreeWalkableNeighbor(*player, currentPosition);
 		const bool safe = targetAdjacent && (boxedIn || manageablePassageFight(*player, adjacentAttackers, *target,
-		    passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse)).has_value());
+		    passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse),
+		    supplyRecovery.active()).has_value());
 		if (!huntCoordinator.retainTransitDefense(defensive->id, currentPosition, target->getPosition(), safe)) {
 			const char* reason = !targetAdjacent ? "transit_blocker_moved" :
 			                     !safe ? "transit_passage_unsafe" : "transit_passage_open";

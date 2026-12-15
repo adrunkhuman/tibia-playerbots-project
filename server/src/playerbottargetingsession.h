@@ -45,8 +45,11 @@ class PlayerBotTargetingSession
 		void beginDefensiveCombat(PlayerBotDefensiveTarget target, GameClock::time_point now);
 		const std::optional<PlayerBotDefensiveTarget>& defensiveTarget() const { return activeDefensiveTarget; }
 		void updateDefensiveTargetPosition(const Position& position);
+		void observeDefensiveTargetHealth(int32_t health, GameClock::time_point now);
 		bool defensiveCombatTimedOut(GameClock::time_point now,
 		                             GameClock::duration timeout) const;
+		bool defensiveCombatNoProgressTimedOut(GameClock::time_point now,
+		                                       GameClock::duration timeout) const;
 		std::optional<PlayerBotDefensiveTarget> clearDefensiveTarget();
 		void suppressDefensiveTarget(uint32_t id, GameClock::time_point expires);
 
@@ -57,6 +60,7 @@ class PlayerBotTargetingSession
 		std::optional<PlayerBotDefensiveTarget> activeDefensiveTarget;
 		GameClock::time_point traversalCombatStarted;
 		GameClock::time_point defensiveCombatStarted;
+		PlayerBotDefensiveProgressTracker defensiveProgress;
 		std::unordered_map<uint32_t, GameClock::time_point> suppressedTraversalTargets;
 		std::unordered_map<uint32_t, GameClock::time_point> suppressedDefensiveTargets;
 };

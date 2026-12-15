@@ -120,10 +120,30 @@ void boxedInPassivePushesBeforeBreakout()
 	assert(policy.decide(boxedPassive) == Action::Push);
 	assert(policy.decide(boxedPassive) == Action::Breakout);
 
-	// Hostile attacker never triggers Push even if canPushBlocker were set.
+	// Hostile attacker without hostilePushAllowed never triggers Push even if canPushBlocker is set.
 	PlayerBotLocalBlockerPolicy hostilePolicy;
-	PlayerBotLocalBlockerObservation boxedHostile{pos, doorwayCat, true, false, false, 15, true, false};
+	PlayerBotLocalBlockerObservation boxedHostile{pos, doorwayCat, true, false, false, 15, true, false, false};
 	assert(hostilePolicy.decide(boxedHostile) == Action::Breakout);
+
+	// Boxed-in hostile attacker with hostilePushAllowed pushes immediately (up to 2), then Breakout.
+	PlayerBotLocalBlockerPolicy hostilePushBoxed;
+	PlayerBotLocalBlockerObservation boxedHostilePush{pos, doorwayCat, true, false, false, 15, true, false, true};
+	assert(hostilePushBoxed.decide(boxedHostilePush) == Action::Push);
+	assert(hostilePushBoxed.decide(boxedHostilePush) == Action::Push);
+	assert(hostilePushBoxed.decide(boxedHostilePush) == Action::Breakout);
+
+	// Corridor hostile attacker with hostilePushAllowed (e.g. mana/spear exhausted): yields twice, pushes up to 2, then Detour.
+	PlayerBotLocalBlockerPolicy hostilePushCorridor;
+	PlayerBotLocalBlockerObservation corridorHostilePush{pos, doorwayCat, true, true, false, 15, true, false, true};
+	assert(hostilePushCorridor.decide(corridorHostilePush) == Action::Yield);
+	assert(hostilePushCorridor.decide(corridorHostilePush) == Action::Yield);
+	assert(hostilePushCorridor.decide(corridorHostilePush) == Action::Push);
+	assert(hostilePushCorridor.decide(corridorHostilePush) == Action::Yield);
+	assert(hostilePushCorridor.decide(corridorHostilePush) == Action::Yield);
+	assert(hostilePushCorridor.decide(corridorHostilePush) == Action::Push);
+	assert(hostilePushCorridor.decide(corridorHostilePush) == Action::Yield);
+	assert(hostilePushCorridor.decide(corridorHostilePush) == Action::Yield);
+	assert(hostilePushCorridor.decide(corridorHostilePush) == Action::Detour);
 }
 
 void passiveUnattackableUsesPullBackWhenAllowed()

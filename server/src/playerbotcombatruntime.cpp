@@ -115,6 +115,15 @@ PlayerBotCombatDecision PlayerBotCombatRuntime::advance(const PlayerBotCombatSna
 			return {PlayerBotCombatCommand::CompleteDefensiveCombat, {defensive->id, defensive->position, defensive->name}, {}, {},
 			        defensive->routeCritical, "failed", "target_lost"};
 		}
+		if (target.health) {
+			session->value.observeDefensiveTargetHealth(*target.health, snapshot.now);
+			if (defensive->routeCritical &&
+			    session->value.defensiveCombatNoProgressTimedOut(snapshot.now, config.defensiveNoProgressTimeout)) {
+				session->value.suppressDefensiveTarget(defensive->id, snapshot.now + config.traversalSuppression);
+				return {PlayerBotCombatCommand::CompleteDefensiveCombat, {defensive->id, defensive->position, defensive->name}, {}, {},
+				        defensive->routeCritical, "failed", "defensive_no_progress"};
+			}
+		}
 		// A movement fallback must not release and reacquire the same persistent
 		// attacker merely because the generic defensive-combat timer elapsed.
 		if (playerBotDefensiveCombatTimeoutApplies(
