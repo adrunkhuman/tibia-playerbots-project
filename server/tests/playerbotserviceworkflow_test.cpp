@@ -475,11 +475,17 @@ int main()
 		}
 	}
 
-	// Knight and all other inactive mana rules retain zero preference. A
-	// Knight's health-only shopping still reaches its ordinary full target.
-	for (uint16_t vocation : {0, 1, 2, 4, 5, 6, 8}) {
+	// Knight and non-vocation mana rules retain zero preference; mages stock mana
+	// potions unconditionally. A Knight's health-only shopping still reaches its
+	// ordinary full target.
+	for (uint16_t vocation : {0, 4, 8}) {
 		const auto mana = playerBotSupplyRule(PlayerBotSupplyKind::ManaPotion, vocation);
 		assert(!mana.active() && mana.preferredStock == 0);
+	}
+	for (uint16_t vocation : {1, 2, 5, 6}) {
+		const auto mana = playerBotSupplyRule(PlayerBotSupplyKind::ManaPotion, vocation);
+		assert(mana.active() && mana.safetyFloor == 2 && mana.returnThreshold == 1 && mana.target == 20 &&
+		       mana.preferredStock == 10);
 	}
 	for (bool survival : {false, true}) {
 		auto knight = supplyShop({{7620, 4}}, 1000, {{7618, 45, 0, 0}});
