@@ -52,7 +52,7 @@ RUN --mount=type=cache,target=/root/.cache/ccache \
     && cmake --build build --parallel "${JOBS}" \
     && ccache --show-stats
 
-FROM ubuntu:24.04
+FROM ubuntu:24.04 AS runtime-base
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -76,10 +76,17 @@ WORKDIR /app
 # rebuilds reuse the cached data layer locally and in CI.
 COPY --chown=angelion:angelion data ./data
 COPY --chown=angelion:angelion config.lua key.pem ./
-COPY --from=builder /src/build/tfs ./tfs
 
 EXPOSE 7171 7172
 
 USER angelion
 
 CMD ["./tfs"]
+
+# CI target: packages a binary compiled in the toolchain image with a persisted ccache.
+FROM runtime-base AS runtime-prebuilt
+COPY --from=prebuilt /tfs ./tfs
+
+# Default target: self-contained build for local docker compose / docker build.
+FROM runtime-base AS runtime
+COPY --from=builder /src/build/tfs ./tfs
