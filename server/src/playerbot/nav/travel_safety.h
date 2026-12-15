@@ -176,10 +176,11 @@ public:
 	static constexpr size_t MaxRectangles = 256;
 	static constexpr size_t MaxRectangleBuckets = 64;
 	static constexpr int BucketSize = 16;
-	static constexpr int LocalRadius = 6;
+	static constexpr int LocalRadius = 9;
+	static constexpr uint16_t RaidFootprintMargin = 6;
 	static constexpr size_t MaxLocalContributors = 3;
 
-	struct Rectangle { Position from, to; double danger; };
+	struct Rectangle { Position from, to; double danger; uint16_t margin = 0; };
 	struct LocalThreat { Position position; double danger; };
 
 	PlayerBotTravelDangerField(std::vector<Rectangle> rectangles, std::vector<LocalThreat> localThreats,
@@ -201,13 +202,18 @@ public:
 				tail.to = {std::max(tail.to.x, rectangle.to.x), std::max(tail.to.y, rectangle.to.y),
 				           std::max(tail.to.z, rectangle.to.z)};
 				tail.danger = std::max(tail.danger, rectangle.danger);
+				tail.margin = std::max(tail.margin, rectangle.margin);
 			}
 		}
 		for (size_t i = 0; i < areas.size(); ++i) {
 			const auto& area = areas[i];
-			includeBounds(area.from.x, area.to.x, area.from.y, area.to.y, area.from.z, area.to.z);
-			const int x1 = area.from.x / BucketSize, x2 = area.to.x / BucketSize;
-			const int y1 = area.from.y / BucketSize, y2 = area.to.y / BucketSize;
+			const int ax1 = std::max(0, int(area.from.x) - int(area.margin));
+			const int ax2 = std::min(65535, int(area.to.x) + int(area.margin));
+			const int ay1 = std::max(0, int(area.from.y) - int(area.margin));
+			const int ay2 = std::min(65535, int(area.to.y) + int(area.margin));
+			includeBounds(ax1, ax2, ay1, ay2, area.from.z, area.to.z);
+			const int x1 = ax1 / BucketSize, x2 = ax2 / BucketSize;
+			const int y1 = ay1 / BucketSize, y2 = ay2 / BucketSize;
 			const size_t count = size_t(x2 - x1 + 1) * (y2 - y1 + 1) * (int(area.to.z) - area.from.z + 1);
 			if (count > MaxRectangleBuckets) {
 				largeAreas.push_back(i);
@@ -256,9 +262,16 @@ public:
 		    (cleared.empty() || cleared.count(key(position.x, position.y, position.z)) == 0)) {
 			const auto sample = [&](size_t i) {
 				const auto& area = areas[i];
-				if (position.x >= area.from.x && position.x <= area.to.x &&
-				    position.y >= area.from.y && position.y <= area.to.y &&
-				    position.z >= area.from.z && position.z <= area.to.z) footprint = std::max(footprint, area.danger);
+				if (position.z < area.from.z || position.z > area.to.z) return;
+				const int dx = position.x < area.from.x ? int(area.from.x) - int(position.x) :
+				               position.x > area.to.x ? int(position.x) - int(area.to.x) : 0;
+				const int dy = position.y < area.from.y ? int(area.from.y) - int(position.y) :
+				               position.y > area.to.y ? int(position.y) - int(area.to.y) : 0;
+				const int dist = std::max(dx, dy);
+				if (dist > int(area.margin)) return;
+				const double contribution = dist == 0 ? area.danger :
+				    area.danger * double(int(area.margin) + 1 - dist) / (int(area.margin) + 1);
+				footprint = std::max(footprint, contribution);
 			};
 			if (!areaBuckets.empty()) {
 				const auto found = areaBuckets.find(bucket);
@@ -457,6 +470,18 @@ inline std::optional<uint32_t> playerBotChooseCorneredTravelTarget(
 	}
 	if (!best) return std::nullopt;
 	return best->id;
+}
+
+// Backoff window and schedule for repeated withdrawal->resume oscillations
+// along the perimeter of roaming or lured threats (#343). Single withdrawals
+// keep the 1s retry interval so normal encounters stay responsive.
+inline constexpr std::chrono::seconds PlayerBotTravelWithdrawStreakWindow{15};
+
+inline std::chrono::seconds playerBotTravelRetryBackoff(uint32_t withdrawStreak) {
+	if (withdrawStreak <= 1) return std::chrono::seconds(1);
+	if (withdrawStreak == 2) return std::chrono::seconds(3);
+	if (withdrawStreak == 3) return std::chrono::seconds(6);
+	return std::chrono::seconds(10);
 }
 
 } // namespace playerbot
