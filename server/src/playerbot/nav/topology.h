@@ -279,12 +279,14 @@ class PlayerBotTopology
 			bool canUseShovel = false;
 			uint64_t dangerIdentity = 0;
 			uint64_t dangerVersion = 0;
+			uint64_t dynamicIdentity = 0;
 			uint32_t topologyExposureMs = 0;
 			uint64_t riskCostBits = 0;
 			bool operator==(const RouteCacheKey& o) const {
 				return startNode == o.startNode && destNode == o.destNode && playerLevel == o.playerLevel &&
 				       canUseRope == o.canUseRope && canUseShovel == o.canUseShovel &&
 				       dangerIdentity == o.dangerIdentity && dangerVersion == o.dangerVersion &&
+				       dynamicIdentity == o.dynamicIdentity &&
 				       topologyExposureMs == o.topologyExposureMs && riskCostBits == o.riskCostBits;
 			}
 		};
@@ -294,6 +296,7 @@ class PlayerBotTopology
 				h ^= uint64_t(k.playerLevel) * 0x9e3779b97f4a7c15ULL;
 				h ^= k.dangerIdentity * 0xbf58476d1ce4e5b9ULL;
 				h ^= k.dangerVersion * 0x94d049bb133111ebULL;
+				h ^= k.dynamicIdentity * 0x2545f4914f6cdd1dULL;
 				h ^= k.riskCostBits ^ (uint64_t(k.topologyExposureMs) << 2) ^ (k.canUseRope ? 1ULL : 0ULL) ^ (k.canUseShovel ? 2ULL : 0ULL);
 				return PlayerBotRouteChanges::mixTile(h);
 			}

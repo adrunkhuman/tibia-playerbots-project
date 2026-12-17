@@ -207,6 +207,9 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		using ServiceNpc = PlayerBotEconomyProvider;
 
 		void schedule(uint32_t interval);
+		void wakeFromAsyncWork();
+		void wakePendingAsyncTurn(uint32_t delayMs);
+		bool hasHouseAccess(const Player& player) const;
 
 		static const char* stageName(ScenarioStage stage);
 		void emit(const char* event, const Position& position, const std::string& fields = {}) const
@@ -273,6 +276,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		void pause(const Position& position);
 
 		bool findPath(Player* player, const Position& target, std::vector<Direction>& result, const FindPathParams& pathParams);
+		PlayerBotCombatProfile cachedCombatProfile(const Player& player) const;
 		PlayerBotNavigationCostPolicy navigationCostPolicy(const Player& player, const PlayerBotCombatProfile* overrideCombat = nullptr) const;
 
 		bool attackVisibleMonster(Player* player, const Position& currentPosition, uint32_t preferredTargetId = 0,
@@ -482,6 +486,15 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		                                                uint64_t maximumExpandedNodes = playerBotNavigationMaximumExpandedNodes,
 		                                                bool sameFloorOnly = false,
 		                                                const PlayerBotNavigationRiskProfile* risk = nullptr) const;
+		PlayerBotNavigationResult planLocalSnapshotOrLive(Player& player, const Position& start,
+		                                                  const PlayerBotNavigationGoal& goal,
+		                                                  const std::set<Position>& blockedPositions,
+		                                                  std::deque<PlayerBotNavigationStep>& steps,
+		                                                  uint64_t& expandedNodes, uint64_t maximumExpandedNodes,
+		                                                  Position* closestPosition,
+		                                                  const PlayerBotNavigationCostPolicy* costPolicy,
+		                                                  PlayerBotNavigationCostSummary* costSummary,
+		                                                  bool sameFloorOnly = false) const;
 		// Plans the next leg of the validated patrol trip with the ordinary planner.
 		// Returns nullptr once the leg is installed, otherwise why the trip needs
 		// full revalidation.
@@ -510,6 +523,8 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		                             PlayerBotHuntTravelEvidence& evidence);
 		bool huntTravelExitValid(Player& player, const PlayerBotHuntTravelEvidence& evidence) const;
 		const char* trainerTravelExecutionChange(Player& player, PlayerBotHuntTravelEvidence& evidence);
+		double minimumPaidTravelCost(const Player& player, const Position& source,
+		                             const std::set<Position>& blockedPositions) const;
 		PlayerBotNavigationRoutePlan planHuntTravelRoute(Player& player, const Position& source,
 		                                                 const Position& destination,
 		                                                 const std::set<Position>& blockedPositions = {},
@@ -629,6 +644,17 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		uint32_t scheduledTurnEvent = 0;
 		uint64_t scheduledTurnGeneration = 0;
 		GameClock::time_point scheduledTurnDeadline;
+		bool pendingAsyncWalk = false;
+		uint32_t asyncWalkFallbackDelayMs = 0;
+		mutable uint64_t cachedCombatCycle = std::numeric_limits<uint64_t>::max();
+		mutable uint32_t cachedCombatLevel = 0;
+		mutable int32_t cachedCombatMaxHealth = 0;
+		mutable float cachedCombatAttackFactor = 0.0f;
+		mutable float cachedCombatDefenseFactor = 0.0f;
+		mutable std::array<uint16_t, 10> cachedCombatSlots{};
+		mutable PlayerBotCombatProfile cachedCombatValue;
+		mutable bool cachedHouseAccess = false;
+		mutable GameClock::time_point houseAccessCheckedAt{};
 		std::optional<uint32_t> executingTurnDelayMs;
 		int64_t executingTurnLateUs = 0;
 		std::optional<HuntPlanningSliceRecord> huntPlanningSliceBacklog;
@@ -803,6 +829,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 			uint64_t reserve = 0, pass = 0;
 			bool sellEconomy = false;
 			bool walkingOnly = false;
+			bool retryingBlockedWalk = false;
 			uint32_t turns = 0;
 			std::shared_ptr<PlayerBotHuntTravelWork> work;
 		};
@@ -846,6 +873,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 			Position origin, destination, locker;
 			uint16_t depotId = 0, lockerItemId = 0;
 			uint64_t reserve = 0, sourceFare = 0, pass = 0;
+			bool remoteLiquidation = false;
 			uint32_t turns = 0;
 			std::shared_ptr<PlayerBotHuntTravelWork> work;
 		};
@@ -906,6 +934,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 			std::shared_ptr<PlayerBotHuntTravelEvidence> outboundEvidence;
 			PlayerBotRouteChanges::Watch watch;
 			std::string outboundFacts;
+			bool retryingBlockedWalk = false;
 		};
 		struct SelectedHuntRoute {
 			Position source, destination;

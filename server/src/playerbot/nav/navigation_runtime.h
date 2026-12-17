@@ -62,6 +62,9 @@ struct PlayerBotNavigationPlanMetrics {
 	std::chrono::microseconds elapsed = std::chrono::microseconds::zero();
 	bool attempted = false;
 	bool transientRiskRejected = false;
+	// Temporary blockers alone wall in the goal. The result stays NodeLimit, because
+	// they can move; a caller that only needs to know "not now" can check this.
+	bool sealedByBlockers = false;
 };
 
 inline PlayerBotNavigationRiskVerdict playerBotNavigationRiskVerdict(

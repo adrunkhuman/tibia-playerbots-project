@@ -164,16 +164,16 @@ function F.verifyLowWealth(playerId, attempts)
     print("PLAYERBOT_GAMEPLAY_TEST READINESS_LOW_WEALTH_PASS")
 end
 
-function F.verifyEquipmentShadow(playerId, mode, money, leftItemId, rightItemId, armorItemId, position)
+-- The bot may already be walking to its next goal; only its possessions must be untouched.
+function F.verifyEquipmentShadow(playerId, mode, money, leftItemId, rightItemId, armorItemId)
     local player = Player(playerId)
     assert(player and not player:isRemoved(), "Bot One disappeared during equipment shadow fixture")
     local left = player:getSlotItem(CONST_SLOT_LEFT)
     local right = player:getSlotItem(CONST_SLOT_RIGHT)
     local armor = player:getSlotItem(CONST_SLOT_ARMOR)
-    local current = player:getPosition()
     assert(player:getMoney() == money and left and left:getId() == leftItemId and
         ((rightItemId == 0 and not right) or (right and right:getId() == rightItemId)) and
-        armor and armor:getId() == armorItemId and current.x == position.x and current.y == position.y and current.z == position.z,
+        armor and armor:getId() == armorItemId,
         "equipment shadow fixture mutated player state")
     print("PLAYERBOT_GAMEPLAY_TEST " .. string.upper(mode) .. "_PASS")
 end

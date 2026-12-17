@@ -135,7 +135,7 @@ public:
 			const auto result = query(task.label.state, connection, true);
 			if (!result) return false;
 			segment = *result;
-			connections.emplace(key, segment);
+			if (!segment.boundRejected) connections.emplace(key, segment);
 			if (segment.boundRejected) ++counters.boundRejects;
 			else if (segment.result == PlayerBotNavigationResult::NodeLimit) {
 				++counters.unknown;
@@ -193,6 +193,25 @@ public:
 		if (label.firstOffer >= offers.size()) return nullptr;
 		const auto found = connections.find({0, offers[label.firstOffer].connection});
 		return found == connections.end() ? nullptr : &found->second;
+	}
+
+	// Strict admissible ceiling for the active segment's route cost relative to
+	// any incumbent with fare <= active minimum fare. Returns +inf if unbounded.
+	double activeMaxSegmentCost() const
+	{
+		if (!active) return std::numeric_limits<double>::infinity();
+		const Task& task = *active;
+		const uint64_t minFare = task.label.fare + (task.offer < offers.size() ? offers[task.offer].fare : 0);
+		double limit = std::numeric_limits<double>::infinity();
+		if (incumbent && safe(*incumbent) && incumbent->fare <= minFare) {
+			limit = std::min(limit, incumbent->cost - task.bound);
+		}
+		for (const Label& paid : paidIncumbents) {
+			if (safe(paid) && paid.fare <= minFare) {
+				limit = std::min(limit, paid.cost - task.bound);
+			}
+		}
+		return limit;
 	}
 
 	std::optional<Label> bestPaid;

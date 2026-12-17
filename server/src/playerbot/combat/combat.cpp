@@ -13,6 +13,7 @@
 #include "playerbot/core/controller.h"
 #include "gameclock.h"
 #include "playerbot/core/planning_budget.h"
+#include "playerbot/core/planning_pool.h"
 #include "playerbot/hunt/region_adapter.h"
 #include "playerbot/hunt/trip_timing.h"
 #include "weapons.h"
@@ -354,42 +355,55 @@ PlayerBotSurvivalSnapshot PlayerBotController::survivalSnapshot(const Player& pl
 	snapshot.level = player.getLevel();
 	snapshot.magicLevel = player.getBaseMagicLevel();
 	snapshot.potionItemId = recoveryPotionItemId(player.getVocationId());
-	snapshot.potionCount = inventoryPolicy.inventoryItemCount(player, snapshot.potionItemId);
 	snapshot.manaPotionItemId = playerBotManaPotionItemId;
-	snapshot.manaPotionCount = inventoryPolicy.inventoryItemCount(player, snapshot.manaPotionItemId);
-	snapshot.foodInventoryCount = inventoryPolicy.foodInventory(player).count;
-	if (const uint16_t pendingFoodId = survivalRuntime.pendingFoodItemId()) {
-		snapshot.pendingFoodCount = inventoryPolicy.inventoryItemCount(player, pendingFoodId);
-	}
+	const uint16_t pendingFoodId = survivalRuntime.pendingFoodItemId();
 	if (Condition* condition = player.getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT, 0)) {
 		snapshot.foodTicks = condition->getTicks();
 	}
 	Item* carriedFood = nullptr;
 	Item* edibleFood = nullptr;
-	std::function<void(Item*)> findFood = [&](Item* item) {
-		if (!item || edibleFood) return;
+	uint32_t carriedFoodCount = 0;
+	uint32_t edibleFoodCount = 0;
+	uint64_t foodTotalCount = 0;
+	// Single-pass inventory walk for potions, food totals, and edible food selection.
+	std::vector<Container*> containerStack;
+	containerStack.reserve(8);
+	auto inspectItem = [&](Item* item) {
+		if (!item) return;
 		const uint16_t id = item->getID();
+		const uint32_t itemCount = Item::countByType(item, -1);
+		if (id == snapshot.potionItemId) snapshot.potionCount += itemCount;
+		if (id == snapshot.manaPotionItemId) snapshot.manaPotionCount += itemCount;
+		if (pendingFoodId != 0 && id == pendingFoodId) snapshot.pendingFoodCount += itemCount;
 		if (PlayerBotInventoryPolicy::isFoodItem(id)) {
+			foodTotalCount += item->getItemCount();
 			if (!carriedFood) carriedFood = item;
-			if (playerbot::canEatFood(snapshot.foodTicks, id)) {
+			if (id == carriedFood->getID()) carriedFoodCount += itemCount;
+			if (!edibleFood && playerbot::canEatFood(snapshot.foodTicks, id)) {
 				edibleFood = item;
-				return;
 			}
+			if (edibleFood && id == edibleFood->getID()) edibleFoodCount += itemCount;
 		}
 		if (Container* container = item->getContainer()) {
-			for (Item* child : container->getItemList()) {
-				findFood(child);
-				if (edibleFood) return;
-			}
+			containerStack.push_back(container);
 		}
 	};
-	for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST && !edibleFood; ++slot) {
-		findFood(player.getInventoryItem(static_cast<slots_t>(slot)));
+	for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST; ++slot) {
+		inspectItem(player.getInventoryItem(static_cast<slots_t>(slot)));
+		while (!containerStack.empty()) {
+			Container* c = containerStack.back();
+			containerStack.pop_back();
+			for (Item* child : c->getItemList()) {
+				inspectItem(child);
+			}
+		}
 	}
+	snapshot.foodInventoryCount = static_cast<uint32_t>(
+	    std::min<uint64_t>(foodTotalCount, std::numeric_limits<uint32_t>::max()));
 	if (Item* food = edibleFood ? edibleFood : carriedFood) {
 		snapshot.foodItemId = food->getID();
 		snapshot.foodClientId = food->getClientID();
-		snapshot.foodCount = inventoryPolicy.inventoryItemCount(player, food->getID());
+		snapshot.foodCount = edibleFood ? edibleFoodCount : carriedFoodCount;
 	}
 	snapshot.canDoAction = player.canDoAction();
 	snapshot.buyingPotions = serviceWorkflow.buyingPotions();
@@ -438,10 +452,26 @@ PlayerBotSurvivalSnapshot PlayerBotController::survivalSnapshot(const Player& pl
 		}
 	}
 	const Monster* monsterTarget = target ? target->getMonster() : nullptr;
-	for (const PlayerBotSpellDescriptor& descriptor : playerBotSpellDescriptors()) {
+	const auto& descriptors = playerBotSpellDescriptors();
+	static const Spells* cachedSpellsPtr = nullptr;
+	static uint64_t cachedSpellGen = std::numeric_limits<uint64_t>::max();
+	static std::vector<InstantSpell*> cachedEngineSpells;
+	const uint64_t currentSpellGen = g_spells ? g_spells->getGeneration() : 0;
+	if (cachedSpellsPtr != g_spells || cachedSpellGen != currentSpellGen ||
+	    cachedEngineSpells.size() != descriptors.size()) {
+		cachedSpellsPtr = g_spells;
+		cachedSpellGen = currentSpellGen;
+		cachedEngineSpells.resize(descriptors.size(), nullptr);
+		for (size_t i = 0; i < descriptors.size(); ++i) {
+			cachedEngineSpells[i] = g_spells ? g_spells->getInstantSpellByName(descriptors[i].name) : nullptr;
+		}
+	}
+	snapshot.spells.reserve(descriptors.size());
+	for (size_t i = 0; i < descriptors.size(); ++i) {
+		const PlayerBotSpellDescriptor& descriptor = descriptors[i];
 		PlayerBotSurvivalSpellObservation spell;
 		spell.name = descriptor.name;
-		InstantSpell* engineSpell = g_spells ? g_spells->getInstantSpellByName(descriptor.name) : nullptr;
+		InstantSpell* engineSpell = cachedEngineSpells[i];
 		spell.metadataMatches = engineSpell && engineSpell->getWords() == descriptor.words && engineSpell->isLearnable();
 		spell.learned = player.hasLearnedInstantSpell(descriptor.name);
 		if (engineSpell) {
@@ -572,7 +602,7 @@ std::vector<PlayerBotPreparationOption> PlayerBotController::evaluatePreparation
 		std::deque<PlayerBotNavigationStep> steps;
 		uint64_t nodes = 0;
 		PlayerBotNavigationCostSummary summary;
-		const auto result = navigator.planFrom(player, from, goal, {}, steps, nodes, allowance,
+		const auto result = planLocalSnapshotOrLive(player, from, goal, {}, steps, nodes, allowance,
 		    nullptr, &cost, &summary, false); // Normal stairs, doors, and item-use transitions.
 		proofs.observed(nodes);
 		const Position reached = steps.empty() ? from : steps.back().expectedPosition;
@@ -595,23 +625,27 @@ std::vector<PlayerBotPreparationOption> PlayerBotController::evaluatePreparation
 	// authoritative for use and duration; purchase only one, then observe feed.
 	for (Npc* npc : playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::Shop, position)) {
 		if (!playerBotPreparationProviderInRange(position, npc->getPosition())) continue;
+		uint16_t matchingFoodItem = 0;
 		for (const auto& offer : npc->getShopOffers()) {
 			if (!PlayerBotInventoryPolicy::isFoodItem(offer.itemId) || offer.buyPrice == 0 ||
 			    offer.buyPrice > player.getMoney() + player.getBankBalance() ||
 			    Item::items[offer.itemId].weight > player.getFreeCapacity()) continue;
-			std::vector<Position> approaches;
-			for (int dx = -3; dx <= 3; ++dx) for (int dy = -3; dy <= 3; ++dy) {
-				Position approach(npc->getPosition().x + dx, npc->getPosition().y + dy, npc->getPosition().z);
-				if (playerBotStableApproachTile(g_game.map.getTile(approach), player)) approaches.push_back(approach);
-			}
-			if (approaches.empty()) continue;
-			if (proofs.allowance() == 0) return options;
-			const auto approach = prove(position, PlayerBotNavigationGoal::anyOf(approaches));
-			if (!approach || !prove(*approach, PlayerBotNavigationGoal::exact(*preparationRest))) continue;
-			preparationFoodItem = offer.itemId;
-			preparationFoodProvider = npc->getID();
-			return survivalRuntime.healthPreparations(snapshot, requirement, true, true);
+			matchingFoodItem = offer.itemId;
+			break;
 		}
+		if (matchingFoodItem == 0) continue;
+		std::vector<Position> approaches;
+		for (int dx = -3; dx <= 3; ++dx) for (int dy = -3; dy <= 3; ++dy) {
+			Position approach(npc->getPosition().x + dx, npc->getPosition().y + dy, npc->getPosition().z);
+			if (playerBotStableApproachTile(g_game.map.getTile(approach), player)) approaches.push_back(approach);
+		}
+		if (approaches.empty()) continue;
+		if (proofs.allowance() == 0) return options;
+		const auto approach = prove(position, PlayerBotNavigationGoal::anyOf(approaches));
+		if (!approach || !prove(*approach, PlayerBotNavigationGoal::exact(*preparationRest))) continue;
+		preparationFoodItem = matchingFoodItem;
+		preparationFoodProvider = npc->getID();
+		return survivalRuntime.healthPreparations(snapshot, requirement, true, true);
 	}
 	return options;
 }
@@ -2348,11 +2382,14 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 	};
 	PlayerBotHuntRouteResult routeResult;
 	bool routedThisTurn = false;
-	// At most depot + discovery + final in one turn; never issue two route plans.
-	for (uint32_t step = 0; step < 4; ++step) {
+	const auto routeTurnStart = std::chrono::steady_clock::now();
+	// Process cached route hits in a short wall-time slice instead of imposing
+	// a full 1ms scheduler/navigate cycle per cache hit.
+	for (uint32_t step = 0; step < 32; ++step) {
 		timing.mark(PlayerBotHuntSlicePart::RouteChecks);
-		const auto request = huntCoordinator.nextRouteRequest();
+		auto request = huntCoordinator.nextRouteRequest();
 		if (!request) { sliceResult = "route_request_missing"; return false; }
+		request->searchBudgetScale = huntSupplyHandoff.searchBudgetScale();
 		huntRouteRetention.begin(request->planningPass, request->scoringRevision);
 		if (request->stage == PlayerBotHuntRouteStage::Outbound) {
 			auto& retained = huntRouteRetention.outbound(request->sequence);
@@ -2386,14 +2423,18 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 				    request->stage == PlayerBotHuntRouteStage::Outbound ? position : request->from, routes,
 				    request->recoveryLoadoutId ? 0 : carriedGoldReserve, false,
 				    nullptr, retained ? &completedEvidence : nullptr);
-				routeTime += std::chrono::steady_clock::now() - routeStarted;
-				routedThisTurn = true;
+				const auto routeNow = std::chrono::steady_clock::now();
+				routeTime += routeNow - routeStarted;
 				if (!pendingPlan) {
+					routedThisTurn = true;
 					sliceResult = "route_pending";
 					// This is computation, not a player action cooldown. The search
 					// already bounds each turn; resume through the dispatcher promptly.
 					if (retryAfter) *retryAfter = std::chrono::milliseconds(1);
 					return false;
+				}
+				if (routeNow - routeTurnStart >= std::chrono::microseconds(500)) {
+					routedThisTurn = true;
 				}
 				const auto& plan = *pendingPlan;
 				observation.reached = plan.metrics.result == PlayerBotNavigationResult::Reached;
@@ -3098,7 +3139,8 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		if (failure.routeUnavailable && failure.plan.attempted) huntReturnCoverage.invalidate();
 		if (fixtureDriver.navigationRecovery(failure.routeUnavailable).pause) navigationRuntime.clearBlockedPositions();
 		const bool provedTopologyUnreachable = failure.routeUnavailable && failure.plan.attempted &&
-		    failure.plan.result == PlayerBotNavigationResult::Unreachable && failure.plan.expandedNodes == 0;
+		    failure.plan.result == PlayerBotNavigationResult::Unreachable && failure.plan.expandedNodes == 0 &&
+		    !failure.plan.sealedByBlockers;
 		const PlayerBotHuntPatrolOutcome recovery = huntCoordinator.observeHuntPatrolNavigation(failure, now,
 			maximumRepeatedNavigationStepFailures,
 			(failure.routeUnsafe || provedTopologyUnreachable) ? 1 : maximumPatrolRouteFailures);
@@ -3286,9 +3328,9 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		// Evidence for a rejected preflight: which search ran, and its walking alternative.
 		const char* preflightSource = "route_engine";
 		std::optional<PlayerBotNavigationPlanMetrics> walkingMetrics;
-		// The sliced engine proves the itinerary but has no blocked-position input.
-		// Known blockers apply to the executable walk instead, so a blocked tile
-		// near a boat never turns a paid route into a walking-only one.
+		// Known blockers reach the engine only for walking-only requests. Otherwise they
+		// apply to the executable walk, so a blocked tile near a boat never turns a paid
+		// route into a walking-only one.
 		const std::set<Position>& blockedPositions = huntPatrolPreflightBlockedPositions;
 		const bool avoidBlockers = !validateReturn && !blockedPositions.empty();
 		{
@@ -3304,8 +3346,11 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			request.sequence = validateReturn ? 1 : 0;
 			request.from = routeStart;
 			request.to = routeDestination;
-			request.walkingOnly = !validateReturn && !inTransit;
+			request.walkingOnly = search.retryingBlockedWalk || (!validateReturn && !inTransit);
 			request.preferSafeWalking = validateReturn || playerBotNavigationDistance(routeStart, routeDestination) <= 128;
+			if (avoidBlockers && request.walkingOnly) {
+				request.blockedPositions = blockedPositions;
+			}
 			PlayerBotHuntRouteTiming timing;
 			PlayerBotNavigationRoutePlan walking;
 			std::optional<PlayerBotNavigationRoutePlan> planned;
@@ -3366,15 +3411,42 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 					if (!avoidBlockers || !crossesBlocker(preflight.steps) ||
 					    rerouteValidatedPaidApproach(*player, preflight, blockedPositions)) {
 						search.outboundNpcId = npcId;
+					} else if (!search.retryingBlockedWalk && PlayerBotPlanningPool::instance().enabled() &&
+					           !hasHouseAccess(*player)) {
+						search.retryingBlockedWalk = true;
+						search.work.reset();
+						search.outboundOffers.clear();
+						retainPatrolSearch = true;
+						schedule(routeSearchContinuationInterval);
+						return;
 					} else {
 						preflightSource = "blocked_position_walk";
 						preflight = planCompleteNavigationRoute(*player, routeStart, routeDestination, blockedPositions);
 						search.outboundOffers.clear();
 					}
 				} else if (avoidBlockers && paid == preflight.steps.end() && crossesBlocker(preflight.steps)) {
+					if (!search.retryingBlockedWalk && PlayerBotPlanningPool::instance().enabled() &&
+					    !hasHouseAccess(*player)) {
+						search.retryingBlockedWalk = true;
+						search.work.reset();
+						retainPatrolSearch = true;
+						schedule(routeSearchContinuationInterval);
+						return;
+					}
 					// The engine's walk crosses a known blocker; replan it around them.
 					preflightSource = "blocked_position_walk";
 					preflight = planCompleteNavigationRoute(*player, routeStart, routeDestination, blockedPositions);
+				}
+				if (avoidBlockers && request.walkingOnly && std::strcmp(preflightSource, "route_engine") == 0 &&
+				    preflight.metrics.result == PlayerBotNavigationResult::NodeLimit) {
+					// The engine searches the whole map, so a blocked patrol point exhausts it
+					// and looks unproven, which ends the hunt. Being blocked only skips the point.
+					preflightSource = "blocked_position_walk";
+					if (preflight.metrics.sealedByBlockers) {
+						preflight.metrics.result = PlayerBotNavigationResult::Unreachable;
+					} else {
+						preflight = planCompleteNavigationRoute(*player, routeStart, routeDestination, blockedPositions);
+					}
 				}
 			}
 		}

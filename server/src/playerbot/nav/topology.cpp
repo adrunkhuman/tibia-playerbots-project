@@ -922,7 +922,8 @@ std::optional<PlayerBotTopologyRoute> PlayerBotTopology::route(
 	};
 
 	const bool cacheEligible = !hasBlocked && expandedNodes == nullptr &&
-	    (!costPolicy || (coarseDanger && !coarseDanger->dynamicDanger && coarseDanger->cacheIdentity() != 0));
+	    (!costPolicy || (coarseDanger && coarseDanger->cacheIdentity() != 0 &&
+	                     (!coarseDanger->dynamicDanger || coarseDanger->dynamicIdentity != 0)));
 	RouteCacheKey cacheKey{};
 	if (cacheEligible) {
 		if (routeCacheShovelVersion_ != shovelVersion_) {
@@ -937,6 +938,7 @@ std::optional<PlayerBotTopologyRoute> PlayerBotTopology::route(
 		if (costPolicy && coarseDanger) {
 			cacheKey.dangerIdentity = coarseDanger->cacheIdentity();
 			cacheKey.dangerVersion = coarseDanger->cacheVersion();
+			cacheKey.dynamicIdentity = coarseDanger->dynamicIdentity;
 			cacheKey.topologyExposureMs = costPolicy->topologyExposureMs;
 			std::memcpy(&cacheKey.riskCostBits, &costPolicy->risk.healthLossCost, sizeof(uint64_t));
 		}
@@ -1060,14 +1062,14 @@ std::optional<PlayerBotTopologyRoute> PlayerBotTopology::route(
 	}
 	if (seen[destinationNode] != stamp || !hasFirstPortal[destinationNode]) {
 		if (cacheEligible) {
-			if (routeCache_.size() >= 4096) routeCache_.clear();
+			if (routeCache_.size() >= 16384) routeCache_.clear();
 			routeCache_.emplace(cacheKey, CachedRouteValue{false, {}, 0, 0});
 		}
 		return std::nullopt;
 	}
 	const PlayerBotTopologyPortal& portal = firstPortals[destinationNode];
 	if (cacheEligible) {
-		if (routeCache_.size() >= 4096) routeCache_.clear();
+		if (routeCache_.size() >= 16384) routeCache_.clear();
 		routeCache_.emplace(cacheKey, CachedRouteValue{true, portal, dangerCosts[destinationNode], maximumDangers[destinationNode]});
 	}
 	const double destinationDanger = costPolicy ? costPolicy->dangerAt(destination) : 0;

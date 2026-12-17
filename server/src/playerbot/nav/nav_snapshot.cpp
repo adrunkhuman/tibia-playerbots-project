@@ -11,7 +11,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <limits>
+#include <mutex>
 
 namespace playerbot {
 
@@ -187,6 +189,52 @@ namespace {
 		outTile.flags = flags;
 	}
 
+	struct NavContentLog {
+		static constexpr size_t MaxEntries = 16384;
+		struct Entry { uint64_t rev; uint64_t tileKey; };
+		std::mutex mutex;
+		uint64_t epoch = std::numeric_limits<uint64_t>::max();
+		uint64_t latestRev = 0;
+		std::deque<Entry> entries;
+
+		void reset(uint64_t newEpoch, uint64_t newRev) {
+			std::lock_guard<std::mutex> lock(mutex);
+			epoch = newEpoch;
+			latestRev = newRev;
+			entries.clear();
+		}
+
+		void record(uint64_t curEpoch, uint64_t newRev, uint64_t tileKey) {
+			std::lock_guard<std::mutex> lock(mutex);
+			if (epoch != curEpoch) {
+				epoch = curEpoch;
+				entries.clear();
+			}
+			latestRev = newRev;
+			entries.push_back({newRev, tileKey});
+			if (entries.size() > MaxEntries) entries.pop_front();
+		}
+
+		template<typename Pred>
+		bool unchanged(uint64_t checkEpoch, uint64_t fromRev, uint64_t toRev, Pred&& containsTile) {
+			if (fromRev == toRev) return true;
+			if (fromRev > toRev) return false;
+			std::lock_guard<std::mutex> lock(mutex);
+			if (epoch != checkEpoch) return false;
+			// No record of the requested range: a rebuild cleared it or it aged out.
+			if (entries.empty() || fromRev < entries.front().rev - 1) return false;
+			for (auto it = entries.rbegin(); it != entries.rend() && it->rev > fromRev; ++it) {
+				if (it->rev <= toRev && containsTile(it->tileKey)) return false;
+			}
+			return true;
+		}
+	};
+
+	NavContentLog& navContentLog() {
+		static NavContentLog log;
+		return log;
+	}
+
 	struct NavSnapshotState {
 		std::shared_ptr<PlayerBotNavSnapshot> live;
 		const Map* map = nullptr;
@@ -285,27 +333,65 @@ void PlayerBotNavSnapshot::rebuildFromMap(const Map& map)
 	});
 	epoch_ = PlayerBotRouteChanges::currentEpoch();
 	revision_ = PlayerBotRouteChanges::currentRevision();
+	++projectileRevision_;
+	++navContentRevision_;
+	navContentLog().reset(epoch_, navContentRevision_);
 }
 
 void PlayerBotNavSnapshot::refreshTileFromMap(const Map& map, const Position& pos)
 {
 	PlayerBotRouteChanges::IgnoreReads ignoreReads;
+	const PlayerBotNavTileExtra* oldExtra = nullptr;
+	const PlayerBotNavTile* oldTile = tile(pos.x, pos.y, pos.z, nullptr, &oldExtra);
+	const PlayerBotNavTile oldVal = oldTile ? *oldTile : PlayerBotNavTile{};
+	const bool hadOldExtra = oldExtra != nullptr;
+	const PlayerBotNavTileExtra oldExtraVal = oldExtra ? *oldExtra : PlayerBotNavTileExtra{};
+	const bool oldProj = oldTile && (oldTile->flags & NAV_TILE_BLOCK_PROJECTILE) != 0;
+	const uint16_t oldShovel = oldExtra ? oldExtra->shovelItemId : 0;
 	const Tile* liveTile = map.getTile(pos);
 	PlayerBotNavTile encoded;
 	std::optional<PlayerBotNavTileExtra> extra;
 	encodeLiveTile(liveTile, encoded, extra);
-	setTileCow(pos.x, pos.y, pos.z, encoded, extra);
+	const bool newProj = (encoded.flags & NAV_TILE_BLOCK_PROJECTILE) != 0;
+	const uint16_t newShovel = extra ? extra->shovelItemId : 0;
+	if (oldProj != newProj) ++projectileRevision_;
+	const bool changed = (encoded != oldVal) || (extra.has_value() != hadOldExtra) ||
+	                     (extra.has_value() && *extra != oldExtraVal);
+	if (changed) {
+		++navContentRevision_;
+		navContentLog().record(epoch_, navContentRevision_, packTile(pos.x, pos.y, pos.z));
+		setTileCow(pos.x, pos.y, pos.z, encoded, extra);
+	}
 
 	// Changing a tile can alter floorchange-down resolution on the tile directly above.
-	if (pos.z > 0) {
+	if (changed && pos.z > 0) {
 		const Position above(pos.x, pos.y, pos.z - 1);
 		if (const Tile* aboveTile = map.getTile(above); aboveTile && aboveTile->hasFlag(TILESTATE_FLOORCHANGE)) {
+			const PlayerBotNavTileExtra* oldAboveExtra = nullptr;
+			const PlayerBotNavTile* oldAboveTile = tile(above.x, above.y, above.z, nullptr, &oldAboveExtra);
+			const PlayerBotNavTile oldAboveVal = oldAboveTile ? *oldAboveTile : PlayerBotNavTile{};
+			const bool hadOldAboveExtra = oldAboveExtra != nullptr;
+			const PlayerBotNavTileExtra oldAboveExtraVal = oldAboveExtra ? *oldAboveExtra : PlayerBotNavTileExtra{};
 			PlayerBotNavTile aboveEncoded;
 			std::optional<PlayerBotNavTileExtra> aboveExtra;
 			encodeLiveTile(aboveTile, aboveEncoded, aboveExtra);
-			setTileCow(above.x, above.y, above.z, aboveEncoded, aboveExtra);
+			const bool aboveChanged = (aboveEncoded != oldAboveVal) ||
+			                          (aboveExtra.has_value() != hadOldAboveExtra) ||
+			                          (aboveExtra.has_value() && *aboveExtra != oldAboveExtraVal);
+			if (aboveChanged) {
+				++navContentRevision_;
+				navContentLog().record(epoch_, navContentRevision_, packTile(above.x, above.y, above.z));
+				setTileCow(above.x, above.y, above.z, aboveEncoded, aboveExtra);
+			}
 		}
 	}
+}
+
+bool PlayerBotNavSnapshot::tilesUnchangedSinceContentRev(uint64_t epoch, uint64_t fromContentRev, uint64_t toContentRev,
+                                                         const PlayerBotRouteChanges::TileSet& watched)
+{
+	return navContentLog().unchanged(epoch, fromContentRev, toContentRev,
+	                                 [&watched](uint64_t tk) { return watched.count(tk); });
 }
 
 std::shared_ptr<const PlayerBotNavSnapshot> PlayerBotNavSnapshot::current(const Map& map)

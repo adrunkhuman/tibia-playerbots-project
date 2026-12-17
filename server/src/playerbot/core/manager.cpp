@@ -94,6 +94,23 @@ namespace playerbot {
 		       std::strcmp(event, "spell_trainer_discovered") == 0;
 	}
 
+	// Guards the event sequence and compact-mode buffer so line order matches sequence order.
+	std::mutex eventOutputMutex;
+	std::string compactEventBuffer;
+
+	void flushCompactEventsLocked()
+	{
+		if (compactEventBuffer.empty()) return;
+		std::cout << compactEventBuffer << std::flush;
+		compactEventBuffer.clear();
+	}
+
+	void flushPlayerbotEvents()
+	{
+		std::lock_guard<std::mutex> lock(eventOutputMutex);
+		flushCompactEventsLocked();
+	}
+
 	void emitPlayerbotEvent(const std::string& playerName, uint32_t playerGuid, const std::string& controllerId,
 	                        const char* event, const Position& position, const std::string& fields)
 	{
@@ -105,34 +122,47 @@ namespace playerbot {
 				std::chrono::system_clock::now().time_since_epoch()).count();
 			return id.str();
 		}();
-		static std::mutex outputMutex;
+		static const std::string runIdJson = jsonString(serverRunId);
 		static uint64_t sequence = 0;
-		static std::string compactBuffer;
-		std::lock_guard<std::mutex> lock(outputMutex);
-		std::ostringstream output;
-		output << "{\"schema\":1,\"ts\":" << jsonString(utcTimestamp())
-		       << ",\"component\":\"playerbot\",\"event\":" << jsonString(event)
-		       << ",\"server_run_id\":" << jsonString(serverRunId)
-		       << ",\"controller_id\":" << (controllerId.empty() ? "null" : jsonString(controllerId))
-		       << ",\"sequence\":" << ++sequence
-		       << ",\"bot\":" << jsonString(playerName)
-		       << ",\"player_id\":" << playerGuid
-		       << ",\"position\":{\"x\":" << position.x << ",\"y\":" << position.y
-		       << ",\"z\":" << static_cast<uint16_t>(position.z) << '}';
+		std::lock_guard<std::mutex> lock(eventOutputMutex);
+
+		std::string line;
+		line.reserve(256 + fields.size());
+		line += "{\"schema\":1,\"ts\":";
+		line += jsonString(utcTimestamp());
+		line += ",\"component\":\"playerbot\",\"event\":";
+		line += jsonString(event);
+		line += ",\"server_run_id\":";
+		line += runIdJson;
+		line += ",\"controller_id\":";
+		line += controllerId.empty() ? "null" : jsonString(controllerId);
+		line += ",\"sequence\":";
+		line += std::to_string(++sequence);
+		line += ",\"bot\":";
+		line += jsonString(playerName);
+		line += ",\"player_id\":";
+		line += std::to_string(playerGuid);
+		line += ",\"position\":{\"x\":";
+		line += std::to_string(position.x);
+		line += ",\"y\":";
+		line += std::to_string(position.y);
+		line += ",\"z\":";
+		line += std::to_string(static_cast<uint16_t>(position.z));
+		line += '}';
 		if (!fields.empty()) {
-			output << ',' << fields;
+			line += ',';
+			line += fields;
 		}
-		output << "}\n";
-		if (compact) {
-			compactBuffer += output.str();
-			const bool urgent = std::strcmp(event, "lifecycle") == 0 || std::strcmp(event, "summary") == 0;
-			if (urgent || compactBuffer.size() >= 16384) {
-				std::cout << compactBuffer << std::flush;
-				compactBuffer.clear();
-			}
+		line += "}\n";
+		if (!compact) {
+			// Full mode is the evidence stream: an event must be visible once emitted,
+			// because no later event is guaranteed to push it out.
+			std::cout << line << std::flush;
 			return;
 		}
-		std::cout << output.str() << std::flush;
+		compactEventBuffer += line;
+		const bool urgent = std::strcmp(event, "lifecycle") == 0 || std::strcmp(event, "summary") == 0;
+		if (urgent || compactEventBuffer.size() >= 16384) flushCompactEventsLocked();
 	}
 
 PlayerBotManager g_playerBots;
@@ -363,6 +393,7 @@ void PlayerBotManager::shutdown()
 	for (const auto& entry : records) remove(entry.first);
 	PlayerBotPlanningPool::instance().shutdown();
 	PlayerBotNavSnapshot::invalidate();
+	playerbot::flushPlayerbotEvents();
 }
 
 void PlayerBotManager::onPlayerRemoved(const Player& player)

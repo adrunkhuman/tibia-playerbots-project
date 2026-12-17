@@ -195,6 +195,10 @@ class PlayerBotDepotWorkflow
 		PlayerBotDepotSnapshot snapshot() const;
 		PlayerBotDepotCommand advance(const PlayerBotDepotObservation& observation, uint32_t routeBudget,
 		                              uint32_t maximumDiscoveryAttempts, GameClock::duration suppression);
+		// A failure seen while creatures blocked the way proves nothing about the
+		// depots. Keeps retrying while they do, then grants one clean discovery
+		// before the caller may treat the failure as final.
+		bool retryBlockedFailure(bool blockersActive);
 		// Shared blocker waits and rejection bound for the selected approach.
 		PlayerBotApproach& approach() { return selectedApproach; }
 
@@ -224,6 +228,7 @@ class PlayerBotDepotWorkflow
 		};
 		std::optional<UnsafeCandidate> riskFallback;
 		bool validatingRiskFallback = false;
+		bool failedWhileBlocked = false;
 		bool scanHasLocalDepot = false;
 		bool scanOriginIsolated = false;
 		size_t nextCandidateOffset = 0;

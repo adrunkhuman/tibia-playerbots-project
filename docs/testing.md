@@ -247,7 +247,7 @@ For a normal-stack observation, shorten hunts only when useful, recreate the ser
 SIMULATION_SPEED=0 docker compose -f server/compose.yaml up --detach
 ```
 
-Everything a player could observe as elapsed time follows the game clock: `OTSYS_TIME()`, scheduler delays, persisted login, skull and house timestamps, Lua `os.time()`/`os.date()`, playerbot cooldowns and timeouts, and the telemetry `ts` field. CPU measurements (`*_us` telemetry, planning slices) stay on wall time. In unbounded mode, game time only advances to the next scheduled event, so a synchronous task takes no game time.
+Everything a player could observe as elapsed time follows the game clock: `OTSYS_TIME()`, scheduler delays, persisted login, skull and house timestamps, Lua `os.time()`/`os.date()`, playerbot cooldowns and timeouts, and the telemetry `ts` field. CPU measurements (`*_us` telemetry, planning slices) stay on wall time. In unbounded mode, game time only advances to the next scheduled event, so a synchronous task takes no game time. Offloaded planning is the exception: while a worker plans, game time may advance by up to 20 ms per additional registered bot, up to 2 s, or 200 ms when transient danger is near. Runs with several bots therefore depend on host speed and are not repeatable step for step.
 
 Limits of accelerated runs:
 

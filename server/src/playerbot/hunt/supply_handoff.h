@@ -91,6 +91,13 @@ class PlayerBotHuntSupplyHandoff
 			return false;
 		}
 
+		// Route searches are deterministic: repeating an exhausted one with the same
+		// budget fails the same way and wastes the retry bound above.
+		uint32_t searchBudgetScale() const
+		{
+			return incompleteAttempts == 0 ? 1 : incompleteAttempts == 1 ? 4 : 10;
+		}
+
 	private:
 		uint32_t incompleteAttempts = 0;
 		PlayerBotGoalReadiness goalReadiness;

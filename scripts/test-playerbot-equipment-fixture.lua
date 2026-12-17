@@ -174,7 +174,7 @@ for _, selectedMode in ipairs({'equipment_buy', 'equipment_buy_resume', 'equipme
     elseif selectedMode:find('equipment_shadow', 1, true) then
         local right = p:getSlotItem(CONST_SLOT_RIGHT)
         scheduled(F.verifyEquipmentShadow, 250, 3, selectedMode, carried, p:getSlotItem(CONST_SLOT_LEFT):getId(),
-            right and right:getId() or 0, p:getSlotItem(CONST_SLOT_ARMOR):getId(), p.position)
+            right and right:getId() or 0, p:getSlotItem(CONST_SLOT_ARMOR):getId())
     else
         scheduled(F.verifyEquipmentPurchase, 500, 3, selectedMode == 'equipment_buy_rejected', resume, 360)
     end

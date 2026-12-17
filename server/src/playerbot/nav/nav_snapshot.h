@@ -42,6 +42,12 @@ struct PlayerBotNavTile {
 	uint16_t groundSpeed = 150;
 	uint16_t doorItemId = 0;
 	uint16_t doorOpenId = 0;
+
+	bool operator==(const PlayerBotNavTile& o) const {
+		return flags == o.flags && groundSpeed == o.groundSpeed &&
+		       doorItemId == o.doorItemId && doorOpenId == o.doorOpenId;
+	}
+	bool operator!=(const PlayerBotNavTile& o) const { return !(*this == o); }
 };
 
 struct PlayerBotNavTileExtra {
@@ -59,6 +65,17 @@ struct PlayerBotNavTileExtra {
 	uint16_t shovelOpenId = 0;
 	uint16_t ladderItemId = 0;
 	uint16_t downUseItemId = 0;
+
+	bool operator==(const PlayerBotNavTileExtra& o) const {
+		return localIndex == o.localIndex && doorMinLevel == o.doorMinLevel &&
+		       doorOtherBlockSolid == o.doorOtherBlockSolid && ignoreBlockItemOk == o.ignoreBlockItemOk &&
+		       hasTeleportDest == o.hasTeleportDest && teleportDest == o.teleportDest &&
+		       hasFloorChangeDest == o.hasFloorChangeDest && floorChangeDest == o.floorChangeDest &&
+		       ropeItemId == o.ropeItemId && shovelItemId == o.shovelItemId &&
+		       shovelClosedId == o.shovelClosedId && shovelOpenId == o.shovelOpenId &&
+		       ladderItemId == o.ladderItemId && downUseItemId == o.downUseItemId;
+	}
+	bool operator!=(const PlayerBotNavTileExtra& o) const { return !(*this == o); }
 };
 
 struct PlayerBotNavActorSnapshot {
@@ -101,6 +118,13 @@ public:
 
 	uint64_t snapshotEpoch() const { return epoch_; }
 	uint64_t snapshotRevision() const { return revision_; }
+	uint64_t projectileRevision() const { return projectileRevision_; }
+	uint64_t navContentRevision() const { return navContentRevision_; }
+
+	// Thread-safe check whether any navigation-relevant tile property changed
+	// on `watched` between `fromContentRev` and `toContentRev` within `epoch`.
+	static bool tilesUnchangedSinceContentRev(uint64_t epoch, uint64_t fromContentRev, uint64_t toContentRev,
+	                                          const PlayerBotRouteChanges::TileSet& watched);
 
 	// Thread-safe read-only queries (optional `watched` records accessed tiles).
 	const PlayerBotNavTile* tile(uint16_t x, uint16_t y, uint8_t z,
@@ -159,6 +183,8 @@ private:
 	std::array<std::shared_ptr<FloorRoot>, MaxLayers> floors_{};
 	uint64_t epoch_ = 0;
 	uint64_t revision_ = 0;
+	uint64_t projectileRevision_ = 0;
+	uint64_t navContentRevision_ = 0;
 };
 
 } // namespace playerbot

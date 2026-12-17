@@ -28,8 +28,12 @@ public:
 
 	// Submit read-only `work` to run on a worker thread, followed by
 	// `onDispatcherComplete` queued back onto g_dispatcher.
+	// At SIMULATION_SPEED=0, game time may run up to `maximumOverlapMs` ahead while
+	// the job is in flight so other bots can act. The allowance scales with the
+	// roster: a lone bot gets none, which keeps its planning instant in game time
+	// and single-bot fixtures deterministic.
 	// Returns false if the pool is disabled, full, or shutting down.
-	bool submit(int64_t barrierGameMs, std::function<void()> work, std::function<void()> onDispatcherComplete);
+	bool submit(uint32_t maximumOverlapMs, std::function<void()> work, std::function<void()> onDispatcherComplete);
 
 	// Stop accepting jobs and join all worker threads. Call before g_dispatcher.shutdown().
 	void shutdown();

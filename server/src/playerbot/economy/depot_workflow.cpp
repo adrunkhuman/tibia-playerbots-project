@@ -17,6 +17,7 @@ void PlayerBotDepotWorkflow::reset()
 	routeCandidate.reset();
 	riskFallback.reset();
 	validatingRiskFallback = false;
+	failedWhileBlocked = false;
 	scanHasLocalDepot = false;
 	scanOriginIsolated = false;
 	nextCandidateOffset = 0;
@@ -25,6 +26,14 @@ void PlayerBotDepotWorkflow::reset()
 	standableCandidates = 0;
 	suppressedApproaches = 0;
 	unsafeRouteCandidates = 0;
+}
+
+bool PlayerBotDepotWorkflow::retryBlockedFailure(bool blockersActive)
+{
+	if (blockersActive) return failedWhileBlocked = true;
+	if (!failedWhileBlocked) return false;
+	reset();
+	return true;
 }
 
 void PlayerBotDepotWorkflow::clearDiscovery()
