@@ -138,7 +138,9 @@ def read_snapshot(use_sudo: bool) -> dict:
                 deaths += 1
             elif st in ("stopped", "failed", "error"):
                 stopped.append((bot, str(ev.get("reason") or "")))
-        elif ename == "combat" and ev.get("result") == "killed":
+        elif ename == "terminal" and ev.get("reason") != "controlled_player_dead":  # deaths recover
+            stopped.append((bot, str(ev.get("reason") or "")))
+        elif ename == "target_changed" and ev.get("reason") == "target_defeated":
             kills += 1
         elif ename == "progression" and ev.get("kind") == "level_up":
             level_ups += 1
