@@ -209,5 +209,15 @@ int main()
 	}
 	assert(command.type == PlayerBotDepotCommandType::Fail);
 	assert(command.snapshot.originIsolated && command.snapshot.candidateCount == 0);
+
+	// A clean failure is final at once.
+	assert(!isolated.retryBlockedFailure(false));
+	// A failure seen behind blockers retries while they last, then earns one
+	// clean discovery; failing that is final.
+	assert(isolated.retryBlockedFailure(true));
+	assert(isolated.retryBlockedFailure(true));
+	assert(isolated.retryBlockedFailure(false));
+	assert(isolated.advance({}, 2, 4, std::chrono::seconds(2)).type == PlayerBotDepotCommandType::Scan);
+	assert(!isolated.retryBlockedFailure(false));
 	std::cout << "depot workflow regression tests passed\n";
 }

@@ -2996,16 +2996,16 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 		                     command.snapshot.standableCandidates == 0 ? "no_standable_approach" : "no_reachable_locker";
 		// Temporary blocker recovery remains in this episode, rather than
 		// emitting a new failure/start pair on every retry.
-		const bool finalFailure = sellLootPlan || navigationRuntime.activeBlockedPositions(now).empty();
+		const bool finalFailure = sellLootPlan ||
+		    !depotWorkflow.retryBlockedFailure(!navigationRuntime.activeBlockedPositions(now).empty());
 		emitDepotDiscovery(finalFailure ? DepotTelemetry::Result::Failed : DepotTelemetry::Result::Progress,
 		                   currentPosition, reason);
 		if (finalFailure) logActionFailure("depot_discover", reason, currentPosition);
 		else telemetry.recordActionFailure();
 		if (sellLootPlan) {
 			deferSellLoot(player, currentPosition, reason);
-		} else if (!navigationRuntime.activeBlockedPositions(now).empty()) {
+		} else if (!finalFailure) {
 			// A temporarily suppressed blocker can make every approach unreachable.
-			// Retry discovery while the shared suppression remains active.
 			schedule(blockedRouteRetryInterval);
 		} else {
 			stop("depot_unavailable", currentPosition);

@@ -903,7 +903,9 @@ void routeSelectionContracts()
 		for (int yield = 0; yield < 100; ++yield) assert(!exhausted.noProgress(PlayerBotHuntRouteOutcome::Pending, changing));
 		++changing.funds; ++changing.stockKey; ++changing.health;
 		exhausted.blocked({PlayerBotReadiness::Pending, std::nullopt}, changing);
+		const uint32_t budgetScale = exhausted.searchBudgetScale();
 		assert(exhausted.noProgress(PlayerBotHuntRouteOutcome::Incomplete, changing) == (attempt == 3));
+		assert(exhausted.searchBudgetScale() > budgetScale || attempt == 3);
 	}
 	exhausted.selected();
 	assert(!exhausted.noProgress(PlayerBotHuntRouteOutcome::Incomplete, changing));

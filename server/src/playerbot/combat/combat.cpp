@@ -2389,6 +2389,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 		timing.mark(PlayerBotHuntSlicePart::RouteChecks);
 		auto request = huntCoordinator.nextRouteRequest();
 		if (!request) { sliceResult = "route_request_missing"; return false; }
+		request->searchBudgetScale = huntSupplyHandoff.searchBudgetScale();
 		huntRouteRetention.begin(request->planningPass, request->scoringRevision);
 		if (request->stage == PlayerBotHuntRouteStage::Outbound) {
 			auto& retained = huntRouteRetention.outbound(request->sequence);
@@ -3138,7 +3139,8 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		if (failure.routeUnavailable && failure.plan.attempted) huntReturnCoverage.invalidate();
 		if (fixtureDriver.navigationRecovery(failure.routeUnavailable).pause) navigationRuntime.clearBlockedPositions();
 		const bool provedTopologyUnreachable = failure.routeUnavailable && failure.plan.attempted &&
-		    failure.plan.result == PlayerBotNavigationResult::Unreachable && failure.plan.expandedNodes == 0;
+		    failure.plan.result == PlayerBotNavigationResult::Unreachable && failure.plan.expandedNodes == 0 &&
+		    !failure.plan.sealedByBlockers;
 		const PlayerBotHuntPatrolOutcome recovery = huntCoordinator.observeHuntPatrolNavigation(failure, now,
 			maximumRepeatedNavigationStepFailures,
 			(failure.routeUnsafe || provedTopologyUnreachable) ? 1 : maximumPatrolRouteFailures);
@@ -3326,9 +3328,9 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 		// Evidence for a rejected preflight: which search ran, and its walking alternative.
 		const char* preflightSource = "route_engine";
 		std::optional<PlayerBotNavigationPlanMetrics> walkingMetrics;
-		// The sliced engine proves the itinerary but has no blocked-position input.
-		// Known blockers apply to the executable walk instead, so a blocked tile
-		// near a boat never turns a paid route into a walking-only one.
+		// Known blockers reach the engine only for walking-only requests. Otherwise they
+		// apply to the executable walk, so a blocked tile near a boat never turns a paid
+		// route into a walking-only one.
 		const std::set<Position>& blockedPositions = huntPatrolPreflightBlockedPositions;
 		const bool avoidBlockers = !validateReturn && !blockedPositions.empty();
 		{
@@ -3344,8 +3346,11 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			request.sequence = validateReturn ? 1 : 0;
 			request.from = routeStart;
 			request.to = routeDestination;
-			request.walkingOnly = !validateReturn && !inTransit;
+			request.walkingOnly = search.retryingBlockedWalk || (!validateReturn && !inTransit);
 			request.preferSafeWalking = validateReturn || playerBotNavigationDistance(routeStart, routeDestination) <= 128;
+			if (avoidBlockers && request.walkingOnly) {
+				request.blockedPositions = blockedPositions;
+			}
 			PlayerBotHuntRouteTiming timing;
 			PlayerBotNavigationRoutePlan walking;
 			std::optional<PlayerBotNavigationRoutePlan> planned;
@@ -3406,15 +3411,42 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 					if (!avoidBlockers || !crossesBlocker(preflight.steps) ||
 					    rerouteValidatedPaidApproach(*player, preflight, blockedPositions)) {
 						search.outboundNpcId = npcId;
+					} else if (!search.retryingBlockedWalk && PlayerBotPlanningPool::instance().enabled() &&
+					           !hasHouseAccess(*player)) {
+						search.retryingBlockedWalk = true;
+						search.work.reset();
+						search.outboundOffers.clear();
+						retainPatrolSearch = true;
+						schedule(routeSearchContinuationInterval);
+						return;
 					} else {
 						preflightSource = "blocked_position_walk";
 						preflight = planCompleteNavigationRoute(*player, routeStart, routeDestination, blockedPositions);
 						search.outboundOffers.clear();
 					}
 				} else if (avoidBlockers && paid == preflight.steps.end() && crossesBlocker(preflight.steps)) {
+					if (!search.retryingBlockedWalk && PlayerBotPlanningPool::instance().enabled() &&
+					    !hasHouseAccess(*player)) {
+						search.retryingBlockedWalk = true;
+						search.work.reset();
+						retainPatrolSearch = true;
+						schedule(routeSearchContinuationInterval);
+						return;
+					}
 					// The engine's walk crosses a known blocker; replan it around them.
 					preflightSource = "blocked_position_walk";
 					preflight = planCompleteNavigationRoute(*player, routeStart, routeDestination, blockedPositions);
+				}
+				if (avoidBlockers && request.walkingOnly && std::strcmp(preflightSource, "route_engine") == 0 &&
+				    preflight.metrics.result == PlayerBotNavigationResult::NodeLimit) {
+					// The engine searches the whole map, so a blocked patrol point exhausts it
+					// and looks unproven, which ends the hunt. Being blocked only skips the point.
+					preflightSource = "blocked_position_walk";
+					if (preflight.metrics.sealedByBlockers) {
+						preflight.metrics.result = PlayerBotNavigationResult::Unreachable;
+					} else {
+						preflight = planCompleteNavigationRoute(*player, routeStart, routeDestination, blockedPositions);
+					}
 				}
 			}
 		}
