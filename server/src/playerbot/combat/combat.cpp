@@ -354,42 +354,55 @@ PlayerBotSurvivalSnapshot PlayerBotController::survivalSnapshot(const Player& pl
 	snapshot.level = player.getLevel();
 	snapshot.magicLevel = player.getBaseMagicLevel();
 	snapshot.potionItemId = recoveryPotionItemId(player.getVocationId());
-	snapshot.potionCount = inventoryPolicy.inventoryItemCount(player, snapshot.potionItemId);
 	snapshot.manaPotionItemId = playerBotManaPotionItemId;
-	snapshot.manaPotionCount = inventoryPolicy.inventoryItemCount(player, snapshot.manaPotionItemId);
-	snapshot.foodInventoryCount = inventoryPolicy.foodInventory(player).count;
-	if (const uint16_t pendingFoodId = survivalRuntime.pendingFoodItemId()) {
-		snapshot.pendingFoodCount = inventoryPolicy.inventoryItemCount(player, pendingFoodId);
-	}
+	const uint16_t pendingFoodId = survivalRuntime.pendingFoodItemId();
 	if (Condition* condition = player.getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT, 0)) {
 		snapshot.foodTicks = condition->getTicks();
 	}
 	Item* carriedFood = nullptr;
 	Item* edibleFood = nullptr;
-	std::function<void(Item*)> findFood = [&](Item* item) {
-		if (!item || edibleFood) return;
+	uint32_t carriedFoodCount = 0;
+	uint32_t edibleFoodCount = 0;
+	uint64_t foodTotalCount = 0;
+	// Single-pass inventory walk for potions, food totals, and edible food selection.
+	std::vector<Container*> containerStack;
+	containerStack.reserve(8);
+	auto inspectItem = [&](Item* item) {
+		if (!item) return;
 		const uint16_t id = item->getID();
+		const uint32_t itemCount = Item::countByType(item, -1);
+		if (id == snapshot.potionItemId) snapshot.potionCount += itemCount;
+		if (id == snapshot.manaPotionItemId) snapshot.manaPotionCount += itemCount;
+		if (pendingFoodId != 0 && id == pendingFoodId) snapshot.pendingFoodCount += itemCount;
 		if (PlayerBotInventoryPolicy::isFoodItem(id)) {
+			foodTotalCount += item->getItemCount();
 			if (!carriedFood) carriedFood = item;
-			if (playerbot::canEatFood(snapshot.foodTicks, id)) {
+			if (id == carriedFood->getID()) carriedFoodCount += itemCount;
+			if (!edibleFood && playerbot::canEatFood(snapshot.foodTicks, id)) {
 				edibleFood = item;
-				return;
 			}
+			if (edibleFood && id == edibleFood->getID()) edibleFoodCount += itemCount;
 		}
 		if (Container* container = item->getContainer()) {
-			for (Item* child : container->getItemList()) {
-				findFood(child);
-				if (edibleFood) return;
-			}
+			containerStack.push_back(container);
 		}
 	};
-	for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST && !edibleFood; ++slot) {
-		findFood(player.getInventoryItem(static_cast<slots_t>(slot)));
+	for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST; ++slot) {
+		inspectItem(player.getInventoryItem(static_cast<slots_t>(slot)));
+		while (!containerStack.empty()) {
+			Container* c = containerStack.back();
+			containerStack.pop_back();
+			for (Item* child : c->getItemList()) {
+				inspectItem(child);
+			}
+		}
 	}
+	snapshot.foodInventoryCount = static_cast<uint32_t>(
+	    std::min<uint64_t>(foodTotalCount, std::numeric_limits<uint32_t>::max()));
 	if (Item* food = edibleFood ? edibleFood : carriedFood) {
 		snapshot.foodItemId = food->getID();
 		snapshot.foodClientId = food->getClientID();
-		snapshot.foodCount = inventoryPolicy.inventoryItemCount(player, food->getID());
+		snapshot.foodCount = edibleFood ? edibleFoodCount : carriedFoodCount;
 	}
 	snapshot.canDoAction = player.canDoAction();
 	snapshot.buyingPotions = serviceWorkflow.buyingPotions();
@@ -438,10 +451,26 @@ PlayerBotSurvivalSnapshot PlayerBotController::survivalSnapshot(const Player& pl
 		}
 	}
 	const Monster* monsterTarget = target ? target->getMonster() : nullptr;
-	for (const PlayerBotSpellDescriptor& descriptor : playerBotSpellDescriptors()) {
+	const auto& descriptors = playerBotSpellDescriptors();
+	static const Spells* cachedSpellsPtr = nullptr;
+	static uint64_t cachedSpellGen = std::numeric_limits<uint64_t>::max();
+	static std::vector<InstantSpell*> cachedEngineSpells;
+	const uint64_t currentSpellGen = g_spells ? g_spells->getGeneration() : 0;
+	if (cachedSpellsPtr != g_spells || cachedSpellGen != currentSpellGen ||
+	    cachedEngineSpells.size() != descriptors.size()) {
+		cachedSpellsPtr = g_spells;
+		cachedSpellGen = currentSpellGen;
+		cachedEngineSpells.resize(descriptors.size(), nullptr);
+		for (size_t i = 0; i < descriptors.size(); ++i) {
+			cachedEngineSpells[i] = g_spells ? g_spells->getInstantSpellByName(descriptors[i].name) : nullptr;
+		}
+	}
+	snapshot.spells.reserve(descriptors.size());
+	for (size_t i = 0; i < descriptors.size(); ++i) {
+		const PlayerBotSpellDescriptor& descriptor = descriptors[i];
 		PlayerBotSurvivalSpellObservation spell;
 		spell.name = descriptor.name;
-		InstantSpell* engineSpell = g_spells ? g_spells->getInstantSpellByName(descriptor.name) : nullptr;
+		InstantSpell* engineSpell = cachedEngineSpells[i];
 		spell.metadataMatches = engineSpell && engineSpell->getWords() == descriptor.words && engineSpell->isLearnable();
 		spell.learned = player.hasLearnedInstantSpell(descriptor.name);
 		if (engineSpell) {

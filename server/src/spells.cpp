@@ -102,6 +102,7 @@ void Spells::clearMaps(bool fromLua)
 {
 	for (auto instant = instants.begin(); instant != instants.end(); ) {
 		if (fromLua == instant->second.fromLua) {
+			++generation;
 			instantsByName.erase(asLowerCaseString(instant->second.getName()));
 			instant = instants.erase(instant);
 		} else {
@@ -153,6 +154,7 @@ bool Spells::registerEvent(Event_ptr event, const pugi::xml_node&)
 		if (!result.second) {
 			std::cout << "[Warning - Spells::registerEvent] Duplicate registered instant spell with words: " << instant->getWords() << std::endl;
 		} else {
+			++generation;
 			instantsByName.emplace(asLowerCaseString(result.first->second.getName()), &result.first->second);
 		}
 		return result.second;
@@ -179,6 +181,7 @@ bool Spells::registerInstantLuaEvent(InstantSpell* event)
 		if (!result.second) {
 			std::cout << "[Warning - Spells::registerInstantLuaEvent] Duplicate registered instant spell with words: " << words << std::endl;
 		} else {
+			++generation;
 			instantsByName.emplace(asLowerCaseString(result.first->second.getName()), &result.first->second);
 		}
 		return result.second;

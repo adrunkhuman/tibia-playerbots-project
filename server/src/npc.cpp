@@ -43,6 +43,7 @@ void Npcs::reload()
 	for (const auto& it : npcs) {
 		it.second->reload();
 	}
+	g_game.bumpNpcGeneration(); // Offers changed in place; cached provider lists are stale.
 }
 
 Npc* Npc::createNpc(const std::string& name)
