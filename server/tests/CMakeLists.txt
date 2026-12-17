@@ -112,6 +112,7 @@ add_contract_test(playerbotraidhazards_contracts EXTRA_ARGS "${SERVER_SRC_DIR}/r
 add_contract_test(playerbotroutecache_contracts)
 add_contract_test(playerbotroutecorridor_contracts)
 add_contract_test(playerbotrouting_contracts)
+add_contract_test(playerbotsealedgoal_contracts)
 add_contract_test(playerbotselllootapproach_contracts)
 add_contract_test(playerbotselllootbasket_contracts)
 add_contract_test(playerbotselllootfilter_contracts)

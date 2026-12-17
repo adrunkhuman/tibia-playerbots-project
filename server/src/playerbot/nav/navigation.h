@@ -361,6 +361,7 @@ struct PlayerBotCoarseDangerCache {
 	const uint64_t* cachedVersions = nullptr;
 	const double* cachedDangers = nullptr;
 	std::function<double(const Position&)> dynamicDanger{};
+	uint64_t dynamicIdentity = 0;
 };
 
 struct PlayerBotNavigationCostPolicy {

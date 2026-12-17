@@ -164,6 +164,16 @@ struct PlayerBotHuntTravelWork {
 	bool walkingOnly = false;
 	bool preferSafeWalking = false;
 
+	// Whole-request off-thread travel solver state (replaces per-connection wakeups).
+	std::shared_ptr<PlayerBotAsyncTravelJob> asyncTravelJob;
+	uint32_t asyncTravelHorizonMs = 150;
+	uint8_t asyncTravelRetries = 0;
+	bool asyncTravelFallback = false;
+
+	~PlayerBotHuntTravelWork() {
+		if (asyncTravelJob) asyncTravelJob->cancelled.store(true, std::memory_order_release);
+	}
+
 	bool sameRequest(const PlayerBotHuntRouteRequest& r, Position from, uint64_t reserve, bool sell,
 	                 const PlayerBotNavigationRiskProfile& risk) const {
 		return pass == r.planningPass && revision == r.scoringRevision && sequence == r.sequence &&
@@ -189,11 +199,21 @@ struct PlayerBotHuntTravelWork {
 		std::map<uint32_t, Position> live;
 		for (const auto& offer : offers) live[std::get<0>(offer)] = std::get<1>(offer);
 		providerValidation.reset(live);
-		states = {source};
-		std::map<Position, size_t> indices{{source, 0}};
-		std::map<uint32_t, size_t> connections;
+		states.clear();
+		states.reserve(offers.size() + 1);
+		states.push_back(source);
+		auto packPosKey = [](const Position& p) -> uint64_t {
+			return (static_cast<uint64_t>(p.z) << 32) | (static_cast<uint64_t>(p.x) << 16) | p.y;
+		};
+		std::unordered_map<uint64_t, size_t> indices;
+		indices.reserve(offers.size() + 1);
+		indices.emplace(packPosKey(source), 0);
+		std::unordered_map<uint32_t, size_t> connections;
+		connections.reserve(offers.size());
 		std::vector<PlayerBotTransportSearch::Offer> graph;
+		graph.reserve(offers.size());
 		std::vector<Position> providerPositions;
+		providerPositions.reserve(offers.size());
 		// Geometry only schedules graph work. Boats and portals can cross the
 		// map instantly, so this estimate must never enter a cost bound.
 		const auto rank = [&](Position p) {
@@ -202,12 +222,15 @@ struct PlayerBotHuntTravelWork {
 		for (const auto& offer : offers) {
 			const auto [npc, position, to, fare, level, premium, dialogue] = offer;
 			(void)level; (void)premium; (void)dialogue;
-			if (!indices.count(to)) { indices[to] = states.size(); states.push_back(to); }
-			if (!connections.count(npc)) {
-				connections[npc] = providers.size(); providers.push_back(npc);
+			const uint64_t toKey = packPosKey(to);
+			auto [toIt, toInserted] = indices.emplace(toKey, states.size());
+			if (toInserted) states.push_back(to);
+			auto [connIt, connInserted] = connections.emplace(npc, providers.size());
+			if (connInserted) {
+				providers.push_back(npc);
 				providerPositions.push_back(position);
 			}
-			graph.push_back({connections.at(npc), indices.at(to), fare, rank(to)});
+			graph.push_back({connIt->second, toIt->second, fare, rank(to)});
 		}
 		std::optional<PlayerBotTransportSearch::Label> incumbent;
 		if (safe(walking, riskProfile)) {
@@ -256,8 +279,7 @@ bool PlayerBotController::huntTravelExitValid(Player& player, const PlayerBotHun
 bool PlayerBotController::huntTravelEvidenceValid(Player& player, const Position& source,
     const Position& destination, PlayerBotHuntTravelEvidence& evidence)
 {
-	const auto combat = equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(player),
-	                                                 PlayerBotEquipmentAdapter::loadout(player));
+	const auto combat = cachedCombatProfile(player);
 	const bool rope = g_game.findItemOfType(&player, ropeItemId, true) != nullptr;
 	const bool shovel = g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr;
 	if (evidence.travelSafetyIdentity != travelSafety.planningIdentity()) return false;
@@ -274,8 +296,7 @@ bool PlayerBotController::huntTravelEvidenceValid(Player& player, const Position
 
 const char* PlayerBotController::trainerTravelExecutionChange(Player& player, PlayerBotHuntTravelEvidence& evidence)
 {
-	const auto combat = equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(player),
-	                                                 PlayerBotEquipmentAdapter::loadout(player));
+	const auto combat = cachedCombatProfile(player);
 	const bool rope = g_game.findItemOfType(&player, ropeItemId, true) != nullptr;
 	const bool shovel = g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr;
 	if (evidence.travelSafetyIdentity != travelSafety.planningIdentity()) return "travel_threat_changed";
@@ -296,8 +317,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 	if (completedEvidence) completedEvidence->reset();
 	const auto began = std::chrono::steady_clock::now();
 	timing.requestSequence = request.sequence;
-	const auto combat = request.combat ? *request.combat : equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(player),
-	                                                 PlayerBotEquipmentAdapter::loadout(player));
+	const auto combat = request.combat ? *request.combat : cachedCombatProfile(player);
 	const bool rope = g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr;
 	const bool shovel = g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr;
 	const uint64_t funds = player.getMoney() + player.getBankBalance();
@@ -356,7 +376,7 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		// Bots with no private travel threats or house access share static
 		// walking/transport caches across identical capability profiles.
 		const std::string obsSafety = travelSafety.safetyIdentity();
-		const bool shareAcrossBots = obsSafety.empty() && !playerHasHouseAccess(player);
+		const bool shareAcrossBots = obsSafety.empty() && !hasHouseAccess(player);
 		w.profile = key.str() + ";safety:" + (shareAcrossBots ? std::string("shared:0") : safetyIdentity + ":" + obsSafety);
 		w.restartBudget = restartBudget;
 		w.riskRevision = riskRevision;
@@ -394,9 +414,11 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		route.metrics.maximumHealthLossPerSecond = refreshed.maximumHealthLossPerSecond;
 		return exposure;
 	};
-	auto retainEvidence = [&](PlayerBotNavigationRoutePlan& route) {
+	auto retainEvidence = [&](PlayerBotNavigationRoutePlan& route,
+	                          const PlayerBotRouteChanges::TileSet* asyncWatched = nullptr) {
 		auto exposure = refreshRoute(route);
 		if (!exposure) return;
+		if (asyncWatched) PlayerBotRouteChanges::absorbTiles(*asyncWatched);
 		auto evidence = std::make_shared<PlayerBotHuntTravelEvidence>();
 		evidence->source = w.source; evidence->destination = w.destination;
 		evidence->actor = w.actor; evidence->topologyGeneration = w.topologyGeneration;
@@ -484,12 +506,277 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 	uint64_t localBudget = localNodesPerTurn;
 	std::optional<PlayerBotAsyncWalkContext> asyncCtx;
 	auto getAsyncCtx = [&]() -> const PlayerBotAsyncWalkContext* {
-		if (!PlayerBotPlanningPool::instance().enabled() || playerHasHouseAccess(player)) return nullptr;
+		if (!PlayerBotPlanningPool::instance().enabled() || hasHouseAccess(player)) return nullptr;
 		if (!asyncCtx) {
 			asyncCtx = buildAsyncWalkContext(player, combat, rope, shovel, riskRevision, travelSafety.dangerField(combat));
 		}
 		return &*asyncCtx;
 	};
+
+	// Whole-request async travel solver: runs walking + full NPC transport search
+	// in a single worker job.
+	if (!w.walkingDone && !w.local && !w.asyncTravelFallback &&
+	    PlayerBotPlanningPool::instance().enabled() && !hasHouseAccess(player)) {
+		auto paidOfferStillValid = [&](const PlayerBotAsyncTravelResult& res,
+		                               const std::vector<OfferFact>& savedOffers,
+		                               const std::vector<OfferFact>& liveOffers) -> bool {
+			if (!res.hasPaid) return true;
+			if (res.paidFirstOfferIndex >= savedOffers.size()) return false;
+			const auto& sel = savedOffers[res.paidFirstOfferIndex];
+			const Position arrival = res.paidFirstLegSteps.empty() ? source : res.paidFirstLegSteps.back().expectedPosition;
+			for (const auto& live : liveOffers) {
+				if (std::get<0>(live) == std::get<0>(sel) &&
+				    std::get<2>(live) == std::get<2>(sel) &&
+				    std::get<3>(live) == std::get<3>(sel) &&
+				    std::get<4>(live) == std::get<4>(sel) &&
+				    std::get<5>(live) == std::get<5>(sel) &&
+				    std::get<6>(live) == std::get<6>(sel) &&
+				    Position::areInRange<1, 1, 0>(arrival, std::get<1>(live)) &&
+				    arrival != std::get<1>(live)) {
+					return true;
+				}
+			}
+			return false;
+		};
+
+		auto emitTravelLogs = [&](const std::vector<PlayerBotAsyncTravelConnectionLog>& logs) {
+			for (const auto& log : logs) {
+				std::ostringstream fields;
+				if (log.endpointPeakRejected) {
+					fields << std::setprecision(17) << "\"planning_pass\":" << w.pass << ",\"scoring_revision\":" << w.revision
+					       << ",\"request_sequence\":" << w.sequence << ",\"kind\":\"" << log.kind << "\""
+					       << ",\"from\":{\"x\":" << log.from.x << ",\"y\":" << log.from.y << ",\"z\":" << unsigned(log.from.z) << "}"
+					       << ",\"result\":\"risk_rejected\",\"fallback_reason\":\"endpoint_peak_danger\",\"expanded_nodes\":0"
+					       << ",\"endpoint_minimum_peak\":" << log.endpointMinimumPeak
+					       << ",\"maximum_peak\":" << riskProfile.maximumHealthLossPerSecond
+					       << ",\"requested_target_count\":" << log.requestedTargets.size() << ",\"requested_targets\":[";
+				} else {
+					fields << "\"planning_pass\":" << w.pass << ",\"scoring_revision\":" << w.revision
+					       << ",\"request_sequence\":" << w.sequence << ",\"kind\":\"" << log.kind << "\""
+					       << ",\"from\":{\"x\":" << log.from.x << ",\"y\":" << log.from.y << ",\"z\":" << unsigned(log.from.z) << "}"
+					       << ",\"to\":{\"x\":" << log.to.x << ",\"y\":" << log.to.y << ",\"z\":" << unsigned(log.to.z) << "}"
+					       << ",\"result\":\"" << playerBotNavigationResultName(log.result) << "\""
+					       << ",\"expanded_nodes\":" << log.expanded << ",\"cache_hits\":0"
+					       << ",\"incomplete_reused\":false"
+					       << ",\"unrestricted_fallback\":" << (log.unrestricted ? "true" : "false")
+					       << ",\"alternate_itineraries\":" << log.alternateItineraries
+					       << ",\"corridor_searches\":" << log.corridorSearches
+					       << ",\"corridor_radius\":" << log.corridorRadius
+					       << ",\"heuristic_restarts\":0"
+					       << ",\"elapsed_us\":" << log.elapsedUs
+					       << ",\"fallback_reason\":\"" << log.fallbackReason << "\",\"requested_target_count\":"
+					       << log.requestedTargets.size() << ",\"requested_targets\":[";
+				}
+				for (size_t i = 0; i < log.requestedTargets.size(); ++i) {
+					if (i != 0) fields << ',';
+					fields << "{\"x\":" << log.requestedTargets[i].x << ",\"y\":" << log.requestedTargets[i].y
+					       << ",\"z\":" << unsigned(log.requestedTargets[i].z) << '}';
+				}
+				fields << ']';
+				emit("hunt_route_connection", player.getPosition(), fields.str());
+			}
+		};
+
+		auto finalizeTravelResult = [&](const PlayerBotAsyncTravelResult& res, const std::vector<OfferFact>& offers) -> PlayerBotNavigationRoutePlan {
+			timing.add(res.timing);
+			emitTravelLogs(res.loggedConnections);
+			w.offers = offers;
+			w.walking = res.walking;
+			w.walking.metrics.dangerAware = policy.enabled();
+			if (res.hasPaid) {
+				std::map<uint32_t, Position> live;
+				for (const auto& offer : w.offers) live[std::get<0>(offer)] = std::get<1>(offer);
+				w.providerValidation.reset(live);
+			}
+			if (walkingAlternative) {
+				*walkingAlternative = w.walking;
+				refreshRoute(*walkingAlternative);
+			}
+			PlayerBotNavigationRoutePlan result = w.walking;
+			const double paidCost = playerBotTransportRouteCost(res.paidSeconds, res.paidFare, res.paidDanger, w.sellEconomy);
+			if (res.hasPaid && res.paidFirstOfferIndex < w.offers.size() &&
+			    (!safe(result, riskProfile) || paidCost < cost(result, w.sellEconomy))) {
+				result = {};
+				result.metrics.attempted = true;
+				result.metrics.result = PlayerBotNavigationResult::Reached;
+				result.metrics.expandedNodes = res.npcNodes;
+				result.metrics.steps = res.paidSteps;
+				result.metrics.estimatedTravelSeconds = res.paidSeconds;
+				result.metrics.fare = res.paidFare;
+				result.metrics.dangerCost = res.paidDanger;
+				result.metrics.maximumHealthLossPerSecond = res.paidPeak;
+				result.metrics.dangerAware = policy.enabled();
+				const auto& offer = w.offers.at(res.paidFirstOfferIndex);
+				PlayerBotNavigationStep step;
+				step.action = PlayerBotNavigationAction::NpcTravel;
+				step.npcId = std::get<0>(offer);
+				step.target = std::get<1>(offer);
+				if (const Npc* liveNpc = g_game.getNpcByID(step.npcId); liveNpc && !liveNpc->isRemoved()) {
+					step.target = liveNpc->getPosition();
+				}
+				step.expectedPosition = std::get<2>(offer);
+				step.price = std::get<3>(offer);
+				step.minimumLevel = std::get<4>(offer);
+				step.premium = std::get<5>(offer);
+				step.dialogue = std::get<6>(offer);
+				result.steps = res.paidFirstLegSteps;
+				result.metrics.localDangerCost = res.paidFirstLegDanger;
+				result.metrics.localMaximumHealthLossPerSecond = res.paidFirstLegPeak;
+				result.metrics.firstNpcTravelOffer = PlayerBotNpcTravelOfferIdentity{
+				    step.npcId, step.expectedPosition, step.price, step.minimumLevel, step.premium, step.dialogue};
+				result.steps.push_back(std::move(step));
+			}
+			const bool hasPaidRoute = result.metrics.firstNpcTravelOffer.has_value();
+			if (!hasPaidRoute) {
+				result.metrics.result = playerBotHuntAggregateRouteResult(
+				    result.metrics.result, result.metrics.dangerCost,
+				    result.metrics.maximumHealthLossPerSecond, res.transportIncomplete, riskProfile);
+			}
+			retainEvidence(result, &res.watched);
+			huntTravelWork.reset();
+			return result;
+		};
+
+		auto validateSpecialSteps = [&](const std::deque<PlayerBotNavigationStep>& stepsToCheck) -> bool {
+			const PlayerBotNavigator navigator;
+			Position cursor = source;
+			for (const auto& step : stepsToCheck) {
+				if ((step.action != PlayerBotNavigationAction::Move || step.expectedPosition != step.target) &&
+				    !navigator.validateStep(player, cursor, step, w.blockedPositions)) {
+					return false;
+				}
+				cursor = step.expectedPosition;
+			}
+			return true;
+		};
+
+		// Collect finished whole-travel job.
+		if (w.asyncTravelJob) {
+			if (!w.asyncTravelJob->completed.load(std::memory_order_acquire)) {
+				pendingAsyncWalk = true;
+				asyncWalkFallbackDelayMs = w.asyncTravelHorizonMs;
+				++timing.yields;
+				return std::nullopt;
+			}
+			auto finished = std::move(w.asyncTravelJob);
+			const auto& res = finished->result;
+			const auto liveOffers = offerFacts(player, source, money, w.walkingOnly, unavailableTravelOffers);
+			const auto curNav = PlayerBotNavSnapshot::current(g_game.map);
+			bool valid = !finished->cancelled.load(std::memory_order_acquire) &&
+			             curNav && curNav->snapshotEpoch() == res.snapshotEpoch &&
+			             PlayerBotNavSnapshot::tilesUnchangedSinceContentRev(
+			                 res.snapshotEpoch, res.navContentRevision, curNav->navContentRevision(), res.watched);
+			if (valid && res.hasPaid) {
+				valid = paidOfferStillValid(res, w.offers, liveOffers) && validateSpecialSteps(res.paidFirstLegSteps);
+			}
+			if (valid && res.walking.metrics.result == PlayerBotNavigationResult::Reached) {
+				valid = validateSpecialSteps(res.walking.steps);
+			}
+			if (valid) return finalizeTravelResult(res, w.offers);
+			if (++w.asyncTravelRetries >= 3) {
+				w.asyncTravelFallback = true;
+			}
+		}
+
+		// Submit fresh whole-travel job.
+		if (!w.asyncTravelFallback) {
+			const PlayerBotAsyncWalkContext* ctx = getAsyncCtx();
+			if (ctx) {
+				const auto liveOffers = offerFacts(player, source, money, w.walkingOnly, unavailableTravelOffers);
+				const bool hasDynamic = ctx->danger.dynamicField && !ctx->danger.dynamicField->empty();
+				PlayerBotAsyncTravelRequest tReq;
+				tReq.source = source;
+				tReq.destination = w.destination;
+				tReq.destinations = w.destinations;
+				if (!w.blockedPositions.empty()) {
+					tReq.blockedKeys.reserve(w.blockedPositions.size());
+					for (const Position& p : w.blockedPositions) {
+						tReq.blockedKeys.push_back((static_cast<uint64_t>(p.z) << 32) |
+						                           (static_cast<uint64_t>(p.x) << 16) | p.y);
+					}
+					if (tReq.blockedKeys.size() > 16) std::sort(tReq.blockedKeys.begin(), tReq.blockedKeys.end());
+				}
+				tReq.allowance = playerBotNavigationMaximumExpandedNodes * request.searchBudgetScale;
+				tReq.maxConnectionNodes = playerBotTransportSegmentMaxConnectionNodes;
+				tReq.topologyExposureMs = policy.topologyExposureMs;
+				tReq.risk = riskProfile;
+				tReq.actor = ctx->actor;
+				tReq.nav = ctx->nav;
+				tReq.graph = ctx->graph;
+				tReq.danger = ctx->danger;
+				tReq.riskRevision = riskRevision;
+				tReq.money = money;
+				tReq.sellEconomy = w.sellEconomy;
+				tReq.walkingOnly = w.walkingOnly;
+				tReq.preferSafeWalking = w.preferSafeWalking;
+				static const bool compactLogs = [] {
+					const char* v = std::getenv("PLAYERBOT_LOG_MODE");
+					return v && std::strcmp(v, "compact") == 0;
+				}();
+				tReq.collectConnectionLogs = !compactLogs;
+
+				// Precompute stable adjacent approach tiles per unique travel NPC once.
+				std::unordered_map<uint32_t, std::vector<Position>> approachByNpc;
+				tReq.offers.reserve(liveOffers.size());
+				for (const auto& o : liveOffers) {
+					const uint32_t npcId = std::get<0>(o);
+					const Position& npcPos = std::get<1>(o);
+					auto [apIt, inserted] = approachByNpc.emplace(npcId, std::vector<Position>{});
+					if (inserted) {
+						apIt->second.reserve(8);
+						for (int dx = -1; dx <= 1; ++dx) {
+							for (int dy = -1; dy <= 1; ++dy) {
+								if (!dx && !dy) continue;
+								const Position cand(npcPos.x + dx, npcPos.y + dy, npcPos.z);
+								if (playerBotStableApproachTile(g_game.map.getTile(cand), player)) {
+									apIt->second.push_back(cand);
+								}
+							}
+						}
+					}
+					PlayerBotAsyncTravelOffer to;
+					to.npcId = npcId;
+					to.npcPosition = npcPos;
+					to.destination = std::get<2>(o);
+					to.fare = std::get<3>(o);
+					to.minimumLevel = std::get<4>(o);
+					to.premium = std::get<5>(o);
+					to.dialogue = std::get<6>(o);
+					to.approachTiles = apIt->second;
+					tReq.offers.push_back(std::move(to));
+				}
+
+				auto job = std::make_shared<PlayerBotAsyncTravelJob>();
+				const bool inPz = player.getTile() && player.getTile()->hasFlag(TILESTATE_PROTECTIONZONE);
+				// The field covers raids anywhere on the map; only danger here needs the tight limit.
+				const bool threatened = hasDynamic && ctx->danger.transientDangerAt(player.getPosition()) > 0.0;
+				const uint32_t barrierHorizonMs = inPz ? 2000 : (threatened ? 200 : 1000);
+				const uint32_t fallbackMs = inPz ? 2050 : (threatened ? 200 : 250);
+				std::weak_ptr<PlayerBotController> weakSelf = weak_from_this();
+				if (PlayerBotPlanningPool::instance().submit(
+				        barrierHorizonMs,
+				        [job, request = std::move(tReq)]() mutable {
+					        if (!job->cancelled.load(std::memory_order_acquire)) {
+						        job->result = playerBotRunAsyncTravelSearch(request, &job->cancelled);
+					        }
+				        },
+				        [job, weakSelf]() {
+					        job->completed.store(true, std::memory_order_release);
+					        if (auto self = weakSelf.lock()) self->wakeFromAsyncWork();
+				        })) {
+					w.asyncTravelJob = job;
+					w.asyncTravelHorizonMs = fallbackMs;
+					w.offers = liveOffers;
+					pendingAsyncWalk = true;
+					asyncWalkFallbackDelayMs = fallbackMs;
+					++timing.yields;
+					return std::nullopt;
+				}
+				++timing.yields;
+				return std::nullopt;
+			}
+		}
+	}
 	auto connectionEvent = [&](const char* kind, PlayerBotNavigationResult result) {
 		// Transport searches probe hundreds of arrivals per request; most end in
 		// a graph verdict or cache hit without expanding a tile.
@@ -535,12 +822,23 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		if (!w.local) w.local = std::make_unique<PlayerBotHuntWalkSearch>(source, w.destinations, playerBotNavigationMaximumExpandedNodes, w.blockedPositions);
 		const auto before = w.local->expanded;
 		const PlayerBotAsyncWalkContext* ctx = w.local->hasPendingAsyncJob() ? nullptr : getAsyncCtx();
-		const auto result = w.local->advance(player, policy, rope, shovel, w.profile, riskRevision, timing, localBudget, w.pass, ctx);
+		std::weak_ptr<PlayerBotController> weakSelf = weak_from_this();
+		auto wakeCb = [weakSelf]() {
+			if (auto self = weakSelf.lock()) self->wakeFromAsyncWork();
+		};
+		const auto result = w.local->advance(player, policy, rope, shovel, w.profile, riskRevision, timing, localBudget, w.pass, ctx, std::move(wakeCb));
 		timing.walkingExpandedNodes += w.local->expanded - before;
 		const auto elapsed = std::chrono::steady_clock::now() - began;
 		w.connectionTime += elapsed;
 		timing.walkingTime += elapsed;
-		if (!result) { ++timing.yields; return std::nullopt; }
+		if (!result) {
+			if (w.local->hasPendingAsyncJob()) {
+				pendingAsyncWalk = true;
+				asyncWalkFallbackDelayMs = w.local->pendingAsyncHorizonMs() + 50;
+			}
+			++timing.yields;
+			return std::nullopt;
+		}
 		connectionEvent("walking", *result);
 		w.walking.metrics.result = *result;
 		w.walking.metrics.expandedNodes = w.local->expanded;
@@ -645,11 +943,21 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::advanceHuntTrav
 		{
 			PlayerBotRouteChanges::Scope segmentDependencies(w.localWatch);
 			const PlayerBotAsyncWalkContext* ctx = w.local->hasPendingAsyncJob() ? nullptr : getAsyncCtx();
-			result = w.local->advance(player, policy, rope, shovel, w.profile, riskRevision, timing, localBudget, w.pass, ctx);
+			std::weak_ptr<PlayerBotController> weakSelf = weak_from_this();
+			auto wakeCb = [weakSelf]() {
+				if (auto self = weakSelf.lock()) self->wakeFromAsyncWork();
+			};
+			result = w.local->advance(player, policy, rope, shovel, w.profile, riskRevision, timing, localBudget, w.pass, ctx, std::move(wakeCb));
 		}
 		w.npcNodes += w.local->expanded - before;
 		w.connectionTime += std::chrono::steady_clock::now() - connectionBegan;
-		if (!result) return pending();
+		if (!result) {
+			if (w.local->hasPendingAsyncJob()) {
+				pendingAsyncWalk = true;
+				asyncWalkFallbackDelayMs = w.local->pendingAsyncHorizonMs() + 50;
+			}
+			return pending();
+		}
 		connectionEvent(final ? "transport_destination" : "npc_approach", *result);
 		PlayerBotTransportSegment segment{*result, w.local->seconds, static_cast<uint32_t>(w.local->steps.size()),
 		    w.local->summary.dangerCost, w.local->summary.maximumHealthLossPerSecond};

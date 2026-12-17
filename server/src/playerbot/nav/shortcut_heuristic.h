@@ -122,9 +122,77 @@ class PlayerBotShortcutHeuristic {
 public:
 	static constexpr uint32_t maximumCells = 1024 * 1024;
 
+	struct PrebuiltGrid {
+		Position boundsMin;
+		Position boundsMax;
+		uint32_t minX = 0, minY = 0, width = 0, height = 0, cellSize = 1;
+		std::vector<uint32_t> incomingOffset;
+		std::vector<uint32_t> incomingSources;
+
+		static PrebuiltGrid build(const std::vector<PlayerBotShortcut>& shortcuts,
+		                          Position minimum, Position maximum,
+		                          uint32_t cellLimit = maximumCells) {
+			PrebuiltGrid g;
+			auto include = [&](Position p) {
+				minimum.x = std::min(minimum.x, p.x);
+				minimum.y = std::min(minimum.y, p.y);
+				maximum.x = std::max(maximum.x, p.x);
+				maximum.y = std::max(maximum.y, p.y);
+			};
+			for (const auto& shortcut : shortcuts) {
+				include(shortcut.source);
+				include(shortcut.destination);
+			}
+			g.boundsMin = minimum;
+			g.boundsMax = maximum;
+			g.cellSize = 1;
+			for (;;) {
+				g.minX = minimum.x / g.cellSize;
+				g.minY = minimum.y / g.cellSize;
+				g.width = maximum.x / g.cellSize - g.minX + 1;
+				g.height = maximum.y / g.cellSize - g.minY + 1;
+				if (uint64_t(g.width) * g.height <= cellLimit) break;
+				g.cellSize *= 2;
+			}
+			const size_t totalCells = static_cast<size_t>(g.width) * g.height;
+			g.incomingOffset.assign(totalCells + 1, 0);
+			auto cellOf = [&](Position p) -> uint32_t {
+				const uint32_t x = std::clamp(uint32_t(p.x) / g.cellSize, g.minX, g.minX + g.width - 1) - g.minX;
+				const uint32_t y = std::clamp(uint32_t(p.y) / g.cellSize, g.minY, g.minY + g.height - 1) - g.minY;
+				return y * g.width + x;
+			};
+			for (const auto& shortcut : shortcuts) {
+				const uint32_t from = cellOf(shortcut.source), to = cellOf(shortcut.destination);
+				if (from != to) ++g.incomingOffset[to + 1];
+			}
+			for (size_t i = 0; i < totalCells; ++i) {
+				g.incomingOffset[i + 1] += g.incomingOffset[i];
+			}
+			g.incomingSources.resize(g.incomingOffset[totalCells]);
+			std::vector<uint32_t> cursor = g.incomingOffset;
+			for (const auto& shortcut : shortcuts) {
+				const uint32_t from = cellOf(shortcut.source), to = cellOf(shortcut.destination);
+				if (from != to) g.incomingSources[cursor[to]++] = from;
+			}
+			return g;
+		}
+	};
+
+	PlayerBotShortcutHeuristic(const std::vector<Position>& goals,
+	                           const PrebuiltGrid& grid) {
+		if (goals.empty() || grid.width == 0 || grid.height == 0) return;
+		minX = grid.minX;
+		minY = grid.minY;
+		width = grid.width;
+		height = grid.height;
+		cellSize = grid.cellSize;
+		runBfs(goals, grid.incomingOffset, grid.incomingSources);
+	}
+
 	PlayerBotShortcutHeuristic(const std::vector<Position>& goals,
 	                          const std::vector<PlayerBotShortcut>& shortcuts,
-	                          Position minimum, Position maximum) {
+	                          Position minimum, Position maximum,
+	                          uint32_t cellLimit = maximumCells) {
 		if (goals.empty()) return;
 		auto include = [&](Position p) {
 			minimum.x = std::min(minimum.x, p.x);
@@ -142,42 +210,25 @@ public:
 			minY = minimum.y / cellSize;
 			width = maximum.x / cellSize - minX + 1;
 			height = maximum.y / cellSize - minY + 1;
-			if (uint64_t(width) * height <= maximumCells) break;
+			if (uint64_t(width) * height <= cellLimit) break;
 			cellSize *= 2;
 		}
-		costs.assign(width * height, UINT32_MAX);
-		std::unordered_map<uint32_t, std::vector<uint32_t>> incoming;
+		const size_t totalCells = static_cast<size_t>(width) * height;
+		std::vector<uint32_t> incomingOffset(totalCells + 1, 0);
 		for (const auto& shortcut : shortcuts) {
 			const uint32_t from = node(shortcut.source), to = node(shortcut.destination);
-			if (from != to) incoming[to].push_back(from);
+			if (from != to) ++incomingOffset[to + 1];
 		}
-		// 0-1 BFS; queue entries retain their label so obsolete entries do not
-		// rescan outgoing edges. Distances are stored in units of ten.
-		std::deque<std::pair<uint32_t, uint32_t>> open;
-		for (Position goal : goals) {
-			const uint32_t index = node(goal);
-			if (costs[index] == 0) continue;
-			costs[index] = 0;
-			open.emplace_back(index, 0);
+		for (size_t i = 0; i < totalCells; ++i) {
+			incomingOffset[i + 1] += incomingOffset[i];
 		}
-		while (!open.empty()) {
-			const auto [current, cost] = open.front();
-			open.pop_front();
-			if (cost != costs[current]) continue;
-			auto relax = [&](uint32_t next, uint32_t weight) {
-				if (cost + weight >= costs[next]) return;
-				costs[next] = cost + weight;
-				if (weight == 0) open.emplace_front(next, cost);
-				else open.emplace_back(next, cost + weight);
-			};
-			if (auto it = incoming.find(current); it != incoming.end()) {
-				for (uint32_t source : it->second) relax(source, 0);
-			}
-			const uint32_t x = current % width, y = current / width;
-			const uint32_t xs[] = {x == 0 ? width - 1 : x - 1, x, x + 1 == width ? 0 : x + 1};
-			const uint32_t ys[] = {y == 0 ? height - 1 : y - 1, y, y + 1 == height ? 0 : y + 1};
-			for (uint32_t ny : ys) for (uint32_t nx : xs) relax(ny * width + nx, 1);
+		std::vector<uint32_t> incomingSources(incomingOffset[totalCells]);
+		std::vector<uint32_t> incomingCursor = incomingOffset;
+		for (const auto& shortcut : shortcuts) {
+			const uint32_t from = node(shortcut.source), to = node(shortcut.destination);
+			if (from != to) incomingSources[incomingCursor[to]++] = from;
 		}
+		runBfs(goals, incomingOffset, incomingSources);
 	}
 
 	uint32_t estimate(Position position) const {
@@ -187,6 +238,56 @@ public:
 	uint32_t resolution() const { return cellSize; }
 
 private:
+	void runBfs(const std::vector<Position>& goals,
+	            const std::vector<uint32_t>& incomingOffset,
+	            const std::vector<uint32_t>& incomingSources) {
+		const size_t totalCells = static_cast<size_t>(width) * height;
+		costs.assign(totalCells, UINT32_MAX);
+		// Layered 0-1 BFS: weight-0 shortcut relaxations stay in curLayer at
+		// distance d; weight-1 grid moves go into nextLayer at distance d+1.
+		std::vector<uint32_t> curLayer;
+		std::vector<uint32_t> nextLayer;
+		curLayer.reserve(1024);
+		nextLayer.reserve(1024);
+		for (Position goal : goals) {
+			const uint32_t index = node(goal);
+			if (costs[index] == 0) continue;
+			costs[index] = 0;
+			curLayer.push_back(index);
+		}
+		uint32_t dist = 0;
+		while (!curLayer.empty()) {
+			const uint32_t nextDist = dist + 1;
+			while (!curLayer.empty()) {
+				const uint32_t current = curLayer.back();
+				curLayer.pop_back();
+				if (costs[current] != dist) continue;
+				for (uint32_t edge = incomingOffset[current], end = incomingOffset[current + 1]; edge < end; ++edge) {
+					const uint32_t src = incomingSources[edge];
+					if (dist < costs[src]) {
+						costs[src] = dist;
+						curLayer.push_back(src);
+					}
+				}
+				const uint32_t x = current % width, y = current / width;
+				const uint32_t xs[] = {x == 0 ? width - 1 : x - 1, x, x + 1 == width ? 0 : x + 1};
+				const uint32_t ys[] = {y == 0 ? height - 1 : y - 1, y, y + 1 == height ? 0 : y + 1};
+				for (uint32_t ny : ys) {
+					const uint32_t row = ny * width;
+					for (uint32_t nx : xs) {
+						const uint32_t next = row + nx;
+						if (nextDist < costs[next]) {
+							costs[next] = nextDist;
+							nextLayer.push_back(next);
+						}
+					}
+				}
+			}
+			curLayer.swap(nextLayer);
+			++dist;
+		}
+	}
+
 	uint32_t node(Position p) const {
 		const uint32_t x = std::clamp(uint32_t(p.x) / cellSize, minX, minX + width - 1) - minX;
 		const uint32_t y = std::clamp(uint32_t(p.y) / cellSize, minY, minY + height - 1) - minY;

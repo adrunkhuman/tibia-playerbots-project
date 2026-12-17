@@ -13,6 +13,7 @@
 #include "playerbot/core/controller.h"
 #include "gameclock.h"
 #include "playerbot/core/planning_budget.h"
+#include "playerbot/core/planning_pool.h"
 #include "playerbot/hunt/region_adapter.h"
 #include "playerbot/hunt/trip_timing.h"
 #include "weapons.h"
@@ -601,7 +602,7 @@ std::vector<PlayerBotPreparationOption> PlayerBotController::evaluatePreparation
 		std::deque<PlayerBotNavigationStep> steps;
 		uint64_t nodes = 0;
 		PlayerBotNavigationCostSummary summary;
-		const auto result = navigator.planFrom(player, from, goal, {}, steps, nodes, allowance,
+		const auto result = planLocalSnapshotOrLive(player, from, goal, {}, steps, nodes, allowance,
 		    nullptr, &cost, &summary, false); // Normal stairs, doors, and item-use transitions.
 		proofs.observed(nodes);
 		const Position reached = steps.empty() ? from : steps.back().expectedPosition;
@@ -624,23 +625,27 @@ std::vector<PlayerBotPreparationOption> PlayerBotController::evaluatePreparation
 	// authoritative for use and duration; purchase only one, then observe feed.
 	for (Npc* npc : playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::Shop, position)) {
 		if (!playerBotPreparationProviderInRange(position, npc->getPosition())) continue;
+		uint16_t matchingFoodItem = 0;
 		for (const auto& offer : npc->getShopOffers()) {
 			if (!PlayerBotInventoryPolicy::isFoodItem(offer.itemId) || offer.buyPrice == 0 ||
 			    offer.buyPrice > player.getMoney() + player.getBankBalance() ||
 			    Item::items[offer.itemId].weight > player.getFreeCapacity()) continue;
-			std::vector<Position> approaches;
-			for (int dx = -3; dx <= 3; ++dx) for (int dy = -3; dy <= 3; ++dy) {
-				Position approach(npc->getPosition().x + dx, npc->getPosition().y + dy, npc->getPosition().z);
-				if (playerBotStableApproachTile(g_game.map.getTile(approach), player)) approaches.push_back(approach);
-			}
-			if (approaches.empty()) continue;
-			if (proofs.allowance() == 0) return options;
-			const auto approach = prove(position, PlayerBotNavigationGoal::anyOf(approaches));
-			if (!approach || !prove(*approach, PlayerBotNavigationGoal::exact(*preparationRest))) continue;
-			preparationFoodItem = offer.itemId;
-			preparationFoodProvider = npc->getID();
-			return survivalRuntime.healthPreparations(snapshot, requirement, true, true);
+			matchingFoodItem = offer.itemId;
+			break;
 		}
+		if (matchingFoodItem == 0) continue;
+		std::vector<Position> approaches;
+		for (int dx = -3; dx <= 3; ++dx) for (int dy = -3; dy <= 3; ++dy) {
+			Position approach(npc->getPosition().x + dx, npc->getPosition().y + dy, npc->getPosition().z);
+			if (playerBotStableApproachTile(g_game.map.getTile(approach), player)) approaches.push_back(approach);
+		}
+		if (approaches.empty()) continue;
+		if (proofs.allowance() == 0) return options;
+		const auto approach = prove(position, PlayerBotNavigationGoal::anyOf(approaches));
+		if (!approach || !prove(*approach, PlayerBotNavigationGoal::exact(*preparationRest))) continue;
+		preparationFoodItem = matchingFoodItem;
+		preparationFoodProvider = npc->getID();
+		return survivalRuntime.healthPreparations(snapshot, requirement, true, true);
 	}
 	return options;
 }
@@ -2377,10 +2382,12 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 	};
 	PlayerBotHuntRouteResult routeResult;
 	bool routedThisTurn = false;
-	// At most depot + discovery + final in one turn; never issue two route plans.
-	for (uint32_t step = 0; step < 4; ++step) {
+	const auto routeTurnStart = std::chrono::steady_clock::now();
+	// Process cached route hits in a short wall-time slice instead of imposing
+	// a full 1ms scheduler/navigate cycle per cache hit.
+	for (uint32_t step = 0; step < 32; ++step) {
 		timing.mark(PlayerBotHuntSlicePart::RouteChecks);
-		const auto request = huntCoordinator.nextRouteRequest();
+		auto request = huntCoordinator.nextRouteRequest();
 		if (!request) { sliceResult = "route_request_missing"; return false; }
 		huntRouteRetention.begin(request->planningPass, request->scoringRevision);
 		if (request->stage == PlayerBotHuntRouteStage::Outbound) {
@@ -2415,14 +2422,18 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 				    request->stage == PlayerBotHuntRouteStage::Outbound ? position : request->from, routes,
 				    request->recoveryLoadoutId ? 0 : carriedGoldReserve, false,
 				    nullptr, retained ? &completedEvidence : nullptr);
-				routeTime += std::chrono::steady_clock::now() - routeStarted;
-				routedThisTurn = true;
+				const auto routeNow = std::chrono::steady_clock::now();
+				routeTime += routeNow - routeStarted;
 				if (!pendingPlan) {
+					routedThisTurn = true;
 					sliceResult = "route_pending";
 					// This is computation, not a player action cooldown. The search
 					// already bounds each turn; resume through the dispatcher promptly.
 					if (retryAfter) *retryAfter = std::chrono::milliseconds(1);
 					return false;
+				}
+				if (routeNow - routeTurnStart >= std::chrono::microseconds(500)) {
+					routedThisTurn = true;
 				}
 				const auto& plan = *pendingPlan;
 				observation.reached = plan.metrics.result == PlayerBotNavigationResult::Reached;

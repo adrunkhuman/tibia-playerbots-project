@@ -36,6 +36,7 @@ struct PlayerBotHuntRouteRequest {
 	std::set<Position> blockedPositions;
 	uint32_t recoveryLoadoutId = 0;
 	std::optional<PlayerBotCombatProfile> combat;
+	uint32_t searchBudgetScale = 1; // Multiplies the total node budget, not the per-connection one.
 };
 
 struct PlayerBotHuntSupplyApproaches {

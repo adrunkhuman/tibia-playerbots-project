@@ -69,6 +69,8 @@ class PlayerBotManager
 		void shutdown();
 		void onPlayerRemoved(const Player& player);
 		bool owns(const std::string& name) const;
+		// Registered bots, including any currently dead or resting.
+		size_t rosterSize() const { return records.size(); }
 		bool handleLogControl(Player& sender, const std::string& receiver, const std::string& text);
 		bool announcementsEnabled(uint32_t playerGuid) const;
 		void onDeath(const Player& player, const Creature* killer, const Creature* mostDamageKiller);
