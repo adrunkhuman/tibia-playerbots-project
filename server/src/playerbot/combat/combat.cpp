@@ -2884,6 +2884,7 @@ void PlayerBotController::processTraversal(Player* player, const Position& curre
 			return;
 		}
 		huntRegionReached = true;
+		recoveryProgress.arrived();
 		const PlayerBotHuntPatrolOutcome patrol = huntCoordinator.huntPatrolTarget();
 		emit("hunt_area_entered", currentPosition,
 		     "\"duration_seconds\":" + std::to_string(huntCoordinator.effectiveHuntDurationSeconds()) +

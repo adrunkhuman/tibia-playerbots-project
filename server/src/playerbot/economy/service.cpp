@@ -1167,14 +1167,17 @@ bool PlayerBotController::completeRecoveryAttempt(const Player& player, const Po
 	if (result == PlayerBotRecoveryProgressResult::NotPending) return true;
 	emit("recovery_progress", position, "\"result\":" + jsonString(
 	    result == PlayerBotRecoveryProgressResult::Progress ? "progress" :
-	    result == PlayerBotRecoveryProgressResult::Exhausted ? "exhausted" : "no_progress") +
+	    result == PlayerBotRecoveryProgressResult::Exhausted ? "exhausted" :
+	    result == PlayerBotRecoveryProgressResult::Unreached ? "unreached" : "no_progress") +
 	    ",\"attempts_without_progress\":" + std::to_string(recoveryProgress.failures()) +
 	    ",\"maximum_attempts\":" + std::to_string(PlayerBotRecoveryProgressBudget::maximumAttempts) +
+	    ",\"unreached_attempts\":" + std::to_string(recoveryProgress.unreachedFailures()) +
+	    ",\"maximum_unreached_attempts\":" + std::to_string(PlayerBotRecoveryProgressBudget::maximumUnreachedAttempts) +
 	    ",\"funding_shortfall\":" + (shortfall == INT64_MAX ? "null" : std::to_string(shortfall)) +
 	    ",\"best_funding_shortfall\":" + (recoveryProgress.best() == INT64_MAX ? "null" : std::to_string(recoveryProgress.best())));
 	if (result == PlayerBotRecoveryProgressResult::Progress) preparationBudget.reset();
 	if (result != PlayerBotRecoveryProgressResult::Exhausted) return true;
-	stop("recovery_income_no_progress", position);
+	stop(recoveryProgress.incomeExhausted() ? "recovery_income_no_progress" : "recovery_hunt_unreached", position);
 	return false;
 }
 
