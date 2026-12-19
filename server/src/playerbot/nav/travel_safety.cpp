@@ -327,6 +327,8 @@ bool PlayerBotTravelSafetyCoordinator::process(Player* player, const Position& p
 		withdrawing = false;
 		escapeRoute.clear();
 		if (now >= retryAt) return false;
+		// The deferral consumes the turn, so the ordinary healing pass never runs.
+		if (!host.handleHealingAndAlive(player, position)) return true;
 		host.schedule(host.blockedRetryIntervalMs);
 		return true;
 	}
