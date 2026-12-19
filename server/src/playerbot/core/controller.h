@@ -31,6 +31,7 @@
 #include "playerbot/progression/equipment_adapter.h"
 #include "playerbot/economy/inventory_policy.h"
 #include "playerbot/nav/local_blocker.h"
+#include "playerbot/nav/traffic_awareness.h"
 #include "playerbot/nav/navigation_runtime.h"
 #include "playerbot/economy/sell_loot_filter.h"
 #include "playerbot/nav/topology.h"
@@ -480,6 +481,12 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		std::optional<Position> selectPushDestination(const Player& player, const Creature& blocker,
 		                                              const Position& currentPosition,
 		                                              const std::optional<Position>& nextStep) const;
+		// Passage traffic (#364): wait, proceed or give way when another player
+		// blocks a narrow passage. Both return true when they consumed the turn.
+		bool handlePassageBlocker(Player& player, const Position& currentPosition, const PlayerBotNavigationStep& step,
+		                          const Player& other, PlayerBotNavigationRuntimeOutcome* navigationOutcome);
+		bool processGiveWay(Player& player, const Position& currentPosition, PlayerBotNavigationRuntimeOutcome* navigationOutcome);
+		void finishGiveWay(const Position& currentPosition, const char* reason, bool returnToRoute);
 		PlayerBotNavigationRoutePlan planNavigationRoute(Player& player, const Position& destination,
 		                                                const std::set<Position>& blockedPositions = {},
 		                                                uint64_t maximumExpandedNodes = playerBotNavigationMaximumExpandedNodes,
@@ -980,6 +987,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 			std::string blocker;
 		} lastStepFailure;
 		PlayerBotLocalBlockerPolicy localBlockerPolicy;
+		PlayerBotTrafficAwareness traffic;
 		// Retargets a boarding step whose captain wandered since planning.
 		PlayerBotApproach boardingApproach;
 		uint32_t boardingApproachNpcId = 0;

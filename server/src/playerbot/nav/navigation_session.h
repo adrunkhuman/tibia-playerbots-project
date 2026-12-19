@@ -81,7 +81,10 @@ class PlayerBotNavigationSession
 
 		std::set<Position> activeBlockedPositions(GameClock::time_point now);
 		void suppress(const Position& position, GameClock::time_point expires);
+		void release(const Position& position) { temporarilyBlockedPositions.erase(position); }
 		void clearBlockedPositions() { temporarilyBlockedPositions.clear(); }
+		// Re-baseline the oscillation detector after a deliberate retreat.
+		void resetProgress() { progressTargetSet = false; oscillationCount = 0; }
 
 		std::optional<PlayerBotNavigationOscillation> observeProgress(
 			const Position& currentPosition, const PlayerBotNavigationGoal& goal,
