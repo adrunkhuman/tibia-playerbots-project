@@ -56,6 +56,24 @@ namespace {
 	constexpr Position mutablePortalDestination(32181, 31794, 8);
 	constexpr Position svargrondRecoveryDestination(32232, 31076, 6);
 	constexpr Position svargrondRecoverySuppressedPosition(32250, 31136, 7);
+	// Must match server/tests/playerbot_traffic.lua.
+	constexpr Position passageDeadEnd(60403, 60304, 7);
+	constexpr auto passageDwell = std::chrono::seconds(2);
+	std::vector<Position> passageGoals(PassageFixture fixture, const std::string& bot)
+	{
+		if (fixture == PassageFixture::Jam) {
+			if (bot == "Bot One") return {Position(60400, 60296, 7)};
+			if (bot == "Bot Two") return {passageDeadEnd, Position(60406, 60296, 7)};
+			if (bot == "Bot Three") return {passageDeadEnd, Position(60400, 60298, 7)};
+			if (bot == "Bot Four") return {passageDeadEnd, Position(60406, 60298, 7)};
+		} else if (fixture == PassageFixture::HeadOn) {
+			if (bot == "Bot One") return {Position(60413, 60312, 7)};
+			if (bot == "Bot Two") return {Position(60401, 60312, 7)};
+			if (bot == "Bot Three") return {Position(60400, 60310, 7)};
+			if (bot == "Bot Four") return {Position(60414, 60314, 7)};
+		}
+		return {};
+	}
 	constexpr std::array<Position, 4> fixtureHuntPatrol = {{
 		Position(32084, 32144, 5),
 		Position(32103, 32124, 8),
@@ -141,6 +159,28 @@ std::optional<Position> PlayerBotFixtureDriver::travelSafetyGoal() const
 		return Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y), static_cast<uint8_t>(z));
 	}
 	return std::nullopt;
+}
+
+std::optional<playerbot::PlayerBotFixturePassageStep> PlayerBotFixtureDriver::passageStep(const std::string& botName,
+	const Position& current, GameClock::time_point now)
+{
+	const std::vector<Position> goals = passageGoals(policy.passageFixture, botName);
+	if (goals.empty()) return std::nullopt;
+	const uint32_t count = static_cast<uint32_t>(goals.size());
+	PlayerBotFixturePassageStep step{goals[std::min(passageReached, count - 1)], passageReached, count, false, !passageStarted};
+	passageStarted = true;
+	if (passageReached == count || current != goals[passageReached]) return step;
+	if (!passageArrivedAt) {
+		passageArrivedAt = now;
+		step.reached = passageReached + 1;
+		step.arrived = true;
+	}
+	if (passageReached + 1 == count || now - *passageArrivedAt >= passageDwell) {
+		++passageReached;
+		passageArrivedAt.reset();
+		step.goal = goals[std::min(passageReached, count - 1)];
+	}
+	return step;
 }
 
 Position PlayerBotFixtureDriver::navigationPreflightGoal() const

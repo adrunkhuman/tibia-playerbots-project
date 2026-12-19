@@ -111,6 +111,7 @@ namespace playerbot {
 			void recordPathfinding(std::chrono::microseconds elapsed, bool found);
 			void maybeEmitSummary(const Position& position, const PlayerBotTelemetrySummary& summary);
 			bool terminalLogged() const;
+			uint64_t decisionCount() const { return decisions; }
 			void emitTerminal(const char* reason, const Position& position, const PlayerBotTelemetrySummary& summary);
 
 		private:

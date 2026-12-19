@@ -2948,7 +2948,7 @@ void PlayerBotController::navigate()
 			if (!selectTopLevelGoal(*player, currentPosition, "startup")) {
 				return;
 			}
-		} else if (fixtureDriver.travelSafetyGoal()) {
+		} else if (fixtureDriver.travelSafetyGoal() || fixtureDriver.passageScenario()) {
 			progressionRuntime.enterHunt();
 		} else if (fixtureDriver.startInHunt()) {
 			progressionRuntime.enterHunt();
@@ -2989,6 +2989,17 @@ void PlayerBotController::navigate()
 			},
 		};
 		if (travelSafety.process(player, currentPosition, host)) return;
+	}
+	if (fixtureDriver.passageScenario()) {
+		const auto step = fixtureDriver.passageStep(player->getName(), currentPosition, GameClock::now());
+		if (step && (step->arrived || step->started)) {
+			emit("passage_fixture", currentPosition, "\"reached\":" + std::to_string(step->reached) + ",\"goals\":" +
+			     std::to_string(step->goals) + ",\"decisions\":" + std::to_string(telemetry.decisionCount()));
+		}
+		if (!step || processNavigation(player, currentPosition, PlayerBotNavigationGoal::exact(step->goal), nullptr,
+		                               playerBotNavigationMaximumExpandedNodes, false, true))
+			schedule(navigationInterval);
+		return;
 	}
 	if (const auto goal = fixtureDriver.travelSafetyGoal()) {
 		// Exact cross-floor goals take the topology itinerary, like hunt transit.

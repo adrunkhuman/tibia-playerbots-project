@@ -110,6 +110,7 @@ lua scripts/test-playerbot-depot-fixture.lua
 lua scripts/test-playerbot-death-fixture.lua
 lua scripts/test-playerbot-transit-fixture.lua
 lua scripts/test-playerbot-supply-fixture.lua
+lua scripts/test-playerbot-traffic-fixture.lua
 lua scripts/test-playerbot-coin-estimation.lua
 luajit scripts/test-maealil-healing-keywords.lua
 ```
@@ -214,6 +215,14 @@ The provisioning check uses an isolated, disposable database-only Compose projec
 The multibot check deliberately keeps only the two Knights to cover independent lifecycle, interactions, login protection, and persistence without changing its controlled scenarios. It requires Python 3 and OpenSSL, owns the disposable `angelion` stack, and refuses existing containers. Persistence restarts use `--no-deps` to avoid provisioning changes.
 
 Use `-Case shared_npc` or another listed case for a targeted check, `-SkipBuild` with a current image, and `-KeepStack` to retain the final case. Logs go to `artifacts/playerbot-multibot/` or `-ArtifactsPath`.
+
+## Passage traffic
+
+```powershell
+pwsh -File scripts/test-playerbot-traffic.ps1 -SimulationSpeed 0
+```
+
+The traffic check seeds Bot One through Bot Four (two Knights, two Paladins) and places them on an isolated synthetic passage built by [`playerbot_traffic.lua`](../server/tests/playerbot_traffic.lua). Case `jam` reproduces the Ebenizer bank jam: one bot leaves a one-tile dead end while three others queue behind each other to enter it. Case `head_on` meets two bots in a five-tile corridor between two rooms. Each case passes only when every bot reaches its goals within the game-time deadline, no controller stops, at least one bot gives way (three in `jam`), and no bot averages more than `-MaximumDecisionRate` decisions per game second. Logs go to `artifacts/playerbot-traffic/` or `-ArtifactsPath`. The [traffic contracts](../server/tests/playerbottraffic_contracts.cpp) cover the passage rule and the same layouts without Docker; `lua scripts/test-playerbot-traffic-fixture.lua` checks the fixture setup, verifier, and its goals against `fixture_driver.cpp`.
 
 For the non-destructive network check against an already-running normal stack:
 
