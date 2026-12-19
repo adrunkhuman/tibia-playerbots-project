@@ -11,4 +11,5 @@ services:
       PLAYERBOT_RELOG_DELAY_SECONDS: "1"
       PLAYERBOT_TRAFFIC_DEADLINE_MS: "${PLAYERBOT_TRAFFIC_DEADLINE_MS:-240000}"
     volumes:
-      - ./tests/playerbot_traffic.lua:/app/data/scripts/creaturescripts/zz_playerbot_traffic.lua:ro
+      # ./data is bind-mounted: replace an existing script so no mount stub appears on the host.
+      - ./tests/playerbot_traffic.lua:/app/data/scripts/creaturescripts/player_login_logout_message.lua:ro
