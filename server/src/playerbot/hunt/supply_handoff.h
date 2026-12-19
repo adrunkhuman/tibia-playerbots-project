@@ -91,6 +91,10 @@ class PlayerBotHuntSupplyHandoff
 			return false;
 		}
 
+		// An adversity wait ends the failed episode; keep nothing that would
+		// re-trigger the no-progress bound on the first fresh pass.
+		void reset() { *this = {}; }
+
 		// Route searches are deterministic: repeating an exhausted one with the same
 		// budget fails the same way and wastes the retry bound above.
 		uint32_t searchBudgetScale() const

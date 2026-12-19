@@ -1177,7 +1177,7 @@ bool PlayerBotController::completeRecoveryAttempt(const Player& player, const Po
 	    ",\"best_funding_shortfall\":" + (recoveryProgress.best() == INT64_MAX ? "null" : std::to_string(recoveryProgress.best())));
 	if (result == PlayerBotRecoveryProgressResult::Progress) preparationBudget.reset();
 	if (result != PlayerBotRecoveryProgressResult::Exhausted) return true;
-	stop(recoveryProgress.incomeExhausted() ? "recovery_income_no_progress" : "recovery_hunt_unreached", position);
+	beginAdversityWait(recoveryProgress.incomeExhausted() ? "recovery_income_no_progress" : "recovery_hunt_unreached", position);
 	return false;
 }
 
@@ -1891,7 +1891,7 @@ void PlayerBotController::processService(Player* player, const Position& current
 				schedule(Retry::BackoffDelayMs);
 				return;
 			}
-			stop("service_route_planning_incomplete", currentPosition);
+			beginAdversityWait("service_route_planning_incomplete", currentPosition);
 			return;
 		}
 		if (retry != Retry::Decision::Proceed) {

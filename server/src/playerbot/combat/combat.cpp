@@ -711,7 +711,10 @@ void PlayerBotController::finishPreparation(Player& player, const Position& posi
 	emit("goal_result", position, std::string("\"goal\":\"prepare\",\"reason\":") + jsonString(reason) +
 	    ",\"remaining_gap\":" + std::to_string(gap));
 	retirePreparation(&player, position, reason);
-	if (exhausted) { stop(supplyRecovery.active() ? "recovery_no_safe_income_outing" : "preparation_no_progress", position); return; }
+	if (exhausted) {
+		beginAdversityWait(recoveryReason("recovery_preparation_no_progress", "preparation_no_progress"), position);
+		return;
+	}
 	huntSupplyHandoff.replan();
 	// Only a fresh authoritative hunt evaluation can authorize departure.
 	startHunt(&player, position, "preparation_observed");
@@ -804,7 +807,7 @@ bool PlayerBotController::prepareHuntDeparture(Player* player, const Position& p
 	const auto result = huntDepartureHealth.advance(player->getHealth(), player->getMaxHealth(), target,
 	    GameClock::now());
 	if (result == PlayerBotDepartureHealthResult::TimedOut) {
-		stop("hunt_departure_healing_timeout", position);
+		beginAdversityWait("hunt_departure_healing_timeout", position);
 		return false;
 	}
 	if (wasActive != huntDepartureHealth.active()) {
@@ -860,7 +863,7 @@ bool PlayerBotController::handleHealing(Player* player, const Position& currentP
 		}
 		if (huntDepartureHealth.active()) {
 			if (snapshot.regenerationActive) return true; // Bounded by the preparation deadline.
-			stop("hunt_departure_healing_unavailable", currentPosition);
+			beginAdversityWait("hunt_departure_healing_unavailable", currentPosition);
 			return true;
 		}
 		if (progressionRuntime.equipmentBackpackRecoveryActive()) return false;
@@ -891,7 +894,8 @@ bool PlayerBotController::handleHealing(Player* player, const Position& currentP
 			}
 			return true;
 		}
-		if (progressionRuntime.activeGoal() != TopLevelGoal::Service) {
+		// An adversity wait already holds the bot at a depot; service resumes after it.
+		if (progressionRuntime.activeGoal() != TopLevelGoal::Service && !adversityWait.active()) {
 			beginService(player, currentPosition, "healing_supply_missing");
 		}
 		return false;
@@ -2587,8 +2591,9 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 			preparationExhausted = preparationBudget.completed(gap, false, PlayerBotRequirementKind::Stock);
 		}
 		if (huntSupplyHandoff.noProgress(routeResult.outcome, facts) || preparationExhausted) {
-			stop(routeResult.outcome == PlayerBotHuntRouteOutcome::Incomplete ?
-			    "hunt_planning_incomplete" : supplyRecovery.active() ? "recovery_no_safe_income_outing" : "hunt_supply_no_progress", position);
+			beginAdversityWait(routeResult.outcome == PlayerBotHuntRouteOutcome::Incomplete ?
+			    recoveryReason("recovery_hunt_planning_incomplete", "hunt_planning_incomplete") :
+			    recoveryReason("recovery_hunt_supply_no_progress", "hunt_supply_no_progress"), position);
 			return false;
 		}
 		if (routeResult.outcome == PlayerBotHuntRouteOutcome::NeedsSupplies && routeResult.supplyShortage) {
@@ -2745,7 +2750,8 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 		recordHuntPlanningSlice(std::move(record));
 	}
 	budgetCharge.finish(); // Include slice telemetry in actual charged service.
-	if (stopForScopeExhaustion) stop(supplyRecovery.active() ? "recovery_no_safe_income_outing" : "hunt_scope_exhausted", position);
+	if (stopForScopeExhaustion)
+		beginAdversityWait(recoveryReason("recovery_hunt_scope_exhausted", "hunt_scope_exhausted"), position);
 	return selected;
 }
 

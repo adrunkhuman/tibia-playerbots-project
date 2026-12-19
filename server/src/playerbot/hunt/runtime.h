@@ -207,6 +207,8 @@ class PlayerBotHuntRuntime
 		explicit PlayerBotHuntRuntime(std::vector<Position> fallbackPatrol);
 
 		void setSupplyRecovery(bool degraded) { supplyRecoveryDegraded = degraded; }
+		// A fresh episode after an adversity wait; the re-evaluation delay is already served.
+		void resetScopeExhaustion() { scopeExhaustions = 0; scopeReevaluationAfter = {}; }
 
 		bool planningStartRequired(GameClock::time_point now) const;
 		PlayerBotHuntRuntimeOutcome advancePlanning(const PlayerBotHuntRuntimePlanningInput& input,

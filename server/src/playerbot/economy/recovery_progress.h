@@ -48,6 +48,9 @@ public:
 		return ++failedAttempts >= maximumAttempts ?
 		    PlayerBotRecoveryProgressResult::Exhausted : PlayerBotRecoveryProgressResult::NoProgress;
 	}
+	// After an adversity wait the same episode gets fresh attempts. The best
+	// shortfall stays: recovering an old high-water mark is still not progress.
+	void resume() { failedAttempts = unreachedAttempts = 0; pending = Pending::None; }
 	// Only a completed exit from supply recovery retires the episode.
 	void clear() { *this = {}; }
 

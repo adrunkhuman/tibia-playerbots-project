@@ -735,6 +735,15 @@ void huntSupplyServiceReplayContracts()
 	assert(!alternating.noProgress(PlayerBotHuntRouteOutcome::NeedsSupplies, facts(15, 0, 4, 2148)));
 	assert(alternating.noProgress(PlayerBotHuntRouteOutcome::NeedsSupplies, repeated));
 	assert(!alternating.noProgress(PlayerBotHuntRouteOutcome::NeedsSupplies, facts(45, 0, 3, 2148)));
+	// An adversity wait forgets the failed episode: identical facts get three fresh passes.
+	alternating.reset();
+	assert(alternating.requirements().empty());
+	for (int pass = 1; pass <= 3; ++pass)
+		assert(alternating.noProgress(PlayerBotHuntRouteOutcome::NeedsSupplies, repeated) == (pass == 3));
+	for (int pass = 1; pass <= 3; ++pass)
+		assert(alternating.noProgress(PlayerBotHuntRouteOutcome::Incomplete, repeated) == (pass == 3));
+	alternating.reset();
+	assert(!alternating.noProgress(PlayerBotHuntRouteOutcome::Incomplete, repeated));
 }
 
 void huntSupplyHandoffContracts()
@@ -4120,6 +4129,12 @@ void recoverySupplyReserves()
 			assert(runtime.advancePlanning(input, now).command == PlayerBotHuntRuntimeCommand::ScopeReevaluationPending);
 			now += outcome.retryAfter;
 		}
+		// After an adversity wait the episode starts over with a full allowance.
+		runtime.resetScopeExhaustion();
+		PlayerBotHuntRuntimeOutcome fresh;
+		for (unsigned turn = 0; turn < 8 && fresh.command != PlayerBotHuntRuntimeCommand::ScopeExhausted; ++turn)
+			fresh = runtime.advancePlanning(input, now);
+		assert(fresh.scopeExhaustionAttempt == 1 && !fresh.stopForScopeExhaustion);
 	}
 }
 
@@ -5472,9 +5487,15 @@ void recoveryAlternativeContracts()
 		assert(progress.failures() == static_cast<uint32_t>(attempt));
 		if (attempt < 3) assert(progress.returned(18) == Progress::NotPending); // service stages count once
 	}
-	assert(progress.returned(0) == Progress::Exhausted); // exhaustion is latched
+	assert(progress.returned(0) == Progress::Exhausted); // exhaustion is latched until an adversity wait resumes
 	assert(progress.incomeExhausted());
 	progress.selected(); assert(progress.returned(0) == Progress::Exhausted); // no selection while exhausted
+	// After the wait: fresh attempts, same high-water mark.
+	progress.resume();
+	assert(!progress.exhausted() && progress.failures() == 0 && progress.best() == 18);
+	assert(progress.returned(0) == Progress::NotPending); // a pending outing does not survive the wait
+	assert(outing(18) == Progress::NoProgress);
+	assert(outing(17) == Progress::Progress);
 
 	// Outings abandoned before the hunt area (planning incomplete, departure
 	// rejection, arrival timeout) never consume the income allowance.
@@ -5488,7 +5509,7 @@ void recoveryAlternativeContracts()
 	// A region that keeps failing en route still ends the episode, under its own reason.
 	progress.selected();
 	assert(progress.returned(18) == Progress::Exhausted && !progress.incomeExhausted());
-	progress.clear(); progress.enter(18);
+	progress.resume();
 	progress.selected(); assert(progress.returned(18) == Progress::Unreached);
 	assert(outing(18) == Progress::NoProgress && progress.unreachedFailures() == 0); // an arrival resets the en-route count
 	progress.selected(); assert(progress.returned(9) == Progress::Progress); // verified funds count even without arrival

@@ -65,7 +65,8 @@ foreach ($mode in @('recovery_fists','recovery_melee')) {
     $events = New-RoundTrip $mode
     ($events | Where-Object { $_.action -eq 'loot' }).coin_gold_acquired=0
     Test-RoundTrip $events $mode $true
-    Test-RoundTrip (@(New-RoundTrip $mode) + @{event='terminal';reason='recovery_no_safe_income_outing'}) $mode $true
+    Test-RoundTrip (@(New-RoundTrip $mode) + @{event='terminal';reason='recovery_loadout_unavailable'}) $mode $true
+    Test-RoundTrip (@(New-RoundTrip $mode) + @{event='adversity_wait';phase='started';reason='recovery_income_no_progress'}) $mode $true
     Test-RoundTrip (@(@{event='action_result';action='buy_throwing_weapons';result='success'}) + @(New-RoundTrip $mode)) $mode $true
     # The first unfunded service must not liquidate the carried recovery weapon.
     $events = New-RoundTrip $mode
@@ -116,23 +117,31 @@ foreach ($path in @('scripts/test-playerbot-gameplay.ps1', 'scripts/playerbot-ga
     $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root $path), [ref]$tokens, [ref]$errors)
     if ($errors) { throw ($errors -join "`n") }
 }
-# Run the scenario's wait wiring with inert command stubs. A terminal record
-# must abort the first wait, not sit until the outer 900-second deadline.
-& {
-    $projectRoot = $root
-    function Invoke-Compose { }
-    function Wait-ForLog {
-        param([string]$Pattern)
-        if ($Pattern -notmatch 'terminal') { throw 'Recovery first wait does not watch terminal.' }
-        '{"component":"playerbot","event":"terminal","reason":"recovery_no_safe_income_outing"}'
+# Run the scenario's wait wiring with inert command stubs. A terminal record or
+# a depot rest must abort the first wait, not sit until the outer 900-second deadline.
+foreach ($record in @(
+    '{"component":"playerbot","event":"terminal","reason":"recovery_loadout_unavailable"}',
+    '{"component":"playerbot","event":"adversity_wait","phase":"started","reason":"recovery_hunt_supply_no_progress"}'
+)) {
+    & {
+        $projectRoot = $root
+        function Invoke-Compose { }
+        function Wait-ForLog {
+            param([string]$Pattern)
+            foreach ($event in @('"event":"terminal"', '"event":"adversity_wait"')) {
+                if ($event -notmatch $Pattern) { throw "Recovery first wait does not watch $event." }
+            }
+            $record
+        }
+        function Wait-ForPlayerbotEvent { throw 'Recovery continued waiting after a stop or rest.' }
+        $reason = ($record | ConvertFrom-Json).reason
+        $failed = $false
+        try { & $bodies[0] }
+        catch {
+            if ($_.Exception.Message -notmatch "^Positive recovery stopped: $reason") { throw }
+            $failed = $true
+        }
+        if (-not $failed) { throw 'Positive recovery accepted a stop or rest.' }
     }
-    function Wait-ForPlayerbotEvent { throw 'Recovery continued waiting after terminal.' }
-    $failed = $false
-    try { & $bodies[0] }
-    catch {
-        if ($_.Exception.Message -notmatch '^Positive recovery stopped: recovery_no_safe_income_outing') { throw }
-        $failed = $true
-    }
-    if (-not $failed) { throw 'Positive recovery accepted terminal.' }
 }
 'Recovery round-trip assertions, negative controls, fail-fast waits, exact scenario enumeration and syntax passed.'

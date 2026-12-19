@@ -47,6 +47,7 @@ class PlayerBotDepartureHealthPreparation
 			return now - *started >= std::chrono::seconds(60) ? PlayerBotDepartureHealthResult::TimedOut :
 			       PlayerBotDepartureHealthResult::Recovering;
 		}
+		void reset() { *this = {}; }
 	private:
 		uint32_t requiredHealth = 0;
 		std::optional<GameClock::time_point> started;

@@ -37,6 +37,12 @@ namespace {
 	constexpr uint64_t maximumNpcLocalPathNodes = 5000;
 	constexpr uint16_t shovelToolItemId = 2554;
 
+	std::string positionJson(const Position& position)
+	{
+		return "{\"x\":" + std::to_string(position.x) + ",\"y\":" + std::to_string(position.y) +
+		       ",\"z\":" + std::to_string(position.z) + '}';
+	}
+
 	Item* usableClosedDoor(Tile& tile, Player& player)
 	{
 		const TileItemVector* items = tile.getItemList();
@@ -510,6 +516,7 @@ playerbot::PlayerBotTelemetrySummary PlayerBotController::telemetrySummary() con
 		if (player->getWalkDelay() > 0) summary.waitingReason = "walk_delay";
 		else if (!player->canDoAction()) summary.waitingReason = "action_delay";
 	}
+	if (adversityWait.active()) summary.waitingReason = "adversity_wait";
 	if (huntCoordinator.planningActive()) summary.planning = "hunt";
 	else if (sellLootSearch || sellLootSearchPending) summary.planning = "sell_loot";
 	else if (huntTravelWork) summary.planning = "route";
@@ -594,6 +601,142 @@ void PlayerBotController::pause(const Position& position)
 	turnRouter.pause();
 	telemetry.emit("state_transition", position, std::string("\"from\":") + jsonString(previous) +
 	     ",\"to\":" + jsonString(turnRouter.stateName()));
+}
+
+std::optional<PlayerBotNavigationGoal> PlayerBotController::adversityWaitDestination(Player& player,
+    const Position& position) const
+{
+	// Walking topology only: a stranded bot must not spend its last coins on a
+	// boat just to idle. A disconnected depot or temple means resting in place.
+	const PlayerBotTopology& topology = PlayerBotTopology::instance();
+	const auto distances = topology.cachedDistancesFrom(position,
+	    g_game.findItemOfType(&player, ropeItemId, true) != nullptr,
+	    g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr, player.getLevel());
+	std::optional<uint32_t> bestCost;
+	std::vector<Position> best;
+	for (const auto& entry : g_game.map.getDepotLockerPositions()) {
+		for (const Position& locker : entry.second) {
+			uint16_t lockerItemId = 0;
+			if (!findDepotLocker(locker, entry.first, lockerItemId)) continue;
+			std::vector<Position> approaches;
+			for (int32_t x = -1; x <= 1; ++x) for (int32_t y = -1; y <= 1; ++y) {
+				const Position approach(locker.x + x, locker.y + y, locker.z);
+				if ((x || y) && playerBotStableApproachTile(g_game.map.getTile(approach), player)) approaches.push_back(approach);
+			}
+			if (approaches.empty()) continue;
+			const auto cost = topology.distanceTo(*distances, PlayerBotNavigationGoal::anyOf(approaches));
+			if (cost && (!bestCost || *cost < *bestCost)) {
+				bestCost = cost;
+				best = std::move(approaches);
+			}
+		}
+	}
+	if (!best.empty()) return PlayerBotNavigationGoal::anyOf(std::move(best));
+	if (const Town* town = player.getTown()) {
+		const auto temple = PlayerBotNavigationGoal::withinRange(town->getTemplePosition(), 2, 2);
+		if (topology.distanceTo(*distances, temple)) return temple;
+	}
+	return std::nullopt;
+}
+
+void PlayerBotController::beginAdversityWait(const char* reason, const Position& position)
+{
+	if (telemetry.terminalLogged() || !turnRouter.running()) return;
+	const auto now = GameClock::now();
+	if (!adversityWait.begin(reason, now)) {
+		schedule(navigationInterval); // the running wait keeps its cause; keep its turns alive
+		return;
+	}
+	Player* player = g_game.getPlayerByID(playerId);
+	// Release every workflow the failed episode owned. Debt bookkeeping, owned
+	// recovery equipment and hunt cooldowns stay: they are evidence, not budget.
+	clearTrainerWork();
+	retirePreparation(player, position, reason);
+	emitDepotDiscovery(PlayerBotDepotDiscoveryTelemetry::Result::Cancelled, position, reason);
+	cancelHuntPlanning(reason, position);
+	serviceRouteSearch.reset();
+	serviceWorkflow.reset(PlayerBotServiceIntent::Resupply, supplyRecovery.active());
+	if (player) {
+		finishHuntRegion(*player, position, reason);
+		huntCoordinator.resetLoot();
+		player->closeContainer(corpseContainerId);
+	}
+	clearTraversalTarget(position, reason);
+	huntDepartureHealth.reset();
+	setStage(ScenarioStage::Traverse, position);
+	setCyclePhase(CyclePhase::Idle, position, "adversity_wait");
+	resetNavigation();
+	adversityWaitGoal = player ? adversityWaitDestination(*player, position) : std::nullopt;
+	emit("adversity_wait", position, "\"phase\":\"started\",\"reason\":" + jsonString(reason) +
+	    ",\"destination\":" + (adversityWaitGoal ? positionJson(adversityWaitGoal->representative()) : std::string("null")) +
+	    ",\"wait_count\":" + std::to_string(adversityWait.count()) +
+	    ",\"rest_ms\":" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+	        PlayerBotAdversityWait::restDuration).count()));
+	if (player) say(*player, "Waiting at the depot after " + std::string(reason) + '.');
+	// Callers that used to stop do not schedule; the wait owns the next turn.
+	schedule(SCHEDULER_MINTICKS);
+}
+
+void PlayerBotController::restAdversityWait(const Position& position, const char* arrival)
+{
+	if (!adversityWait.rest(GameClock::now())) return;
+	adversityWaitGoal.reset();
+	resetNavigation();
+	emit("adversity_wait", position, "\"phase\":\"arrived\",\"reason\":" + jsonString(adversityWait.reason()) +
+	    ",\"arrival\":" + jsonString(arrival) + ",\"wait_count\":" + std::to_string(adversityWait.count()) +
+	    ",\"remaining_ms\":" + std::to_string(adversityWait.remainingMs(GameClock::now())));
+}
+
+void PlayerBotController::processAdversityWait(Player* player, const Position& currentPosition)
+{
+	// Survival first: the wait never leaves an attacker unanswered or a hungry bot unfed.
+	if (handleFood(player, currentPosition)) {
+		schedule(blockedRouteRetryInterval);
+		return;
+	}
+	if (huntCoordinator.hasDefensiveCombat()) {
+		processDefensiveCombat(player, currentPosition);
+		return;
+	}
+	if (attackDefensiveThreat(player, currentPosition)) {
+		schedule(navigationInterval);
+		return;
+	}
+	const auto now = GameClock::now();
+	if (adversityWait.phase() == PlayerBotAdversityWaitPhase::Approach) {
+		if (!adversityWaitGoal) {
+			restAdversityWait(currentPosition, "no_reachable_depot");
+		} else if (adversityWait.approachExpired(now)) {
+			restAdversityWait(currentPosition, "approach_timeout");
+		} else {
+			PlayerBotNavigationRuntimeOutcome outcome;
+			if (processNavigation(player, currentPosition, *adversityWaitGoal, &outcome)) {
+				restAdversityWait(currentPosition, "destination_reached");
+			} else if (!telemetry.terminalLogged() && adversityWait.phase() == PlayerBotAdversityWaitPhase::Approach) {
+				if (outcome.plan.attempted && outcome.plan.fare > 0) restAdversityWait(currentPosition, "paid_route");
+				else if (outcome.routeUnavailable && outcome.fixedTargetRouteFailures >= maximumProgressionAttempts)
+					restAdversityWait(currentPosition, "route_unavailable");
+				else {
+					schedule(navigationInterval);
+					return;
+				}
+			}
+		}
+		if (telemetry.terminalLogged()) return;
+	}
+	if (!adversityWait.due(now)) {
+		schedule(PlayerBotAdversityWait::restTurnIntervalMs);
+		return;
+	}
+	const std::string reason = adversityWait.finish();
+	preparationBudget.reset();
+	huntSupplyHandoff.reset();
+	huntCoordinator.resetScopeExhaustion();
+	recoveryProgress.resume();
+	serviceRouteRetry.reset();
+	emit("adversity_wait", currentPosition, "\"phase\":\"resumed\",\"reason\":" + jsonString(reason) +
+	    ",\"wait_count\":" + std::to_string(adversityWait.count()));
+	if (selectTopLevelGoal(*player, currentPosition, "adversity_wait_resumed")) schedule(SCHEDULER_MINTICKS);
 }
 
 bool PlayerBotController::findPath(Player* player, const Position& target, std::vector<Direction>& result, const FindPathParams& pathParams)
@@ -1804,6 +1947,12 @@ bool PlayerBotController::handleFixedTargetRouteExhausted(Player*, const Positio
 	const PlayerBotNavigationRuntimeOutcome& outcome, GameClock::time_point, bool allowStop)
 {
 	if (!outcome.fixedTargetRouteExhausted || !allowStop) return false;
+	if (adversityWait.active()) {
+		// Callers treat true as handled and do not schedule, as after stop().
+		restAdversityWait(currentPosition, "route_unavailable");
+		schedule(navigationInterval);
+		return true;
+	}
 	stop("navigation_route_unavailable", currentPosition);
 	return true;
 }
@@ -2669,6 +2818,12 @@ void PlayerBotController::navigate()
 	                                progressionRuntime.departure().stage() == PlayerBotOracleDepartureStage::Verify;
 	if (!accessingReward && !verifyingDeparture && handleHealing(player, currentPosition)) {
 		schedule(blockedRouteRetryInterval);
+		return;
+	}
+	// Gate inside the turn: schedule() keeps the earliest deadline, so any caller
+	// can wake the bot early. A waiting bot only survives and approaches its depot.
+	if (adversityWait.active()) {
+		processAdversityWait(player, currentPosition);
 		return;
 	}
 	const bool waitingForRecovery = PlayerBotGoalPlanner::shouldContinueRecovery(

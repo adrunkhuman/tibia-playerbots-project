@@ -97,6 +97,7 @@ endfunction()
 
 # Pure header-only contract tests
 add_contract_test(playerbot_encounter_contracts)
+add_contract_test(playerbotadversitywait_contracts)
 add_contract_test(playerbotapproach_contracts)
 add_contract_test(playerbotdamage_contracts)
 add_contract_test(playerbotdangersamplekey_contracts)

@@ -17,6 +17,7 @@
 #include "playerbot/nav/approach.h"
 #include "playerbot/progression/trainer_route.h"
 #include "playerbot/combat/ranged_position.h"
+#include "playerbot/core/adversity_wait.h"
 #include "playerbot/core/manager.h"
 #include "playerbot/hunt/coordinator.h"
 #include "playerbot/hunt/timing.h"
@@ -274,6 +275,15 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 
 		void stop(const char* reason, const Position& position);
 		void pause(const Position& position);
+		// Ordinary adversity: rest at a depot inside Running instead of stop().
+		void beginAdversityWait(const char* reason, const Position& position);
+		void processAdversityWait(Player* player, const Position& currentPosition);
+		void restAdversityWait(const Position& position, const char* arrival);
+		std::optional<PlayerBotNavigationGoal> adversityWaitDestination(Player& player, const Position& position) const;
+		const char* recoveryReason(const char* recovery, const char* normal) const
+		{
+			return supplyRecovery.active() ? recovery : normal;
+		}
 
 		bool findPath(Player* player, const Position& target, std::vector<Direction>& result, const FindPathParams& pathParams);
 		PlayerBotCombatProfile cachedCombatProfile(const Player& player) const;
@@ -691,6 +701,8 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		bool recoveryWeaponPlanning = false;
 		uint64_t recoveryPreparationCost = 0;
 		PlayerBotRecoveryProgressBudget recoveryProgress;
+		PlayerBotAdversityWait adversityWait;
+		std::optional<PlayerBotNavigationGoal> adversityWaitGoal;
 		struct RecoveryFundingStock {
 			PlayerBotSupplyRequirement normal;
 			uint32_t referenceStock = 0;

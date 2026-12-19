@@ -115,6 +115,7 @@ class PlayerBotHuntCoordinator
 
 		PlayerBotHuntRuntimeOutcome cancelPlanning();
 		void setSupplyRecovery(bool degraded) { huntRuntime.setSupplyRecovery(degraded); }
+		void resetScopeExhaustion() { huntRuntime.resetScopeExhaustion(); }
 		bool planningStartRequired(GameClock::time_point now) const;
 		bool planningActive() const;
 		PlayerBotHuntRuntimeOutcome advancePlanning(const PlayerBotHuntRuntimePlanningInput& input,
