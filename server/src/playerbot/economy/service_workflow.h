@@ -126,6 +126,9 @@ struct PlayerBotServiceObservation {
 	uint32_t slottedSaleCooldownMs = 0;
 	GameClock::time_point now;
 	PlayerBotServiceRouteObservation approachRoute;
+	// Providers whose approach stayed congested by other players. A soft
+	// preference: one is still chosen when no other provider qualifies.
+	std::set<uint32_t> congestedProviders;
 };
 
 struct PlayerBotServiceSnapshot {
@@ -238,6 +241,7 @@ class PlayerBotServiceWorkflow
 		PlayerBotApproach providerApproach;
 		std::optional<Position> pendingApproachRoute;
 		std::set<uint32_t> unavailableProviderIds;
+		std::set<uint32_t> congestedProviderIds;
 		std::map<uint32_t, uint32_t> providerRouteCosts;
 		std::set<uint32_t> providersRequiringNpcTravel;
 		std::optional<PlayerBotServiceLiquidationPlan> liquidationPlan;

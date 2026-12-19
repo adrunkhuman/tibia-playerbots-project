@@ -218,6 +218,92 @@ void incompleteFallsBackToAlternativeApproach()
 	const auto nav = service.workflow.advance(service.observation, service.catalog, service.disposition);
 	assert(nav.type == Command::NavigateProvider && nav.destination == customerSide);
 }
+
+// #363: congestion waits longer each time, keeps its history across replans
+// and successful plans, and starts over only on physical progress, a different
+// obstruction, a different provider, or reaching the provider.
+void congestionBacksOff()
+{
+	Retry retry;
+	const Position farther(32351, 32227, 7), closer(32360, 32224, 7);
+	auto blocked = [&](const Position& from, uint64_t obstruction) {
+		assert(retry.observe(provider, from, destination, Result::NodeLimit, false, true, obstruction) ==
+		       Decision::TemporaryExclusion);
+		return retry.congestionDelayMs();
+	};
+	for (const uint32_t expected : {1000u, 2000u, 4000u, 8000u, 16000u, 30000u, 30000u}) {
+		assert(blocked(origin, 42) == expected);
+		// A route that plans successfully between failures is not progress.
+		assert(retry.observe(provider, origin, destination, Result::Reached, false, false) == Decision::Proceed);
+	}
+	assert(retry.congestionCount() == 7 && retry.retryCount() == 0);
+	// Backing off a step (for example to give way) keeps the history.
+	assert(blocked(farther, 42) == 30000);
+	// Incomplete-search resets leave congestion history alone.
+	retry.reset();
+	assert(blocked(origin, 42) == 30000);
+	// A moved blocker is new evidence.
+	assert(blocked(origin, 43) == 1000);
+	assert(blocked(origin, 43) == 2000);
+	// Getting closer to the destination is progress.
+	assert(blocked(closer, 43) == 1000 && retry.congestionCount() == 1);
+	assert(blocked(closer, 43) == 2000);
+	// Another approach tile of the same provider keeps the history.
+	assert(retry.observe(provider, closer, exitTile, Result::Unreachable, false, true, 43) == Decision::TemporaryExclusion);
+	assert(retry.congestionDelayMs() == 4000);
+	// Another provider or reaching this one starts over.
+	assert(retry.observe(provider + 1, closer, destination, Result::Unreachable, false, true, 43) ==
+	       Decision::TemporaryExclusion);
+	assert(retry.congestionDelayMs() == 1000 && retry.congestionCount() == 1);
+	assert(retry.observe(provider + 1, closer, destination, Result::Unreachable, false, true, 43) ==
+	       Decision::TemporaryExclusion);
+	assert(retry.congestionDelayMs() == 2000);
+	retry.resetCongestion();
+	assert(blocked(closer, 43) == 1000);
+	// Sixty failed searches against one unchanged blocker spend most of the
+	// time waiting: well under two searches per minute after the first few.
+	Retry steady;
+	uint64_t waited = 0;
+	for (int i = 0; i < 60; ++i) {
+		assert(steady.observe(provider, origin, destination, Result::Unreachable, false, true, 7) ==
+		       Decision::TemporaryExclusion);
+		waited += steady.congestionDelayMs();
+	}
+	assert(waited >= 55 * 30000ull);
+	// Exclusion-free failures still reach the workflow.
+	assert(steady.observe(provider, origin, destination, Result::Unreachable, false, false) == Decision::Proceed);
+}
+
+// A congested provider is a soft preference: another qualifying provider wins,
+// and a sole provider is still chosen instead of being blacklisted.
+void congestedProviderIsAvoided()
+{
+	constexpr uint32_t nearBanker = 21, farBanker = 22;
+	PlayerBotServiceObservation observation;
+	observation.currentPosition = origin;
+	observation.money = 500;
+	observation.maximumAttempts = 3;
+	observation.bankers.push_back({nearBanker, Position(32360, 32227, 7), {}});
+	observation.bankers.push_back({farBanker, Position(32390, 32227, 7), {}});
+	observation.providers[nearBanker] = {true, false, false, true, {{Position(32361, 32227, 7), 1, false}}};
+	observation.providers[farBanker] = {true, false, false, true, {{Position(32391, 32227, 7), 1, false}}};
+	PlayerBotEconomyCatalog catalog;
+	PlayerBotDispositionPolicy disposition;
+	auto target = [&](const std::set<uint32_t>& congested) {
+		PlayerBotServiceWorkflow workflow;
+		workflow.reset(PlayerBotServiceIntent::Resupply);
+		observation.congestedProviders = congested;
+		const auto command = workflow.advance(observation, catalog, disposition);
+		assert(command.type == Command::ValidateProviderRoute);
+		assert(workflow.unavailableProviders().empty());
+		return command.providerId;
+	};
+	assert(target({}) == nearBanker);
+	assert(target({nearBanker}) == farBanker);
+	assert(target({nearBanker, farBanker}) == nearBanker);
+	observation.bankers.pop_back();
+	assert(target({nearBanker}) == nearBanker);
+}
 }
 
 int main()
@@ -226,5 +312,7 @@ int main()
 	blockedExitExpires();
 	incompleteIsBounded();
 	incompleteFallsBackToAlternativeApproach();
+	congestionBacksOff();
+	congestedProviderIsAvoided();
 	std::cout << "service route retry contracts passed\n";
 }

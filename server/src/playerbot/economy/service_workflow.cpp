@@ -111,6 +111,11 @@ const PlayerBotEconomyProvider* PlayerBotServiceWorkflow::nearestBanker(const Po
 		}
 		const auto& left = banker;
 		const auto& right = *selected;
+		const bool leftCongested = congestedProviderIds.count(left.id) != 0;
+		if (leftCongested != (congestedProviderIds.count(right.id) != 0)) {
+			if (!leftCongested) selected = &banker;
+			continue;
+		}
 		const uint32_t leftDistance = std::max(Position::getDistanceX(position, left.position), Position::getDistanceY(position, left.position)) +
 		                              (position.z == left.position.z ? 0 : 32 * Position::getDistanceZ(position, left.position));
 		const uint32_t rightDistance = std::max(Position::getDistanceX(position, right.position), Position::getDistanceY(position, right.position)) +
@@ -123,11 +128,14 @@ const PlayerBotEconomyProvider* PlayerBotServiceWorkflow::nearestBanker(const Po
 const PlayerBotEconomyProvider* PlayerBotServiceWorkflow::offerProvider(uint16_t itemId, bool purchase, const Position& position,
 	const PlayerBotEconomyCatalog& catalog) const
 {
-	std::vector<PlayerBotEconomyProvider> available;
+	std::vector<PlayerBotEconomyProvider> available, uncongested;
 	for (const PlayerBotEconomyProvider& provider : shopProviders) {
-		if (unavailableProviderIds.find(provider.id) == unavailableProviderIds.end()) available.push_back(provider);
+		if (unavailableProviderIds.find(provider.id) != unavailableProviderIds.end()) continue;
+		available.push_back(provider);
+		if (!congestedProviderIds.count(provider.id)) uncongested.push_back(provider);
 	}
-	const PlayerBotEconomyProvider* selected = catalog.rankedProvider(available, itemId, purchase, position);
+	const PlayerBotEconomyProvider* selected = catalog.rankedProvider(uncongested, itemId, purchase, position);
+	if (!selected) selected = catalog.rankedProvider(available, itemId, purchase, position);
 	if (!selected) return nullptr;
 	const auto original = std::find_if(shopProviders.begin(), shopProviders.end(), [selected](const auto& provider) {
 		return provider.id == selected->id;
@@ -471,6 +479,7 @@ PlayerBotServiceCommand PlayerBotServiceWorkflow::advance(const PlayerBotService
 	const PlayerBotEconomyCatalog& catalog, const PlayerBotDispositionPolicy& disposition)
 {
 	const bool discovered = serviceStage == PlayerBotServiceStage::Discover;
+	congestedProviderIds = observation.congestedProviders;
 	PlayerBotServiceCommand command = advanceImpl(observation, catalog, disposition);
 	if (discovered) command.discoveries = observation.discoveries;
 	return command;
@@ -531,8 +540,11 @@ PlayerBotServiceCommand PlayerBotServiceWorkflow::advanceImpl(const PlayerBotSer
 		uint32_t price = 0;
 		uint32_t selectedDistance = std::numeric_limits<uint32_t>::max();
 		int64_t selectedUtility = std::numeric_limits<int64_t>::min();
+		for (const bool allowCongested : {false, true}) {
+		if (selected) break;
 		for (const auto& shop : shopProviders) for (const auto& offer : shop.offers) {
 			if (unavailableProviderIds.find(shop.id) != unavailableProviderIds.end()) continue;
+			if (!allowCongested && congestedProviderIds.count(shop.id)) continue;
 			if (providersRequiringNpcTravel.find(shop.id) != providersRequiringNpcTravel.end()) continue;
 			auto count = observation.inventoryCounts.find(offer.itemId);
 			if (offer.sellPrice == 0 || count == observation.inventoryCounts.end() || count->second == 0) continue;
@@ -560,6 +572,7 @@ PlayerBotServiceCommand PlayerBotServiceWorkflow::advanceImpl(const PlayerBotSer
 				selectedDistance = distance;
 				selectedUtility = utility;
 			}
+		}
 		}
 		if (!selected) { serviceStage = PlayerBotServiceStage::BuySupplies; return advanceImpl(observation, catalog, disposition); }
 		targetProvider(selected->id);
