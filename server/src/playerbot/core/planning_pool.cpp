@@ -1,6 +1,8 @@
 #include "otpch.h"
 
 #include "playerbot/core/planning_pool.h"
+#include "gameclock.h"
+#include "playerbot/core/manager.h"
 #include "tasks.h"
 
 #include <algorithm>
@@ -10,6 +12,11 @@
 extern Dispatcher g_dispatcher;
 
 namespace playerbot {
+
+namespace {
+	// Reaches the callers' 200-2000 ms caps between 11 and 101 registered bots.
+	constexpr size_t planningOverlapPerBotMs = 20;
+}
 
 PlayerBotPlanningPool& PlayerBotPlanningPool::instance()
 {
@@ -34,7 +41,7 @@ void PlayerBotPlanningPool::ensureStartedLocked()
 	} else {
 		const unsigned hw = std::thread::hardware_concurrency();
 		if (hw >= 2) {
-			count = std::clamp<size_t>(hw - 1, 2, 8);
+			count = std::clamp<size_t>(hw - 1, 2, 12);
 		}
 	}
 	configuredWorkers = count;
@@ -65,17 +72,20 @@ size_t PlayerBotPlanningPool::workerCount()
 size_t PlayerBotPlanningPool::maxInFlight()
 {
 	const size_t w = workerCount();
-	return w == 0 ? 0 : w * 4;
+	return w == 0 ? 0 : w * 16;
 }
 
-bool PlayerBotPlanningPool::submit(int64_t barrierGameMs, std::function<void()> work,
+bool PlayerBotPlanningPool::submit(uint32_t maximumOverlapMs, std::function<void()> work,
                                    std::function<void()> onDispatcherComplete)
 {
 	std::unique_lock<std::mutex> lock(mutex);
 	ensureStartedLocked();
 	if (stopping || configuredWorkers == 0) return false;
-	if (inFlightCount.load(std::memory_order_acquire) >= configuredWorkers * 4) return false;
+	if (inFlightCount.load(std::memory_order_acquire) >= configuredWorkers * 16) return false;
 
+	const size_t otherBots = std::max<size_t>(g_playerBots.rosterSize(), 1) - 1;
+	const int64_t barrierGameMs = GameClock::milliseconds() +
+	    static_cast<int64_t>(std::min<size_t>(maximumOverlapMs, otherBots * planningOverlapPerBotMs));
 	inFlightCount.fetch_add(1, std::memory_order_acq_rel);
 	g_dispatcher.beginBoundedExternalWork(barrierGameMs);
 	queue.push_back(Job{barrierGameMs, std::move(work), std::move(onDispatcherComplete)});

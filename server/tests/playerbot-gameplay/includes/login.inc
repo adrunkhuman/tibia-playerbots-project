@@ -226,7 +226,7 @@ function F.login.onLogin(player)
             addEvent(F.verifyEquipmentPurchase, 500, player:getId(), mode == "equipment_buy_rejected", mode == "equipment_buy_resume", 360)
         elseif mode ~= "equipment_buy_provider_unreachable" then
             addEvent(F.verifyEquipmentShadow, 250, player:getId(), mode, player:getMoney(), left:getId(),
-                right and right:getId() or 0, armor:getId(), player:getPosition())
+                right and right:getId() or 0, armor:getId())
         end
         assert(player:setStorageValue(F.fixtureReadyStorage, 1), "equipment fixture could not signal readiness")
         if mode == "equipment_buy_provider_moved" then

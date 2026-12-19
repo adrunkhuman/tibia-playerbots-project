@@ -12,8 +12,10 @@
 
 #include "playerbot/core/controller.h"
 #include "gameclock.h"
+#include "playerbot/nav/async_walk.h"
 #include "playerbot/nav/danger_sample_key.h"
 #include "playerbot/core/planning_budget.h"
+#include "playerbot/core/planning_pool.h"
 #include "playerbot/hunt/region_adapter.h"
 #include "playerbot/hunt/travel_policy.h"
 #include "playerbot/progression/npc_capabilities.h"
@@ -80,11 +82,36 @@ namespace {
 	}
 }
 
+PlayerBotCombatProfile PlayerBotController::cachedCombatProfile(const Player& player) const
+{
+	const uint64_t cycle = static_cast<uint64_t>(GameClock::milliseconds());
+	std::array<uint16_t, 10> slots{};
+	for (size_t i = 0; i < 10; ++i) {
+		const Item* item = player.getInventoryItem(static_cast<slots_t>(CONST_SLOT_FIRST + i));
+		slots[i] = item ? item->getID() : 0;
+	}
+	const float attackFactor = player.getAttackFactor();
+	const float defenseFactor = player.getDefenseFactor();
+	if (cachedCombatCycle == cycle && cachedCombatLevel == player.getLevel() &&
+	    cachedCombatMaxHealth == player.getMaxHealth() &&
+	    cachedCombatAttackFactor == attackFactor && cachedCombatDefenseFactor == defenseFactor &&
+	    cachedCombatSlots == slots) {
+		return cachedCombatValue;
+	}
+	cachedCombatValue = equipmentPolicy.combatProfile(
+	    PlayerBotEquipmentAdapter::player(player), PlayerBotEquipmentAdapter::loadout(player));
+	cachedCombatCycle = cycle;
+	cachedCombatLevel = player.getLevel();
+	cachedCombatMaxHealth = player.getMaxHealth();
+	cachedCombatAttackFactor = attackFactor;
+	cachedCombatDefenseFactor = defenseFactor;
+	cachedCombatSlots = slots;
+	return cachedCombatValue;
+}
+
 PlayerBotNavigationCostPolicy PlayerBotController::navigationCostPolicy(const Player& player, const PlayerBotCombatProfile* overrideCombat) const
 {
-	const PlayerBotEquipmentPlayerSnapshot playerFacts = PlayerBotEquipmentAdapter::player(player);
-	const PlayerBotEquipmentLoadout loadout = PlayerBotEquipmentAdapter::loadout(player);
-	const PlayerBotCombatProfile combat = overrideCombat ? *overrideCombat : equipmentPolicy.combatProfile(playerFacts, loadout);
+	const PlayerBotCombatProfile combat = overrideCombat ? *overrideCombat : cachedCombatProfile(player);
 	PlayerBotNavigationCostPolicy policy;
 	policy.risk = riskProfile;
 	policy.topologyExposureMs = static_cast<uint32_t>(std::min<uint64_t>(
@@ -100,6 +127,9 @@ PlayerBotNavigationCostPolicy PlayerBotController::navigationCostPolicy(const Pl
 			return std::max(baseline(position), dynamic->dangerAt(position));
 		};
 		policy.coarseDanger = PlayerBotHuntRegionAdapter::coarseDangerCache(combat, policy.transientHealthLossPerSecond);
+		if (policy.coarseDanger) {
+			policy.coarseDanger->dynamicIdentity = std::hash<std::string>{}(travelSafety.safetyIdentity()) | 1ULL;
+		}
 	} else {
 		policy.coarseDanger = PlayerBotHuntRegionAdapter::coarseDangerCache(combat);
 	}
@@ -330,6 +360,9 @@ void PlayerBotController::start(const Position& position, bool recovered, uint32
 void PlayerBotController::schedule(uint32_t interval)
 {
 	if (!turnRouter.running()) return;
+	if (pendingAsyncWalk && interval < asyncWalkFallbackDelayMs) {
+		interval = asyncWalkFallbackDelayMs;
+	}
 	const auto deadline = GameClock::now() + std::chrono::milliseconds(interval);
 	if (scheduledTurnEvent != 0) {
 		if (scheduledTurnDeadline <= deadline) return;
@@ -349,6 +382,42 @@ void PlayerBotController::schedule(uint32_t interval)
 			controller->executingTurnDelayMs.reset();
 		}
 	})));
+}
+
+bool PlayerBotController::hasHouseAccess(const Player& player) const
+{
+	const auto now = GameClock::now();
+	if (now >= houseAccessCheckedAt) {
+		cachedHouseAccess = false;
+		for (const auto& entry : g_game.map.houses.getHouses()) {
+			if (entry.second && entry.second->isInvited(&player)) {
+				cachedHouseAccess = true;
+				break;
+			}
+		}
+		houseAccessCheckedAt = now + std::chrono::seconds(30);
+	}
+	return cachedHouseAccess;
+}
+
+void PlayerBotController::wakeFromAsyncWork()
+{
+	// Schedule a 1ms timer rather than invoking navigate() directly inside
+	// Dispatcher::taskList, so taskList drains and GameClock/timers never starve.
+	if (turnRouter.running()) wakePendingAsyncTurn(1);
+}
+
+void PlayerBotController::wakePendingAsyncTurn(uint32_t delayMs)
+{
+	if (!pendingAsyncWalk) return;
+	pendingAsyncWalk = false;
+	asyncWalkFallbackDelayMs = 0;
+	// Waking early is not a consumed turn, so a patrol search in progress survives it.
+	const uint64_t previousGeneration = scheduledTurnGeneration;
+	schedule(delayMs);
+	if (huntPatrolRouteSearch && huntPatrolRouteSearch->scheduledGeneration == previousGeneration) {
+		huntPatrolRouteSearch->scheduledGeneration = scheduledTurnGeneration;
+	}
 }
 
 const char* PlayerBotController::stageName(ScenarioStage stage)
@@ -559,7 +628,7 @@ PlayerBotNavigationRuntimeOutcome PlayerBotController::observeNavigationPlan(Pla
 	if (originalPolicy) livePolicy.risk = originalPolicy->risk;
 	const auto& policy = originalPolicy ? *originalPolicy : livePolicy;
 	auto exposure = PlayerBotTravelSafetyCoordinator::routeExposure(player, player.getPosition(), plan, policy);
-	const auto combat = equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(player), PlayerBotEquipmentAdapter::loadout(player));
+	const auto combat = cachedCombatProfile(player);
 	const auto refreshed = exposure.refreshed(*travelSafety.dangerField(combat));
 	const auto rejected = playerBotNavigationTransientRejection(plan, livePolicy,
 	    [&player](const PlayerBotNavigationStep& step) { return step.action == PlayerBotNavigationAction::Move ?
@@ -672,7 +741,7 @@ std::optional<PlayerBotNavigationStep> PlayerBotController::resolveTopologyPorta
 
 bool PlayerBotController::executeNavigationStep(Player* player, const PlayerBotNavigationStep& step)
 {
-	const auto stepCombat = equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(*player), PlayerBotEquipmentAdapter::loadout(*player));
+	const auto stepCombat = cachedCombatProfile(*player);
 	if (!travelSafety.isEscapeDispatch() && !travelSafety.stepSafe(*player, step, stepCombat, riskProfile)) {
 		travelSafety.deferUnsafe(player->getPosition(), navigationCostPolicy(*player).dangerAt(step.expectedPosition),
 		    "step_threat", [this](const char* event, const Position& pos, const std::string& fields) {
@@ -787,8 +856,11 @@ uint32_t PlayerBotController::navigationDecisionDelay(const Player& player) cons
 void PlayerBotController::onHealthDrain(const Player& player, uint32_t damage)
 {
 	survivalRuntime.observeHealthDrain(player.getID() == playerId);
-	if (player.getID() == playerId && huntCoordinator.huntActive()) {
-		huntCoordinator.observeHuntDamage(damage, isActiveHuntCombat(player));
+	if (player.getID() == playerId) {
+		wakePendingAsyncTurn(SCHEDULER_MINTICKS);
+		if (huntCoordinator.huntActive()) {
+			huntCoordinator.observeHuntDamage(damage, isActiveHuntCombat(player));
+		}
 	}
 }
 
@@ -803,6 +875,67 @@ void PlayerBotController::onLevelRestoration(const Player& player, uint32_t heal
 void PlayerBotController::onCombatDamage(Creature* attacker, const Creature& target, uint32_t damage)
 {
 	survivalRuntime.observeCombatDamage(attacker ? attacker->getID() : 0, target.getID(), playerId, damage);
+	if (target.getID() == playerId) wakePendingAsyncTurn(SCHEDULER_MINTICKS);
+}
+
+PlayerBotNavigationResult PlayerBotController::planLocalSnapshotOrLive(
+	Player& player, const Position& start, const PlayerBotNavigationGoal& goal,
+	const std::set<Position>& blockedPositions, std::deque<PlayerBotNavigationStep>& steps,
+	uint64_t& expandedNodes, uint64_t maximumExpandedNodes, Position* closestPosition,
+	const PlayerBotNavigationCostPolicy* costPolicy, PlayerBotNavigationCostSummary* costSummary,
+	bool sameFloorOnly) const
+{
+	PlayerBotNavigationResult res = PlayerBotNavigationResult::NodeLimit;
+	bool usedSnapshot = false;
+	if (!hasHouseAccess(player)) {
+		const auto combat = cachedCombatProfile(player);
+		const auto workerDanger = PlayerBotHuntRegionAdapter::workerDangerSnapshot(
+		    combat, travelSafety.dangerField(combat));
+		const auto navSnap = PlayerBotNavSnapshot::current(g_game.map);
+		if (navSnap && workerDanger.enabled) {
+			PlayerBotNavActorSnapshot actor;
+			actor.level = player.getLevel();
+			actor.stepSpeed = static_cast<const Creature&>(player).getStepSpeed();
+			actor.cardinalStepMs = player.getStepDuration(DIRECTION_NORTH);
+			actor.diagonalStepMs = player.getStepDuration(DIRECTION_NORTHEAST);
+			actor.actionMs = static_cast<uint32_t>(std::max<int32_t>(0, g_config.getNumber(ConfigManager::ACTIONS_DELAY_INTERVAL)));
+			actor.exActionMs = static_cast<uint32_t>(std::max<int32_t>(0, g_config.getNumber(ConfigManager::EX_ACTIONS_DELAY_INTERVAL)));
+			actor.canUseRope = g_game.findItemOfType(&player, playerbot::ropeItemId, true) != nullptr;
+			actor.canUseShovel = g_game.findItemOfType(&player, shovelToolItemId, true) != nullptr;
+			actor.pzLocked = player.isPzLocked();
+			if (const Tile* curTile = player.getTile()) {
+				actor.sourceInPvpZone = curTile->hasFlag(TILESTATE_PVPZONE);
+				actor.sourceInNoPvpZone = curTile->hasFlag(TILESTATE_NOPVPZONE);
+				actor.sourceInProtectionZone = curTile->hasFlag(TILESTATE_PROTECTIONZONE);
+			}
+			std::vector<uint64_t> blockedKeys;
+			if (!blockedPositions.empty()) {
+				blockedKeys.reserve(blockedPositions.size());
+				for (const Position& p : blockedPositions) {
+					blockedKeys.push_back((static_cast<uint64_t>(p.z) << 32) | (static_cast<uint64_t>(p.x) << 16) | p.y);
+				}
+				if (blockedKeys.size() > 16) std::sort(blockedKeys.begin(), blockedKeys.end());
+			}
+			const PlayerBotNavigationRiskProfile risk = costPolicy ? costPolicy->risk : riskProfile;
+			PlayerBotRouteChanges::TileSet watched;
+			const bool observe = PlayerBotRouteChanges::hasObserver();
+			const auto graphSnap = PlayerBotTopology::instance().snapshotGraph();
+			res = playerBotPlanLocalSnapshot(
+			    *navSnap, actor, workerDanger, risk, start, goal, blockedKeys, maximumExpandedNodes,
+			    steps, expandedNodes, closestPosition, costSummary, sameFloorOnly,
+			    observe ? &watched : nullptr, graphSnap.get());
+			if (observe && !watched.empty()) {
+				PlayerBotRouteChanges::absorbTiles(watched);
+			}
+			usedSnapshot = true;
+		}
+	}
+	if (!usedSnapshot) {
+		const PlayerBotNavigator navigator;
+		res = navigator.planFrom(player, start, goal, blockedPositions, steps, expandedNodes,
+		                         maximumExpandedNodes, closestPosition, costPolicy, costSummary, sameFloorOnly);
+	}
+	return res;
 }
 
 PlayerBotNavigationRoutePlan PlayerBotController::planNavigationRoute(Player& player, const Position& destination,
@@ -859,10 +992,10 @@ PlayerBotNavigationRoutePlan PlayerBotController::planCompleteNavigationRoute(
 		std::deque<PlayerBotNavigationStep> segment;
 		uint64_t segmentNodes = 0;
 		PlayerBotNavigationCostSummary segmentCost;
-		const PlayerBotNavigationResult result = navigator.planFrom(
-		    player, segmentStart, topologyRoute->waypoint, blockedPositions, segment, segmentNodes,
+		const PlayerBotNavigationResult result = planLocalSnapshotOrLive(
+		    player, segmentStart, PlayerBotNavigationGoal::exact(topologyRoute->waypoint), blockedPositions, segment, segmentNodes,
 		    maximumExpandedNodes > plan.metrics.expandedNodes ? maximumExpandedNodes - plan.metrics.expandedNodes : 0,
-		    &plan.metrics.closestPosition, &costPolicy, &segmentCost);
+		    &plan.metrics.closestPosition, &costPolicy, &segmentCost, false);
 		plan.metrics.expandedNodes += segmentNodes;
 		plan.metrics.transientRiskRejected = segmentCost.transientRiskRejected;
 		if (result != PlayerBotNavigationResult::Reached) {
@@ -944,10 +1077,10 @@ PlayerBotNavigationRoutePlan PlayerBotController::planNavigationRoute(Player& pl
 	// with no paid/coarse prefix that could differ from the discovery proof.
 	if ((risk && risk->requiresZeroRisk()) || sameFloorOnly || goal.type != PlayerBotNavigationGoalType::Exact) {
 		routePlan.metrics.waypoint = goal.representative();
-		routePlan.metrics.result = navigator.plan(player, goal, blockedPositions, routePlan.steps,
-		                                          routePlan.metrics.expandedNodes, maximumExpandedNodes,
-		                                          &routePlan.metrics.closestPosition, &costPolicy, &costSummary,
-		                                          sameFloorOnly);
+		routePlan.metrics.result = planLocalSnapshotOrLive(player, player.getPosition(), goal, blockedPositions,
+		                                                   routePlan.steps, routePlan.metrics.expandedNodes,
+		                                                   maximumExpandedNodes, &routePlan.metrics.closestPosition,
+		                                                   &costPolicy, &costSummary, sameFloorOnly);
 		routePlan.metrics.movementCost = costSummary.movementCost;
 		routePlan.metrics.transientRiskRejected = costSummary.transientRiskRejected;
 		routePlan.metrics.dangerEvidence = PlayerBotNavigationDangerEvidence::Detailed;
@@ -995,9 +1128,10 @@ PlayerBotNavigationRoutePlan PlayerBotController::planNavigationRoute(Player& pl
 	}
 	const Position localDestination = topologyRoute ? topologyRoute->waypoint : destination;
 	routePlan.metrics.waypoint = localDestination;
-	routePlan.metrics.result = navigator.plan(player, localDestination, blockedPositions, routePlan.steps,
-	                                          routePlan.metrics.expandedNodes, maximumExpandedNodes,
-	                                          &routePlan.metrics.closestPosition, &costPolicy, &costSummary);
+	routePlan.metrics.result = planLocalSnapshotOrLive(
+	    player, currentPosition, PlayerBotNavigationGoal::exact(localDestination), blockedPositions,
+	    routePlan.steps, routePlan.metrics.expandedNodes, maximumExpandedNodes,
+	    &routePlan.metrics.closestPosition, &costPolicy, &costSummary, false);
 	routePlan.metrics.movementCost = costSummary.movementCost;
 	routePlan.metrics.transientRiskRejected = costSummary.transientRiskRejected;
 	routePlan.metrics.localDangerCost = costSummary.dangerCost;
@@ -1224,8 +1358,8 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::planNpcTravelRo
 				std::deque<PlayerBotNavigationStep> steps;
 				uint64_t expandedNodes = 0;
 				PlayerBotNavigationCostSummary segmentCost;
-				const PlayerBotNavigationResult result = navigator.planFrom(
-					player, states[stateIndex], approach, blockedPositions, steps, expandedNodes,
+				const PlayerBotNavigationResult result = planLocalSnapshotOrLive(
+					player, states[stateIndex], PlayerBotNavigationGoal::exact(approach), blockedPositions, steps, expandedNodes,
 					std::min(segmentNodeBudget, graphNodeBudget - graphExpandedNodes), nullptr, &costPolicy, &segmentCost);
 				graphExpandedNodes += expandedNodes;
 				if (result == PlayerBotNavigationResult::Reached) {
@@ -1283,30 +1417,39 @@ std::optional<PlayerBotNavigationRoutePlan> PlayerBotController::planNpcTravelRo
 					selectedFare = current.fare;
 				}
 			}
-		}
-		if (current.state != 0 && graphExpandedNodes < graphNodeBudget &&
-		    playerBotNavigationDistance(states[current.state], destination) <= 512) {
-			std::deque<PlayerBotNavigationStep> finalSteps;
-			uint64_t expandedNodes = 0;
-			PlayerBotNavigationCostSummary finalCost;
-			const PlayerBotNavigationResult result = navigator.planFrom(
-				player, states[current.state], destination, blockedPositions, finalSteps, expandedNodes,
-				std::min(segmentNodeBudget, graphNodeBudget - graphExpandedNodes), nullptr, &costPolicy, &finalCost);
-			graphExpandedNodes += expandedNodes;
-			if (result == PlayerBotNavigationResult::Reached) {
-				const double totalCost = current.cost + (sellEconomy ?
-					playerBotTransportRouteCost(travelSeconds(finalSteps), 0, finalCost.dangerCost, true) :
-					double(movementCost(finalSteps) + finalCost.dangerCost / 10));
-				if (totalCost < selectedCost) {
-					selectedCost = totalCost;
-					selectedEdge = current.firstEdge;
-					selectedDangerCost = static_cast<uint32_t>(std::min<uint64_t>(
-					    static_cast<uint64_t>(current.dangerCost) + finalCost.dangerCost,
-					    std::numeric_limits<uint32_t>::max()));
-					selectedMaximumDanger = std::max(current.maximumDanger, finalCost.maximumHealthLossPerSecond);
-					selectedRouteSteps = current.routeSteps + static_cast<uint32_t>(finalSteps.size());
-					selectedTravelSeconds = current.travelSeconds + travelSeconds(finalSteps);
-					selectedFare = current.fare;
+			const uint32_t distToDest = playerBotNavigationDistance(states[current.state], destination);
+			const double optimisticFinalCost = current.cost + (sellEconomy ?
+				playerBotTransportRouteCost(distToDest * player.getStepDuration() / 1000.0, 0, 0, true) :
+				double(distToDest));
+			const bool coarselyDisconnected = !destinationPortals &&
+			    PlayerBotTopology::instance().walkNode(states[current.state]) &&
+			    PlayerBotTopology::instance().walkNode(destination);
+			const bool exactSameComponentBound = destinationPortals && *destinationPortals == 0;
+			if (!coarselyDisconnected && !exactSameComponentBound &&
+			    optimisticFinalCost < selectedCost &&
+			    graphExpandedNodes < graphNodeBudget && distToDest <= 512) {
+				std::deque<PlayerBotNavigationStep> finalSteps;
+				uint64_t expandedNodes = 0;
+				PlayerBotNavigationCostSummary finalCost;
+				const PlayerBotNavigationResult result = planLocalSnapshotOrLive(
+					player, states[current.state], PlayerBotNavigationGoal::exact(destination), blockedPositions, finalSteps, expandedNodes,
+					std::min(segmentNodeBudget, graphNodeBudget - graphExpandedNodes), nullptr, &costPolicy, &finalCost);
+				graphExpandedNodes += expandedNodes;
+				if (result == PlayerBotNavigationResult::Reached) {
+					const double totalCost = current.cost + (sellEconomy ?
+						playerBotTransportRouteCost(travelSeconds(finalSteps), 0, finalCost.dangerCost, true) :
+						double(movementCost(finalSteps) + finalCost.dangerCost / 10));
+					if (totalCost < selectedCost) {
+						selectedCost = totalCost;
+						selectedEdge = current.firstEdge;
+						selectedDangerCost = static_cast<uint32_t>(std::min<uint64_t>(
+						    static_cast<uint64_t>(current.dangerCost) + finalCost.dangerCost,
+						    std::numeric_limits<uint32_t>::max()));
+						selectedMaximumDanger = std::max(current.maximumDanger, finalCost.maximumHealthLossPerSecond);
+						selectedRouteSteps = current.routeSteps + static_cast<uint32_t>(finalSteps.size());
+						selectedTravelSeconds = current.travelSeconds + travelSeconds(finalSteps);
+						selectedFare = current.fare;
+					}
 				}
 			}
 		}
@@ -1480,10 +1623,32 @@ PlayerBotHuntReturnCoverageContext PlayerBotController::huntReturnCoverageContex
 	if (proof && proof->source == coveredPosition && proof->destination == huntReturnDestination)
 		context.travelExposure = proof->travelExposure;
 	else context.travelExposure = huntReturnCoverage.travelExposureAt(coveredPosition);
-	const auto combat = equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(player), PlayerBotEquipmentAdapter::loadout(player));
+	const auto combat = cachedCombatProfile(player);
 	context.travelField = travelSafety.dangerField(combat);
 	context.observationIdentity = travelSafety.safetyIdentity();
 	return context;
+}
+
+double PlayerBotController::minimumPaidTravelCost(
+	const Player& player, const Position& source, const std::set<Position>& blockedPositions) const
+{
+	if (player.isPzLocked()) return std::numeric_limits<double>::infinity();
+	const uint64_t availableMoney = playerBotHuntTransportFunds(player.getMoney() + player.getBankBalance(), 0);
+	double minPaidCost = std::numeric_limits<double>::infinity();
+	for (Npc* npc : playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::Travel, source)) {
+		if (blockedPositions.find(npc->getPosition()) != blockedPositions.end()) continue;
+		for (const NpcTravelOffer& offer : npc->getTravelOffers()) {
+			if (!playerBotNpcTravelOfferEligible(player.getLevel(), player.isPremium(), availableMoney,
+			                                     offer.level, offer.premium, offer.price,
+			                                     offer.hasOpaqueCondition, offer.hasOpaqueAction) ||
+			    offer.destination == source) continue;
+			const auto unavailable = unavailableTravelOffers.find({npc->getID(), offer.destination});
+			if (unavailable != unavailableTravelOffers.end() && unavailable->second > GameClock::now()) continue;
+			const double lb = 1.0 + offer.price / 10.0;
+			if (lb < minPaidCost) minPaidCost = lb;
+		}
+	}
+	return minPaidCost;
 }
 
 PlayerBotNavigationRoutePlan PlayerBotController::planHuntTravelRoute(
@@ -1493,9 +1658,27 @@ PlayerBotNavigationRoutePlan PlayerBotController::planHuntTravelRoute(
 {
 	const auto walkingStarted = std::chrono::steady_clock::now();
 	PlayerBotNavigationRoutePlan walking = planCompleteNavigationRoute(player, source, destination, blockedPositions);
+	auto safe = [this](const PlayerBotNavigationRoutePlan& route) {
+		return route.metrics.result == PlayerBotNavigationResult::Reached &&
+		       playerBotNavigationRiskVerdict(riskProfile, route.metrics) == PlayerBotNavigationRiskVerdict::Accepted;
+	};
+	auto cost = [](const PlayerBotNavigationRoutePlan& route) {
+		return route.metrics.estimatedTravelSeconds + route.metrics.fare / 10.0 + route.metrics.dangerCost / 10.0;
+	};
+	bool skipPaid = false;
+	if (!timing && safe(walking) &&
+	    (intent != PlayerBotRouteIntent::ForcedReturn || walking.metrics.dangerCost == 0)) {
+		// Any paid itinerary takes at least 1s NPC talk plus the cheapest
+		// eligible fare. If walking already beats that lower bound, skip the
+		// travel-graph search completely.
+		if (cost(walking) <= minimumPaidTravelCost(player, source, blockedPositions)) skipPaid = true;
+	}
 	const auto npcStarted = std::chrono::steady_clock::now();
-	auto paid = planNpcTravelRoute(player, source, destination, blockedPositions,
-	                              playerBotNavigationMaximumExpandedNodes, estimateOnly);
+	std::optional<PlayerBotNavigationRoutePlan> paid;
+	if (!skipPaid) {
+		paid = planNpcTravelRoute(player, source, destination, blockedPositions,
+		                          playerBotNavigationMaximumExpandedNodes, estimateOnly);
+	}
 	if (timing) {
 		++timing->attempts;
 		timing->walkingTime += npcStarted - walkingStarted;
@@ -1508,10 +1691,6 @@ PlayerBotNavigationRoutePlan PlayerBotController::planHuntTravelRoute(
 			timing->npcReached += paid->metrics.result == PlayerBotNavigationResult::Reached;
 		}
 	}
-	auto safe = [this](const PlayerBotNavigationRoutePlan& route) {
-		return route.metrics.result == PlayerBotNavigationResult::Reached &&
-		       playerBotNavigationRiskVerdict(riskProfile, route.metrics) == PlayerBotNavigationRiskVerdict::Accepted;
-	};
 	if (intent == PlayerBotRouteIntent::ForcedReturn) {
 		// Compare only detailed risk. A coarse paid itinerary can be followed
 		// one verified leg at a time when no walking route was found.
@@ -1521,9 +1700,6 @@ PlayerBotNavigationRoutePlan PlayerBotController::planHuntTravelRoute(
 	// A paid itinerary with estimated future legs cannot prove return safety.
 	if (!paid || !safe(*paid)) return walking;
 	if (!safe(walking)) return std::move(*paid);
-	auto cost = [](const PlayerBotNavigationRoutePlan& route) {
-		return route.metrics.estimatedTravelSeconds + route.metrics.fare / 10.0 + route.metrics.dangerCost / 10.0;
-	};
 	return cost(*paid) < cost(walking) ? std::move(*paid) : std::move(walking);
 }
 
@@ -1796,9 +1972,7 @@ std::optional<PlayerBotNavigationStep> PlayerBotController::selectPullBackStep(
 		step.direction = direction;
 		step.target = step.expectedPosition = candidate;
 		if (!navigator.validateStep(player, currentPosition, step, avoid) ||
-		    !travelSafety.stepSafe(player, step,
-		        equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(player), PlayerBotEquipmentAdapter::loadout(player)),
-		        riskProfile)) {
+		    !travelSafety.stepSafe(player, step, cachedCombatProfile(player), riskProfile)) {
 			continue;
 		}
 		const uint32_t distFromBlocker = playerBotNavigationDistance(candidate, blockedTarget);
@@ -1835,7 +2009,7 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 {
 	const Position destination = goal.representative();
 	const auto now = GameClock::now();
-	const auto navCombat = equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(*player), PlayerBotEquipmentAdapter::loadout(*player));
+	const auto navCombat = cachedCombatProfile(*player);
 	if (travelSafety.refreshNavigationExposure(currentPosition, navCombat)) {
 		navigationRuntime.deferPlan();
 	}
@@ -1887,8 +2061,9 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 			routePlan.metrics.maximumHealthLossPerSecond = preflightFixture == NavigationPreflightFixture::Risk ? 1 : 0;
 			routePlan.steps.push_back({PlayerBotNavigationAction::Move, DIRECTION_NONE, currentPosition, currentPosition});
 		} else {
+			const uint64_t effectiveBudget = std::min(fixturePlan.maximumExpandedNodes, routeNodeBudget);
 			routePlan = planNavigationRoute(*player, outcome.routeRequest->goal, blockedPositions,
-			                                std::min(fixturePlan.maximumExpandedNodes, routeNodeBudget), sameFloorOnly, risk);
+			                                effectiveBudget, sameFloorOnly, risk);
 		}
 		PlayerBotNavigationCostPolicy transientPolicy = navigationCostPolicy(*player);
 		if (risk) transientPolicy.risk = *risk;
@@ -2340,6 +2515,8 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 
 void PlayerBotController::navigate()
 {
+	pendingAsyncWalk = false;
+	asyncWalkFallbackDelayMs = 0;
 	auto decisionTimer = telemetry.recordDecision();
 	if (g_game.getGameState() == GAME_STATE_SHUTDOWN) {
 		return;
@@ -2419,7 +2596,7 @@ void PlayerBotController::navigate()
 		return;
 	}
 	travelSafety.observe(*player);
-	const auto safetyCombat = equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(*player), PlayerBotEquipmentAdapter::loadout(*player));
+	const auto safetyCombat = cachedCombatProfile(*player);
 	PlayerBotTurnObservation safetyTurn;
 	safetyTurn.travelSafetyRequired = travelSafety.required(*player, safetyCombat, riskProfile);
 	if (turnRouter.route(safetyTurn) == PlayerBotTurnCommand::TravelSafety) {
@@ -2428,7 +2605,7 @@ void PlayerBotController::navigate()
 			navigationStepTimeout,
 			blockedRouteRetryInterval,
 			[this](const Player& p) {
-				return equipmentPolicy.combatProfile(PlayerBotEquipmentAdapter::player(p), PlayerBotEquipmentAdapter::loadout(p));
+				return cachedCombatProfile(p);
 			},
 			[this](const char* event, const Position& pos, const std::string& fields) { emit(event, pos, fields); },
 			[this](uint32_t delayMs) { schedule(delayMs); },

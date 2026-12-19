@@ -17,18 +17,38 @@ class PlayerBotNavSnapshot;
 class PlayerBotTravelDangerField;
 
 struct PlayerBotWorkerAtlasSnapshot {
+	struct CellEntry {
+		uint64_t key = std::numeric_limits<uint64_t>::max();
+		uint32_t offset = 0;
+		uint32_t count = 0;
+	};
+
 	uint64_t revision = 0;
 	uint64_t spawnGeneration = 0;
 	uint64_t topologyGeneration = 0;
 	std::vector<Position> spawnPositions;
-	std::unordered_map<uint64_t, std::vector<size_t>> spawnBuckets;
-	PlayerBotRouteChanges::TileSet activeSpawnNeighborhoods;
+	// Open-addressed 8x8 cell table mapping (x>>3, y>>3, z) -> slice in neighborhoodSpawns.
+	std::vector<CellEntry> cellTable;
+	std::vector<uint32_t> neighborhoodSpawns;
+
+	const CellEntry* findNeighborhood(uint64_t key) const {
+		if (cellTable.empty()) return nullptr;
+		const size_t mask = cellTable.size() - 1;
+		size_t idx = PlayerBotRouteChanges::mixTile(key) & mask;
+		while (true) {
+			const CellEntry& entry = cellTable[idx];
+			if (entry.key == key) return &entry;
+			if (entry.key == std::numeric_limits<uint64_t>::max()) return nullptr;
+			idx = (idx + 1) & mask;
+		}
+	}
 };
 
 // Immutable per-profile danger snapshot safe for lock-free off-thread planning.
 struct PlayerBotWorkerDangerSnapshot {
 	bool enabled = false;
 	int32_t maximumHealth = 1;
+	uint64_t profileId = 0;
 	std::shared_ptr<const PlayerBotWorkerAtlasSnapshot> atlas;
 	std::shared_ptr<const std::vector<PlayerBotDamageRates>> spawnDamages;
 	std::shared_ptr<const PlayerBotTravelDangerField> dynamicField;

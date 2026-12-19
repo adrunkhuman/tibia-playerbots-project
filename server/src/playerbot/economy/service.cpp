@@ -19,6 +19,7 @@
 #include "playerbot/economy/sell_loot_approach.h"
 #include "playerbot/economy/sell_loot_basket.h"
 #include "playerbot/core/planning_budget.h"
+#include "playerbot/core/planning_pool.h"
 #include "playerbot/economy/service_route.h"
 #include "playerbot/hunt/travel_policy.h"
 #include "playerbot/nav/transport_search.h"
@@ -1663,6 +1664,7 @@ void PlayerBotController::processService(Player* player, const Position& current
 		std::optional<PlayerBotPlanningBudget::Charge> routeCharge;
 		PlayerBotNavigationRoutePlan routePlan;
 		bool validatedNpcTravel = false;
+		bool usedBlockedWalkRetry = false;
 		// Failed steps mark their tile blocked for a while, usually a wandering
 		// NPC or animal. The planner ignores creatures, so route around them here.
 		const std::set<Position> blockedPositions = navigationRuntime.activeBlockedPositions(gameStartedAt);
@@ -1677,6 +1679,14 @@ void PlayerBotController::processService(Player* player, const Position& current
 			const uint64_t reserve = std::max(huntTravelRecoveryFundsReserve(*player, huntTravelBudgetPhase),
 			                                  huntTravelReturnFareReserve(huntTravelBudgetPhase));
 			const bool sellEconomy = sellingLocalLoot;
+			const bool keepBlockedWalkRetry = serviceRouteSearch && serviceRouteSearch->retryingBlockedWalk &&
+			    serviceRouteSearch->origin == currentPosition &&
+			    serviceRouteSearch->destination == command.destination &&
+			    serviceRouteSearch->providerId == command.providerId;
+			if (keepBlockedWalkRetry) {
+				request.walkingOnly = true;
+				request.blockedPositions = blockedPositions;
+			}
 			const char* restartReason = !serviceRouteSearch ? nullptr :
 			    serviceRouteSearch->origin != currentPosition ? "origin" :
 			    serviceRouteSearch->destination != command.destination ? "destination" :
@@ -1766,6 +1776,7 @@ void PlayerBotController::processService(Player* player, const Position& current
 					}
 				}
 			}
+			usedBlockedWalkRetry = serviceRouteSearch && serviceRouteSearch->retryingBlockedWalk;
 			serviceRouteSearch.reset();
 		}
 		// A creature blocking a validated step (usually a wandering NPC or pet)
@@ -1785,6 +1796,22 @@ void PlayerBotController::processService(Player* player, const Position& current
 			// engine. Never replace that proof with a legacy walking detour.
 			// If the exact destination itself is blocked, no detour can land on it.
 			if (!sellingLocalLoot && blockedPositions.count(command.destination) == 0) {
+				if (!preparationPurchase && !usedBlockedWalkRetry &&
+				    PlayerBotPlanningPool::instance().enabled() && !hasHouseAccess(*player)) {
+					serviceRouteSearch.emplace();
+					auto& retrySearch = *serviceRouteSearch;
+					retrySearch.origin = currentPosition;
+					retrySearch.destination = command.destination;
+					retrySearch.providerId = command.providerId;
+					retrySearch.reserve = std::max(huntTravelRecoveryFundsReserve(*player, huntTravelBudgetPhase),
+					                               huntTravelReturnFareReserve(huntTravelBudgetPhase));
+					retrySearch.sellEconomy = false;
+					retrySearch.walkingOnly = true;
+					retrySearch.retryingBlockedWalk = true;
+					retrySearch.pass = (uint64_t(1) << 62) | (uint64_t(playerId) << 24) | ++serviceRouteSerial;
+					schedule(routeSearchContinuationInterval);
+					return;
+				}
 				detour = preparationPurchase ? planNavigationRoute(*player,
 				    PlayerBotNavigationGoal::exact(command.destination), blockedPositions, 4096, false, &detourRisk) :
 				    planCompleteNavigationRoute(*player, command.destination, blockedPositions);
@@ -2700,17 +2727,43 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 		PlayerBotNavigationRoutePlan routePlan;
 		const bool remoteLiquidation = valid && candidate.approachPosition != currentPosition &&
 		    sellLootPlan && candidate.depotId == sellLootPlan->sourceDepotId;
-		if (!remoteLiquidation) depotSourceRouteSearch.reset();
-		if (remoteLiquidation) {
-			const uint64_t reserve = std::max(huntTravelRecoveryFundsReserve(player, huntTravelBudgetPhase),
-			                                  huntTravelReturnFareReserve(huntTravelBudgetPhase));
+		bool fastLocalDepotResolved = false;
+		if (!remoteLiquidation && valid && candidate.approachPosition != currentPosition && !depotSourceRouteSearch) {
+			const auto activeBlocked = navigationRuntime.activeBlockedPositions(gameStartedAt);
+			if (activeBlocked.count(candidate.approachPosition) != 0) {
+				routePlan.metrics.attempted = true;
+				routePlan.metrics.result = PlayerBotNavigationResult::Unreachable;
+				fastLocalDepotResolved = true;
+			} else if (playerBotNavigationDistance(currentPosition, candidate.approachPosition) <= 128) {
+				PlayerBotNavigationRoutePlan fastWalk = planCompleteNavigationRoute(
+				    player, currentPosition, candidate.approachPosition, activeBlocked, 256);
+				const bool fastSafe = fastWalk.metrics.result == PlayerBotNavigationResult::Reached &&
+				    playerBotNavigationRiskVerdict(riskProfile, fastWalk.metrics) == PlayerBotNavigationRiskVerdict::Accepted;
+				const double fastCost = fastWalk.metrics.estimatedTravelSeconds + fastWalk.metrics.dangerCost / 10.0;
+				if (fastSafe &&
+				    (huntTravelBudgetPhase != HuntTravelBudgetPhase::ReturnToDepot || fastWalk.metrics.dangerCost == 0) &&
+				    fastCost <= minimumPaidTravelCost(player, currentPosition, activeBlocked)) {
+					routePlan = std::move(fastWalk);
+					fastLocalDepotResolved = true;
+				}
+			}
+		}
+		const bool asyncDepotSearch = valid && candidate.approachPosition != currentPosition && !fastLocalDepotResolved &&
+		    (remoteLiquidation || (PlayerBotPlanningPool::instance().enabled() && !hasHouseAccess(player)));
+		if (!asyncDepotSearch) depotSourceRouteSearch.reset();
+		if (asyncDepotSearch) {
+			const uint64_t reserve = remoteLiquidation ?
+			    std::max(huntTravelRecoveryFundsReserve(player, huntTravelBudgetPhase),
+			             huntTravelReturnFareReserve(huntTravelBudgetPhase)) : 0;
+			const uint64_t sourceFareLimit = remoteLiquidation ? sellLootPlan->sourceFare : std::numeric_limits<uint64_t>::max();
 			if (!depotSourceRouteSearch || depotSourceRouteSearch->origin != currentPosition ||
 			    depotSourceRouteSearch->destination != candidate.approachPosition ||
 			    depotSourceRouteSearch->locker != candidate.lockerPosition ||
 			    depotSourceRouteSearch->depotId != candidate.depotId ||
 			    depotSourceRouteSearch->lockerItemId != candidate.lockerItemId ||
 			    depotSourceRouteSearch->reserve != reserve ||
-			    depotSourceRouteSearch->sourceFare != sellLootPlan->sourceFare) {
+			    depotSourceRouteSearch->sourceFare != sourceFareLimit ||
+			    depotSourceRouteSearch->remoteLiquidation != remoteLiquidation) {
 				depotSourceRouteSearch.emplace();
 				auto& search = *depotSourceRouteSearch;
 				search.origin = currentPosition;
@@ -2719,7 +2772,8 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 				search.depotId = candidate.depotId;
 				search.lockerItemId = candidate.lockerItemId;
 				search.reserve = reserve;
-				search.sourceFare = sellLootPlan->sourceFare;
+				search.sourceFare = sourceFareLimit;
+				search.remoteLiquidation = remoteLiquidation;
 				search.pass = (uint64_t(1) << 61) | (uint64_t(playerId) << 24) | ++depotSourceRouteSerial;
 			}
 			auto& search = *depotSourceRouteSearch;
@@ -2736,11 +2790,17 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 				PlayerBotHuntRouteRequest request;
 				request.planningPass = search.pass;
 				// Revalidate the selected walking source without searching unrelated travel offers.
-				request.walkingOnly = !sellLootPlan->sourceAllowNpcTravel;
+				request.walkingOnly = remoteLiquidation ? !sellLootPlan->sourceAllowNpcTravel : false;
+				request.preferSafeWalking = !remoteLiquidation &&
+				    playerBotNavigationDistance(currentPosition, candidate.approachPosition) <= 128;
 				request.from = currentPosition;
 				request.to = candidate.approachPosition;
+				if (!remoteLiquidation) {
+					request.blockedPositions = navigationRuntime.activeBlockedPositions(gameStartedAt);
+				}
 				PlayerBotHuntRouteTiming timing;
-				planned = advanceHuntTravelRoute(player, request, currentPosition, timing, reserve, true, &walking);
+				planned = advanceHuntTravelRoute(player, request, currentPosition, timing, reserve,
+				                                 remoteLiquidation, &walking);
 			}
 			if (!planned && ++search.turns < maximumRouteSearchTurns) {
 				depotDiscoveryTelemetry.pending(std::chrono::duration_cast<std::chrono::microseconds>(
@@ -2754,20 +2814,29 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 				routePlan.metrics.result = PlayerBotNavigationResult::NodeLimit;
 			} else {
 				routePlan = std::move(*planned);
-				const auto paid = std::find_if(routePlan.steps.begin(), routePlan.steps.end(), [](const auto& step) {
-					return step.action == PlayerBotNavigationAction::NpcTravel;
-				});
-				// The detailed selector proves the entire trip and returns its validated
-				// walk to the boarding NPC. Otherwise walk.
-				if (paid != routePlan.steps.end() && !(sellLootPlan->sourceAllowNpcTravel &&
-				    routePlan.metrics.result == PlayerBotNavigationResult::Reached &&
-				    playerBotNavigationRiskVerdict(riskProfile, routePlan.metrics) == PlayerBotNavigationRiskVerdict::Accepted &&
-				    routePlan.metrics.fare <= sellLootPlan->sourceFare)) {
-					routePlan = std::move(walking);
+				if (remoteLiquidation) {
+					const auto paid = std::find_if(routePlan.steps.begin(), routePlan.steps.end(), [](const auto& step) {
+						return step.action == PlayerBotNavigationAction::NpcTravel;
+					});
+					// The detailed selector proves the entire trip and returns its validated
+					// walk to the boarding NPC. Otherwise walk.
+					if (paid != routePlan.steps.end() && !(sellLootPlan->sourceAllowNpcTravel &&
+					    routePlan.metrics.result == PlayerBotNavigationResult::Reached &&
+					    playerBotNavigationRiskVerdict(riskProfile, routePlan.metrics) == PlayerBotNavigationRiskVerdict::Accepted &&
+					    routePlan.metrics.fare <= sellLootPlan->sourceFare)) {
+						routePlan = std::move(walking);
+					}
+				} else if (huntTravelBudgetPhase == HuntTravelBudgetPhase::ReturnToDepot &&
+				           (routePlan.metrics.result != PlayerBotNavigationResult::Reached ||
+				            playerBotNavigationRiskVerdict(riskProfile, routePlan.metrics) != PlayerBotNavigationRiskVerdict::Accepted)) {
+					// Forced returns may still accept a coarse paid exit when no detailed safe walk exists.
+					routePlan = planHuntTravelRoute(player, currentPosition, candidate.approachPosition,
+					    navigationRuntime.activeBlockedPositions(gameStartedAt), false, nullptr,
+					    PlayerBotRouteIntent::ForcedReturn);
 				}
 			}
 			depotSourceRouteSearch.reset();
-		} else if (valid && candidate.approachPosition != currentPosition) {
+		} else if (!fastLocalDepotResolved && valid && candidate.approachPosition != currentPosition) {
 			// Coarse topology orders candidates; detailed planning judges danger.
 			routePlan = planHuntTravelRoute(player, currentPosition, candidate.approachPosition,
 			    navigationRuntime.activeBlockedPositions(gameStartedAt), false, nullptr,
@@ -2927,16 +2996,16 @@ bool PlayerBotController::discoverDepot(Player& player, const Position& currentP
 		                     command.snapshot.standableCandidates == 0 ? "no_standable_approach" : "no_reachable_locker";
 		// Temporary blocker recovery remains in this episode, rather than
 		// emitting a new failure/start pair on every retry.
-		const bool finalFailure = sellLootPlan || navigationRuntime.activeBlockedPositions(now).empty();
+		const bool finalFailure = sellLootPlan ||
+		    !depotWorkflow.retryBlockedFailure(!navigationRuntime.activeBlockedPositions(now).empty());
 		emitDepotDiscovery(finalFailure ? DepotTelemetry::Result::Failed : DepotTelemetry::Result::Progress,
 		                   currentPosition, reason);
 		if (finalFailure) logActionFailure("depot_discover", reason, currentPosition);
 		else telemetry.recordActionFailure();
 		if (sellLootPlan) {
 			deferSellLoot(player, currentPosition, reason);
-		} else if (!navigationRuntime.activeBlockedPositions(now).empty()) {
+		} else if (!finalFailure) {
 			// A temporarily suppressed blocker can make every approach unreachable.
-			// Retry discovery while the shared suppression remains active.
 			schedule(blockedRouteRetryInterval);
 		} else {
 			stop("depot_unavailable", currentPosition);

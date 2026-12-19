@@ -113,8 +113,11 @@ function Assert-EquipmentOfferEvents {
     param([string]$Logs, [string]$Mode)
 
     $events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
-    $shadow = @($events | Where-Object { $_.event -eq "equipment_offer_shadow" })
-    $candidates = @($events | Where-Object { $_.event -eq "equipment_offer_candidate" })
+    # Accelerated runs can log later decisions before the snapshot; judge the first one only.
+    $shadow = @($events | Where-Object { $_.event -eq "equipment_offer_shadow" } | Select-Object -First 1)
+    $candidates = @($events | Where-Object {
+        $_.event -eq "equipment_offer_candidate" -and $shadow.Count -eq 1 -and $_.sequence -le $shadow[0].sequence
+    })
     $purchases = @($events | Where-Object { $_.event -eq "action_result" -and $_.action -eq "buy_equipment" })
     $equipmentMoves = @($events | Where-Object { $_.event -eq "action_result" -and $_.action -eq "equip_equipment" })
     if ($shadow.Count -ne 1 -or $candidates.Count -lt 1 -or $purchases.Count -ne 0 -or $equipmentMoves.Count -ne 0) {

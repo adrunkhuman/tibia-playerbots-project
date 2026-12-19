@@ -226,7 +226,8 @@ function Assert-GoalArbitrationEvents {
 
     $events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
     $selections = @($events | Where-Object { $_.event -eq "goal_selection" } | Sort-Object decision_id)
-    if ($selections.Count -ne 4 -or
+    # Accelerated runs may log later hunt cycles before the driver stops polling.
+    if ($selections.Count -lt 4 -or
         $selections[0].decision_id -ne 1 -or $selections[0].decision_reason -ne "startup" -or
         $selections[0].to_goal -ne "pickup_reward" -or $selections[0].candidate_id -ne 64120 -or
         $selections[1].decision_id -ne 2 -or $selections[1].decision_reason -ne "pickup_complete" -or
@@ -273,7 +274,7 @@ function Assert-GoalArbitrationEvents {
     })
     if ($initialService.Count -ne 1 -or $initialPickup.Count -ne 1 -or $initialHunt.Count -ne 1 -or
         $cooldown.Count -ne 1 -or $settledService.Count -ne 1 -or $pickupResult.Count -ne 1 -or
-        $serviceResult.Count -ne 1 -or $huntResult.Count -ne 1 -or $huntStarted.Count -ne 2) {
+        $serviceResult.Count -ne 1 -or $huntResult.Count -ne 1 -or $huntStarted.Count -lt 2) {
         throw "Goal arbitration candidate, cooldown, result, or hunt evidence was incomplete."
     }
     if (@($events | Where-Object { $_.event -eq "terminal" }).Count -ne 0) {

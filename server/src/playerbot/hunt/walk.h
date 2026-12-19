@@ -20,6 +20,7 @@
 extern Game g_game;
 extern ConfigManager g_config;
 
+#include <cstring>
 #include <iomanip>
 #include <sstream>
 
@@ -48,11 +49,13 @@ public:
 	}
 
 	bool hasPendingAsyncJob() const { return asyncJob != nullptr; }
+	uint32_t pendingAsyncHorizonMs() const { return asyncHorizonMs; }
 
 	std::optional<PlayerBotNavigationResult> advance(Player& player, const PlayerBotNavigationCostPolicy& policy,
 	    bool rope, bool shovel, const std::string& actorProfile, uint64_t riskRevision,
 	    PlayerBotHuntRouteTiming& timing, uint64_t& budget, uint64_t planningPass,
-	    const PlayerBotAsyncWalkContext* asyncCtx = nullptr)
+	    const PlayerBotAsyncWalkContext* asyncCtx = nullptr,
+	    std::function<void()> onAsyncComplete = {})
 	{
 		if (result) return result;
 		const auto& topology = PlayerBotTopology::instance();
@@ -64,15 +67,21 @@ public:
 				return std::nullopt;
 			}
 			auto finished = std::move(asyncJob);
-			auto& res = finished->result;
+			const auto& res = finished->result;
+			const auto curNav = PlayerBotNavSnapshot::current(g_game.map);
 			bool valid = !finished->cancelled.load(std::memory_order_acquire) &&
 			    topology.generation() == asyncTopologyGeneration &&
-			    PlayerBotRouteChanges::tilesUnchangedSince(res.snapshotEpoch, res.snapshotRevision, res.watchedTiles);
+			    curNav && curNav->snapshotEpoch() == res.snapshotEpoch &&
+			    PlayerBotNavSnapshot::tilesUnchangedSinceContentRev(
+			        res.snapshotEpoch, res.navContentRevision, curNav->navContentRevision(), res.watchedTiles);
 			if (valid && res.result == PlayerBotNavigationResult::Reached) {
+				// Tiles are already verified unchanged since the synchronized
+				// PlayerBotNavSnapshot; only re-validate special/redirect steps live.
 				const PlayerBotNavigator navigator;
 				Position cursor = source;
 				for (const auto& step : res.steps) {
-					if (!navigator.validateStep(player, cursor, step, blockedPositions)) {
+					if ((step.action != PlayerBotNavigationAction::Move || step.expectedPosition != step.target) &&
+					    !navigator.validateStep(player, cursor, step, blockedPositions)) {
 						valid = false;
 						break;
 					}
@@ -81,7 +90,7 @@ public:
 			}
 			if (valid) {
 				PlayerBotRouteChanges::absorbTiles(res.watchedTiles);
-				steps = std::move(res.steps);
+				steps = res.steps;
 				current = res.current;
 				summary = res.summary;
 				seconds = res.seconds;
@@ -101,17 +110,18 @@ public:
 				timing.nodeLimits += res.nodeLimits;
 				timing.alternateItineraries += res.alternateItineraries;
 				timing.corridorSearches += res.corridorSearches;
-				budget = 0;
 				return result = res.result;
 			}
-			// Snapshot changed while the worker was in flight; fall back to synchronous path.
-			asyncFallbackSync = true;
+			// Retry off-thread on a fresh snapshot before falling back to sync main-thread A*.
+			if (++asyncRetries >= 3) {
+				asyncFallbackSync = true;
+			}
 		}
 
 		// Submit fresh connections to the multi-core planning worker pool when available.
 		if (!initialized && !asyncFallbackSync && asyncCtx && asyncCtx->nav && asyncCtx->graph &&
 		    PlayerBotPlanningPool::instance().enabled()) {
-			// Fast dispatcher-side blocked-goal and cached-geometry rejection before queueing.
+			// Fast dispatcher-side blocked-goal rejection before queueing.
 			std::vector<Position> filteredGoals = goals;
 			if (!filteredGoals.empty() && !blockedPositions.empty()) {
 				const bool allBlocked = std::all_of(filteredGoals.begin(), filteredGoals.end(), [&](const Position& goal) {
@@ -125,26 +135,6 @@ public:
 				filteredGoals.erase(std::remove_if(filteredGoals.begin(), filteredGoals.end(), [&](const Position& goal) {
 					return goal != source && blockedPositions.count(goal) != 0;
 				}), filteredGoals.end());
-			}
-
-			std::shared_ptr<const PlayerBotTopologyDistances> cachedDistances;
-			const auto sourceNode = topology.walkNode(source);
-			const std::string geometryProfile = std::to_string(rope ? 1 : 0) + ':' +
-			    std::to_string(shovel ? 1 : 0) + ':' + std::to_string(player.getLevel()) + ':' +
-			    (sourceNode ? std::to_string(*sourceNode) : std::string("off"));
-			const auto geometryKey = key(sourceNode ? Position() : source, {}, geometryProfile, topology.generation(), 0);
-			if (const auto* cached = geometry().lookup(geometryKey)) {
-				cachedDistances = *cached;
-				++timing.topologyCacheHits;
-				const auto coarse = playerBotHuntCoarseVerdict(source, filteredGoals,
-				    [&](Position position) { return topology.walkNode(position).has_value(); },
-				    [&](Position position) { return topology.distanceTo(*cachedDistances, position).has_value(); });
-				if (coarse == PlayerBotHuntCoarseVerdict::Disconnected) {
-					initialized = true;
-					fallbackReason = "coarse_unreachable";
-					++timing.coarseRejects;
-					return result = PlayerBotNavigationResult::Unreachable;
-				}
 			}
 
 			PlayerBotAsyncWalkRequest req;
@@ -164,26 +154,33 @@ public:
 			req.actor = asyncCtx->actor;
 			req.nav = asyncCtx->nav;
 			req.graph = asyncCtx->graph;
-			req.cachedDistances = std::move(cachedDistances);
 			req.danger = asyncCtx->danger;
 			req.riskRevision = asyncCtx->riskRevision;
 
 			auto job = std::make_shared<PlayerBotAsyncWalkJob>();
-			const int64_t barrierMs = GameClock::milliseconds() + 49;
+			const bool inPz = player.getTile() && player.getTile()->hasFlag(TILESTATE_PROTECTIONZONE);
+			const uint32_t horizonMs = inPz ? 500 : 150;
 			if (PlayerBotPlanningPool::instance().submit(
-			        barrierMs,
+			        horizonMs,
 			        [job, request = std::move(req)]() mutable {
 				        if (!job->cancelled.load(std::memory_order_acquire)) {
 					        job->result = playerBotRunAsyncWalkSearch(request, &job->cancelled);
 				        }
-				        job->completed.store(true, std::memory_order_release);
 			        },
-			        []() {})) {
-				asyncJob = std::move(job);
+			        [job, onAsyncComplete = std::move(onAsyncComplete)]() {
+				        job->completed.store(true, std::memory_order_release);
+				        if (onAsyncComplete) onAsyncComplete();
+			        })) {
+				asyncJob = job;
 				asyncTopologyGeneration = topology.generation();
+				asyncHorizonMs = horizonMs;
 				budget = 0;
 				return std::nullopt;
 			}
+			// Queue is temporarily saturated; yield instead of blocking the
+			// dispatcher thread with a synchronous full-map A* search.
+			budget = 0;
+			return std::nullopt;
 		}
 
 		const std::string profile = playerBotNavigationBlockedIdentity(actorProfile, blockedPositions);
@@ -570,6 +567,8 @@ private:
 	std::optional<PlayerBotNavigationResult> result;
 	std::shared_ptr<PlayerBotAsyncWalkJob> asyncJob;
 	uint64_t asyncTopologyGeneration = 0;
+	uint32_t asyncHorizonMs = 150;
+	uint8_t asyncRetries = 0;
 	bool asyncFallbackSync = false;
 };
 
