@@ -630,4 +630,12 @@ function Assert-AdaptiveChallengeEvents {
 		$wait.Count -ne 1 -or $terminal.Count -ne 0 -or $heldEvents.Count -ne 0) {
 		throw "Adaptive challenge evidence was incomplete. idle=$($idle.Count), noKill=$($noKill.Count), invalidEscalation=$($invalidEscalation.Count), escalated=$($escalated.Count), backoff=$($backoff.Count), hold=$($hold.Count), fixture=$($fixture.Count), candidates=$($candidates.Count), exhausted=$($exhausted.Count), wait=$($wait.Count), terminal=$($terminal.Count), held=$($heldEvents.Count)."
 	}
+	# A repeated rest with the same cause must be distinguishable from the first.
+	$repeat = @($events | Where-Object {
+		$_.event -eq "adversity_wait" -and $_.phase -eq "started" -and $_.reason -eq "hunt_scope_exhausted" -and
+		[Array]::IndexOf($events, $_) -gt $resumeIndex
+	} | Select-Object -First 1)
+	if ($wait[0].wait_count -ne 1 -or $resumeIndex -ge $events.Count -or $repeat.Count -ne 1 -or $repeat[0].wait_count -ne 2) {
+		throw "Repeated identical adversity waits were not counted. first=$($wait[0].wait_count), resumed=$($resumeIndex -lt $events.Count), repeat=$($repeat.wait_count)."
+	}
 }
