@@ -312,7 +312,13 @@ bool PlayerBotController::tryOffensiveSpell(Player* player, const Position& curr
 {
 	if (!player) return false;
 	const auto traversalTarget = huntCoordinator.traversalTarget();
-	Creature* target = traversalTarget ? g_game.getCreatureByID(traversalTarget->id) : nullptr;
+	return tryOffensiveSpell(player, currentPosition,
+	    traversalTarget ? g_game.getCreatureByID(traversalTarget->id) : nullptr);
+}
+
+bool PlayerBotController::tryOffensiveSpell(Player* player, const Position& currentPosition, Creature* target)
+{
+	if (!player) return false;
 	return dispatchSpellCommand(*player, currentPosition,
 	    survivalRuntime.decideOffensiveSpell(survivalSnapshot(*player, target), GameClock::now()));
 }

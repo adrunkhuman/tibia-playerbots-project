@@ -1265,6 +1265,11 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 	const PlayerBotCombatDecision decision = huntCoordinator.advanceCombat({currentPosition, GameClock::now(), {}, observed});
 	if (decision.command == PlayerBotCombatCommand::CompleteDefensiveCombat) {
 		finishDefensiveCombat(player, currentPosition, decision.result, decision.reason);
+	} else if (observed.visibleCreature && observed.attackedByPlayer &&
+	           tryOffensiveSpell(player, currentPosition, target)) {
+		// Defend with the same offensive spells the bot uses on a hunt target.
+		schedule(navigationDecisionDelay(*player));
+		return;
 	}
 	schedule(navigationInterval);
 }

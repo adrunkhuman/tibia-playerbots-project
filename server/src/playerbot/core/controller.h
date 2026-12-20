@@ -255,6 +255,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		bool handleHealing(Player* player, const Position& currentPosition);
 		bool trySupportSpell(Player* player, const Position& currentPosition);
 		bool tryOffensiveSpell(Player* player, const Position& currentPosition);
+		bool tryOffensiveSpell(Player* player, const Position& currentPosition, Creature* target);
 		bool dispatchSpellCommand(Player& player, const Position& position, PlayerBotSurvivalCommand command);
 		void verifySpellCast(Player& player, const Position& position);
 		void emitSpellCastEvent(const Position& position, const char* spellName, const char* words, const char* role,
