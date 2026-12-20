@@ -416,7 +416,11 @@ function F.login.onLogin(player)
             "mainland reward fixture did not load the level-8 Thais Knight")
         if player:getStorageValue(F.mainlandRewardStorage) == 1 then
             local armor = player:getSlotItem(CONST_SLOT_ARMOR)
-            assert(armor and armor:getId() == F.mainlandRewardItemId and player:getItemCount(F.starterArmorId) == 1 and
+            -- After the claim the bot normally deposits the displaced jacket at the depot, so it
+            -- may be in the inventory or the depot chest depending on when the restart lands.
+            local depotChest = player:getDepotChest(F.PlayerbotThaisLockerDepotId(), false)
+            local jackets = player:getItemCount(F.starterArmorId) + (depotChest and depotChest:getItemCountById(F.starterArmorId) or 0)
+            assert(armor and armor:getId() == F.mainlandRewardItemId and jackets == 1 and
                 player:getItemCount(1987) >= 1, "mainland reward restart did not preserve the complete equipped bundle")
             assert(player:setStorageValue(F.fixtureReadyStorage, 1), "mainland reward restart fixture could not signal readiness")
             print("PLAYERBOT_GAMEPLAY_TEST MAINLAND_REWARD_RESTART_PASS")
@@ -871,6 +875,9 @@ function F.login.onLogin(player)
             player:addExperience(targetExperience - player:getExperience())
             assert(player:getLevel() == 8, "Oracle recovery fixture could not prepare level 8")
             assert(player:setStorageValue(F.departureRecoveryStorage, 1), "Oracle recovery fixture could not persist its restart marker")
+            -- At level 8 the bot starts walking to the Oracle at once. Unbounded simulation
+            -- speed would finish the departure before the restart lands, so hold it in place.
+            player:setMovementBlocked(true)
             print("PLAYERBOT_GAMEPLAY_TEST ORACLE_LEVEL_EIGHT_RECOVERY_PREPARED")
             return true
         end
