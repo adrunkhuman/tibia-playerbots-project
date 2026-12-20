@@ -260,11 +260,17 @@ Everything a player could observe as elapsed time follows the game clock: `OTSYS
 
 Limits of accelerated runs:
 
-- Speed is bounded by dispatcher CPU, mostly playerbot planning. Historical single-thread four-bot runs averaged about 3x real time (#281, #282); multi-core walk offloading (`PLAYERBOT_PLANNER_THREADS`) and routing caches increase unbounded throughput substantially. Use `python scripts/bench-playerbot-scale.py` for multi-bot accelerated throughput and RSS measurements.
+- Speed is bounded by dispatcher CPU, mostly playerbot planning. Historical single-thread four-bot runs averaged about 3x real time (#281, #282); multi-core walk offloading (`PLAYERBOT_PLANNER_THREADS`) and routing caches increase unbounded throughput substantially. Measure throughput with the [scale benchmark](#scale-benchmarks).
 - The playerbot planning budget is unmetered, because it protects client latency in real time. Planning therefore costs no game time, which makes accelerated runs slightly optimistic.
 - Unbounded mode rejects game client logins. At speed N, the server sends clients N times the creature speed, a beat divided by N, and accepts N times `maxPacketsPerSecond`, so walking stays in time. The Skills window therefore shows N times the real speed. Effects, missiles, and other client animations still play at normal speed, and player reaction time does not scale. With four bots running, client walking keeps up to about 3x and degrades at 4x, where the dispatcher saturates.
 - Time-of-day globalevents, such as the daily server save, do not run when the speed is not `1`.
 - A verifier poll returns events up to the poll, which can be many game seconds after the awaited event. Bound assertions by event `sequence` or `ts`, not by poll timing.
+
+### Scale benchmarks
+
+Use `python scripts/bench-playerbot-scale.py` for multi-bot accelerated throughput and RSS measurements. By default it uses Compose project `angelion` with ports 7171/7172, and it deletes that project's stack, volumes included, before it starts. Do not run it alongside a development stack or the gameplay driver.
+
+To run several benchmarks at once, for example to compare two checkouts, give each run its own `--project` and pass `--no-ports`. The first run of a new project needs `--build`. Add `--cpuset` to give each server its own CPUs, so the runs do not compete for CPU time. Use measurement windows of 10 minutes or more for speed comparisons; short windows vary widely between runs.
 
 ### Long-running stack checks
 

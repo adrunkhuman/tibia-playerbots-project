@@ -1,0 +1,6 @@
+# Benchmark-only overlay: concurrent scale benchmarks need no game client, so
+# they skip the host ports that would otherwise collide. See
+# scripts/bench-playerbot-scale.py --no-ports.
+services:
+  server:
+    ports: !reset []
