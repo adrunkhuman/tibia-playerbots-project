@@ -1,4 +1,4 @@
-local function registerCorpseTestMonster(name, loot, corpseId, hostile, health, attacks, experience, speed)
+local function registerCorpseTestMonster(name, loot, corpseId, hostile, health, attacks, experience, speed, attackable)
     local monsterType = Game.createMonsterType(name)
     local monster = {
         description = name:lower(),
@@ -26,6 +26,8 @@ local function registerCorpseTestMonster(name, loot, corpseId, hostile, health, 
         attacks = attacks,
     }
     monsterType:register(monster)
+    -- register() only applies a true attackable flag.
+    if attackable == false then monsterType:isAttackable(false) end
 end
 
 registerCorpseTestMonster("Playerbot Empty Corpse", {})
@@ -57,3 +59,12 @@ registerCorpseTestMonster("Playerbot Melee Chaser", {
     {name = "combat", type = COMBAT_LIFEDRAIN, interval = 2000, chance = 100,
         minDamage = -6, maxDamage = -6, target = true, range = 1},
 }, nil, 200)
+-- #377: stationary, unpushable neck blockers. The first is too sturdy for the
+-- 60-second passage-fight estimate of the fixture's level-1 club fighter, yet
+-- slow enough to hurt (1 HP / 10 s) that the bot outlasts it without food; the
+-- second cannot be attacked at all.
+registerCorpseTestMonster("Playerbot Neck Blocker", {}, nil, true, 400, {
+    {name = "combat", type = COMBAT_LIFEDRAIN, interval = 10000, chance = 100,
+        minDamage = -1, maxDamage = -1, target = true, range = 1},
+})
+registerCorpseTestMonster("Playerbot Unclearable Neck Blocker", {}, nil, false, 1, nil, nil, nil, false)

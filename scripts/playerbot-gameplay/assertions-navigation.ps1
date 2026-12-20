@@ -278,6 +278,65 @@ function Assert-PassiveBlockerEvents {
 	}
 }
 
+function Get-MonsterBlockerId {
+	param([string]$Logs, [string]$Mode)
+
+	if ($Logs -notmatch "PLAYERBOT_GAMEPLAY_TEST MONSTER_BLOCKER_START (\d+) $Mode") {
+		throw "Monster blocker failed: missing $Mode fixture marker."
+	}
+	return [long]$Matches[1]
+}
+
+function Assert-MonsterBlockerTerminalFree {
+	param($Events)
+
+	$terminal = @($Events | Where-Object {
+		$_.event -in @("death", "terminal") -or
+		($_.event -eq "lifecycle" -and $_.status -in @("dead", "removed", "recovery_abandoned"))
+	})
+	if ($terminal.Count -ne 0) { throw "Monster blocker failed: bot terminated." }
+}
+
+# #377: the bot fights a stationary neck blocker it would otherwise wait behind.
+function Assert-MonsterBlockerEvents {
+	param([string]$Logs)
+
+	$blockerId = Get-MonsterBlockerId -Logs $Logs -Mode "monster_blocker"
+	$events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
+	Assert-MonsterBlockerTerminalFree $events
+	$engaged = @($events | Where-Object {
+		$_.event -eq "target_changed" -and $_.target_id -eq $blockerId -and
+		$_.reason -eq "defensive_path_blocker" -and $_.route_critical -eq $true
+	})
+	$defeated = @($events | Where-Object {
+		$_.event -eq "target_changed" -and $_.previous_target_id -eq $blockerId -and $_.reason -eq "target_defeated"
+	})
+	$reached = @($events | Where-Object { $_.event -eq "objective_transition" -and $_.to -eq "deposit_loot" })
+	if ($engaged.Count -lt 1 -or $defeated.Count -ne 1 -or $reached.Count -ne 1 -or
+		$defeated[0].sequence -gt $reached[0].sequence) {
+		throw "Monster blocker failed. engaged=$($engaged.Count), defeated=$($defeated.Count), reached=$($reached.Count)."
+	}
+}
+
+# #377: a blocker that cannot be fought ends in a bounded depot rest.
+function Assert-UnclearableMonsterBlockerEvents {
+	param([string]$Logs)
+
+	$blockerId = Get-MonsterBlockerId -Logs $Logs -Mode "monster_blocker_unclearable"
+	$events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
+	Assert-MonsterBlockerTerminalFree $events
+	if (@($events | Where-Object { $_.event -eq "target_changed" -and $_.target_id -eq $blockerId }).Count -ne 0) {
+		throw "Monster blocker failed: targeted an unattackable blocker."
+	}
+	$rest = @($events | Where-Object { $_.event -eq "adversity_wait" -and $_.phase -eq "started" })
+	$exhausted = @($events | Where-Object {
+		$_.event -eq "approach_result" -and $_.caller -eq "depot" -and $_.result -eq "failed" -and $_.reason -eq "route_blocked"
+	})
+	if ($rest.Count -ne 1 -or $rest[0].reason -ne "depot_route_blocked" -or $exhausted.Count -lt 1) {
+		throw "Monster blocker failed. rest=$($rest.Count) reason=$($rest[0].reason), exhausted=$($exhausted.Count)."
+	}
+}
+
 function Assert-MutablePortalRouteEvents {
 	param([string]$Logs)
 

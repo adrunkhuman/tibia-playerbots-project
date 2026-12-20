@@ -37,6 +37,32 @@
 		}
 	}
 
+	if ($FullNavigation -or $selectedScenarios.Contains("monster_blocker")) {
+		Invoke-Scenario -Name "monster_blocker" -DefaultTimeoutSeconds 120 -Body {
+			Invoke-Compose down --volumes --remove-orphans
+			$env:PLAYERBOT_GAMEPLAY_MODE = "monster_blocker"
+			Invoke-Compose up --detach
+			Wait-ForLog -Pattern 'PLAYERBOT_GAMEPLAY_TEST MONSTER_BLOCKER_START' | Out-Null
+			$blockerLogs = Wait-ForPlayerbotEvent -Predicate {
+				$_.event -eq "objective_transition" -and $_.to -eq "deposit_loot"
+			}
+			Assert-MonsterBlockerEvents -Logs $blockerLogs
+		}
+	}
+
+	if ($FullNavigation -or $selectedScenarios.Contains("monster_blocker_unclearable")) {
+		Invoke-Scenario -Name "monster_blocker_unclearable" -DefaultTimeoutSeconds 120 -Body {
+			Invoke-Compose down --volumes --remove-orphans
+			$env:PLAYERBOT_GAMEPLAY_MODE = "monster_blocker_unclearable"
+			Invoke-Compose up --detach
+			Wait-ForLog -Pattern 'PLAYERBOT_GAMEPLAY_TEST MONSTER_BLOCKER_START' | Out-Null
+			$blockerLogs = Wait-ForPlayerbotEvent -Predicate {
+				$_.event -eq "adversity_wait" -and $_.phase -eq "started"
+			}
+			Assert-UnclearableMonsterBlockerEvents -Logs $blockerLogs
+		}
+	}
+
 	if ($FullNavigation -or $selectedScenarios.Contains("transit_return")) {
 		Invoke-Scenario -Name "transit_return" -DefaultTimeoutSeconds 60 -Body {
 			Invoke-Compose down --volumes --remove-orphans
