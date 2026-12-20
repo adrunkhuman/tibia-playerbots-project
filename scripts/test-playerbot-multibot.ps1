@@ -91,7 +91,8 @@ function Assert-Events {
         Check ($first.player_id -gt 0 -and $second.player_id -gt 0 -and $first.player_id -ne $second.player_id) "${Case}: player GUIDs collide."
         Check ($first.controller_id -and $second.controller_id -and $first.controller_id -ne $second.controller_id) "${Case}: controller IDs collide."
         Check ($first.server_run_id -eq $second.server_run_id) "${Case}: startup spanned different server runs."
-        $gap = ([DateTimeOffset]::Parse($second.ts) - [DateTimeOffset]::Parse($first.ts)).TotalMilliseconds
+        # ConvertFrom-Json yields DateTime; ::Parse would drop the milliseconds.
+        $gap = ([DateTimeOffset]$second.ts - [DateTimeOffset]$first.ts).TotalMilliseconds
         Check ($gap -ge 1250) "${Case}: second activation was not staggered (gap ${gap}ms)."
     }
     foreach ($group in @($events | Where-Object { $_.controller_id } | Group-Object server_run_id, controller_id)) {

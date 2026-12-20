@@ -106,7 +106,8 @@ try {
         foreach ($bot in $bots) {
             $marks = @($events | Where-Object { $_.bot -eq $bot -and $_.event -eq 'passage_fixture' } | Sort-Object sequence)
             Check ($marks.Count -ge 1 -and $marks[-1].reached -eq $marks[-1].goals) "$bot did not report reaching all goals."
-            $seconds = ([DateTimeOffset]::Parse($marks[-1].ts) - [DateTimeOffset]::Parse($marks[0].ts)).TotalSeconds
+            # ConvertFrom-Json yields DateTime; ::Parse would drop the milliseconds.
+            $seconds = ([DateTimeOffset]$marks[-1].ts - [DateTimeOffset]$marks[0].ts).TotalSeconds
             if ($seconds -ge 1) {
                 $rate = ($marks[-1].decisions - $marks[0].decisions) / $seconds
                 $rates += "$bot=$([Math]::Round($rate, 2))/s over $([Math]::Round($seconds, 1))s"
