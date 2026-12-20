@@ -18,16 +18,16 @@ result = {
     getNumber = function(id, key) assert(id == 42 and key == "value"); return marker end,
     free = function(id) assert(id == 42); freed = freed + 1 end,
 }
-addEvent = function(fn, delay, id, attempts)
-    assert(fn == F.waitForDeathService and delay == 250 and id == 7)
-    queued = function() queued = nil; fn(id, attempts) end
+addEvent = function(fn, delay, id, extra)
+    assert(fn == F.waitForDeathService and delay == 250 and id == 7 and extra == nil)
+    queued = function() queued = nil; fn(id) end
 end
 F.prepareDeath = function(id) assert(id == 7); kills = kills + 1 end
 local function reset(value)
     marker, queued, kills, freed, queries = value, nil, 0, 0, 0
 end
 reset(nil)
-F.waitForDeathService(7, 120)
+F.waitForDeathService(7)
 assert(kills == 0 and queued)
 marker = 0
 queued()
@@ -35,16 +35,17 @@ assert(kills == 0 and freed == 1 and queued)
 marker = 1
 queued()
 assert(kills == 1 and freed == 2 and not queued)
+-- Polling has no game-time cap: at unbounded simulation speed the harness marker
+-- arrives after many polls, and the driver's scenario timeout bounds the wait.
 reset(nil)
-F.waitForDeathService(7, 120)
-local ok, err = pcall(function() while queued do queued() end end)
-assert(not ok and err:find("timed out waiting for recovered service evidence", 1, true))
-assert(queries == 120 and kills == 0 and not queued)
+F.waitForDeathService(7)
+for _ = 1, 1000 do queued() end
+assert(queries == 1001 and kills == 0 and queued)
 reset(1)
 present = false
-assert(not pcall(F.waitForDeathService, 7, 120))
+assert(not pcall(F.waitForDeathService, 7))
 assert(queries == 0 and kills == 0 and not queued)
-print("PASS death fixture: milestone gate, marker cleanup, 30-second polling bound, missing player")
+print("PASS death fixture: milestone gate, marker cleanup, uncapped polling, missing player")
 
 -- Exercise the real login handler: the killer is at the old depot, not within
 -- the recovered player's temple cleanup. Only the recorded creature may go.
@@ -83,14 +84,14 @@ F.removeNearbyMonsters = function()
     assert(F.deathMonsterId == 0, "owned killer not cleared before temple cleanup")
 end
 local scheduled = 0
-addEvent = function(fn, delay, id, attempts)
+addEvent = function(fn, delay, id, extra)
     assert(F.deathMonsterId == 0, "owned killer survived until next death/service timer")
     assert(id == 7)
     scheduled = scheduled + 1
     if scheduled <= 2 then
         assert(fn == F.prepareDeath and delay == 100)
     else
-        assert(fn == F.waitForDeathService and delay == 250 and attempts == 120)
+        assert(fn == F.waitForDeathService and delay == 250 and extra == nil)
     end
 end
 assert(F.login.onLogin(player))
