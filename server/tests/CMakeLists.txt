@@ -119,6 +119,7 @@ add_contract_test(playerbotselllootbasket_contracts)
 add_contract_test(playerbotselllootfilter_contracts)
 add_contract_test(playerbotshortcutheuristic_contracts OPTIMIZE)
 add_contract_test(playerbottravelchurn_contracts OPTIMIZE)
+add_contract_test(playerbottraffic_contracts)
 add_contract_test(playerbottravelsafety_contracts OPTIMIZE)
 
 set(TOPOLOGY_CACHE_TMP "${CMAKE_CURRENT_BINARY_DIR}/topologycache_tmp")

@@ -1,0 +1,15 @@
+# Disposable four-bot passage traffic fixture (#364): the two Knights and the two
+# Paladins on an isolated synthetic passage. Never combine with other overlays.
+services:
+  playerbot-setup:
+    environment:
+      PLAYERBOT_SEED_MAGES: "false"
+
+  server:
+    environment:
+      PLAYERBOT_GAMEPLAY_MODE: "${PLAYERBOT_GAMEPLAY_MODE:-passage_jam}"
+      PLAYERBOT_RELOG_DELAY_SECONDS: "1"
+      PLAYERBOT_TRAFFIC_DEADLINE_MS: "${PLAYERBOT_TRAFFIC_DEADLINE_MS:-240000}"
+    volumes:
+      # ./data is bind-mounted: replace an existing script so no mount stub appears on the host.
+      - ./tests/playerbot_traffic.lua:/app/data/scripts/creaturescripts/player_login_logout_message.lua:ro

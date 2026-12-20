@@ -321,6 +321,8 @@ class PlayerBotNavigationRuntime
 		void resetPatrolRecovery() { session.clearBlockedPositions(); session.resetStepFailures(); }
 		void clearBlockedPositions() { session.clearBlockedPositions(); }
 		void suppressPosition(const Position& position, GameClock::time_point expires) { session.suppress(position, expires); }
+		void releasePosition(const Position& position) { session.release(position); }
+		void resetProgress() { session.resetProgress(); }
 		void clearFixedTargetFailures() { fixedTargetFailures.reset(); }
 
 		size_t routeSize() const { return session.routeSize(); }

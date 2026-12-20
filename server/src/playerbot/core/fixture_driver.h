@@ -2,6 +2,7 @@
 #ifndef FS_PLAYERBOTFIXTUREDRIVER_H
 #define FS_PLAYERBOTFIXTUREDRIVER_H
 
+#include "gameclock.h"
 #include "playerbot/core/test_policy.h"
 #include "position.h"
 
@@ -52,6 +53,14 @@ namespace playerbot {
 		uint16_t lockerItemId = 0;
 	};
 
+	struct PlayerBotFixturePassageStep {
+		Position goal;
+		uint32_t reached = 0; // Goals reached so far, including this call.
+		uint32_t goals = 0;
+		bool arrived = false; // This call arrived at a goal.
+		bool started = false; // First call after fixture setup.
+	};
+
 	struct PlayerBotFixtureEvent {
 		const char* name;
 		std::string fields;
@@ -75,6 +84,11 @@ namespace playerbot {
 			std::optional<Position> travelSafetyGoal() const;
 			// The raid runway is flat; the real-map bridge leg changes floors.
 			bool travelSafetySameFloorOnly() const { return !policy.bridgeRouteFixture; }
+			bool passageScenario() const { return policy.passageFixture != PassageFixture::None; }
+			// Per-bot goal sequence on the synthetic passage; intermediate goals
+			// hold briefly, like a bot trading at a counter.
+			std::optional<PlayerBotFixturePassageStep> passageStep(const std::string& botName, const Position& current,
+			                                                       GameClock::time_point now);
 			uint32_t huntPlanningDuration(uint32_t configuredDurationSeconds) const
 			{
 				return playerBotFixtureHuntPlanningDuration(policy.mainlandLoopFixture, configuredDurationSeconds);
@@ -125,6 +139,9 @@ namespace playerbot {
 			bool forcedUnreachable = false;
 			bool forcedNodeLimit = false;
 			bool delayedInitializationPending = false;
+			uint32_t passageReached = 0;
+			bool passageStarted = false;
+			std::optional<GameClock::time_point> passageArrivedAt;
 	};
 }
 

@@ -67,6 +67,10 @@ const playerbot::PlayerBotTestPolicy& playerBotTestPolicyFromEnvironment()
 		    (std::strcmp(gameplayMode, "raid_travel") == 0 || std::strcmp(gameplayMode, "raid_recovery") == 0 ||
 		     std::strcmp(gameplayMode, "raid_trapped") == 0 || std::strcmp(gameplayMode, "raid_unarmed_escape") == 0);
 		const bool bridgeRouteFixture = gameplayMode && std::strcmp(gameplayMode, "bridge_route") == 0;
+		const PassageFixture passageFixture = !gameplayMode ? PassageFixture::None :
+			std::strcmp(gameplayMode, "passage_jam") == 0 ? PassageFixture::Jam :
+			std::strcmp(gameplayMode, "passage_head_on") == 0 ? PassageFixture::HeadOn : PassageFixture::None;
+		const bool passage = passageFixture != PassageFixture::None;
 		const bool huntAreaArrivalFixture = gameplayMode && std::strcmp(gameplayMode, "hunt_area_arrival") == 0;
 		const bool remoteHuntFixture = gameplayMode && std::strcmp(gameplayMode, "remote_hunt") == 0;
 		const bool depotRiskFallbackFixture = gameplayMode && std::strcmp(gameplayMode, "depot_risk_fallback") == 0;
@@ -74,7 +78,7 @@ const playerbot::PlayerBotTestPolicy& playerBotTestPolicyFromEnvironment()
 			std::strcmp(gameplayMode, "navigation_fare_rejection") == 0 ? NavigationPreflightFixture::Fare :
 			std::strcmp(gameplayMode, "navigation_risk_rejection") == 0 ? NavigationPreflightFixture::Risk :
 			NavigationPreflightFixture::None;
-		const bool startInHunt = raidTravelFixture || bridgeRouteFixture || recoveryLoadoutFixture || (gameplayMode &&
+		const bool startInHunt = raidTravelFixture || bridgeRouteFixture || passage || recoveryLoadoutFixture || (gameplayMode &&
 			(std::strcmp(gameplayMode, "navigation") == 0 || std::strcmp(gameplayMode, "navigation_recovery") == 0 ||
 			 std::strcmp(gameplayMode, "carlin_service_route") == 0 ||
 			 std::strcmp(gameplayMode, "mutable_portal_route") == 0 ||
@@ -179,7 +183,7 @@ const playerbot::PlayerBotTestPolicy& playerBotTestPolicyFromEnvironment()
 			gameplayMode && std::strcmp(gameplayMode, "equipment_buy_provider_unreachable") == 0,
 			adaptiveChallengeFixture,
 			adaptiveChallengeFixture,
-			gameplayMode && (raidTravelFixture || bridgeRouteFixture || recoveryLoadoutFixture || std::strcmp(gameplayMode, "mainland_reward") == 0 ||
+			gameplayMode && (raidTravelFixture || bridgeRouteFixture || passage || recoveryLoadoutFixture || std::strcmp(gameplayMode, "mainland_reward") == 0 ||
 			                 std::strcmp(gameplayMode, "spell_training") == 0 ||
 			                 std::strcmp(gameplayMode, "spell_training_shortlist") == 0 ||
 			                 std::strcmp(gameplayMode, "spell_training_low_supplies") == 0 ||
@@ -204,6 +208,7 @@ const playerbot::PlayerBotTestPolicy& playerBotTestPolicyFromEnvironment()
 			gameplayMode && std::strcmp(gameplayMode, "ranged_position_control") == 0,
 			raidTravelFixture,
 			bridgeRouteFixture,
+			passageFixture,
 		};
 	}();
 	return policy;

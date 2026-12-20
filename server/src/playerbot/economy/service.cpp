@@ -1623,6 +1623,13 @@ void PlayerBotController::processService(Player* player, const Position& current
 		}
 	}
 	observation.now = GameClock::now();
+	observation.congestedProviders = traffic.avoidedProviders(observation.now);
+	for (const auto& [providerId, provider] : observation.providers) {
+		if (provider.inRange) {
+			traffic.clearCongestion(providerId);
+			observation.congestedProviders.erase(providerId);
+		}
+	}
 	if (sellingLocalLoot) for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST; ++slot) {
 		Item* item = player->getInventoryItem(static_cast<slots_t>(slot));
 		if (item && inventoryPolicy.isActionableSlottedItem(*player, *item, static_cast<slots_t>(slot), 0)) {
@@ -1649,7 +1656,13 @@ void PlayerBotController::processService(Player* player, const Position& current
 		}
 	}
 	if (command.type != PlayerBotServiceCommandType::ValidateProviderRoute &&
-	    command.type != PlayerBotServiceCommandType::NavigateProvider) serviceRouteRetry.reset();
+	    command.type != PlayerBotServiceCommandType::NavigateProvider) {
+		serviceRouteRetry.reset();
+		// Talking, trading, or finishing means the provider was reached.
+		if (command.type != PlayerBotServiceCommandType::Wait && command.type != PlayerBotServiceCommandType::None) {
+			serviceRouteRetry.resetCongestion();
+		}
+	}
 	// Keep a sliced search when an exhausted approach needs validation again.
 	if (command.type != PlayerBotServiceCommandType::ValidateProviderRoute && serviceRouteSearch) {
 		serviceRouteSearch.reset();
@@ -1841,9 +1854,32 @@ void PlayerBotController::processService(Player* player, const Position& current
 		    [player](const PlayerBotNavigationStep& step) -> uint32_t {
 			    return step.action == PlayerBotNavigationAction::Move ? player->getStepDuration(step.direction) : 1000;
 		    });
+		// An exclusion explains a failed route only while something still stands
+		// on it within sight. Others are stale: drop them so the next search
+		// treats a distant player as a delay to handle on arrival, not a wall.
+		uint32_t occupiedExclusions = 0, playerExclusions = 0;
+		uint64_t obstruction = 0;
+		for (const Position& blocked : blockedPositions) {
+			const Tile* tile = Position::areInRange<8, 6, 0>(blocked, currentPosition) ? g_game.map.getTile(blocked) : nullptr;
+			const Creature* creature = tile ? tile->getTopCreature() : nullptr;
+			if (!creature || creature == player) {
+				navigationRuntime.releasePosition(blocked);
+				continue;
+			}
+			++occupiedExclusions;
+			if (creature->getPlayer()) ++playerExclusions;
+			obstruction = playerBotTrafficSignature({obstruction, playerBotTrafficKey(blocked), creature->getID()});
+		}
 		using Retry = PlayerBotServiceRouteRetry;
 		const auto retry = serviceRouteRetry.observe(routeProviderId, currentPosition, routeDestination,
-		    routePlan.metrics.result, transientRejection.has_value(), !blockedPositions.empty());
+		    routePlan.metrics.result, transientRejection.has_value(), !blockedPositions.empty(), obstruction);
+		uint32_t congestionFailures = 0;
+		bool providerAvoided = false;
+		if (retry == Retry::Decision::TemporaryExclusion && playerExclusions != 0) {
+			const bool avoidedBefore = traffic.avoids(routeProviderId, gameStartedAt);
+			congestionFailures = traffic.recordCongestion(routeProviderId, gameStartedAt);
+			providerAvoided = !avoidedBefore && traffic.avoids(routeProviderId, gameStartedAt);
+		}
 		const bool incompleteApproachFallback =
 		    retry == Retry::Decision::IncompleteExhausted && serviceWorkflow.rejectIncompleteApproach(routeDestination);
 		if (retry != Retry::Decision::Proceed || routePlan.metrics.result != PlayerBotNavigationResult::Reached) {
@@ -1861,6 +1897,13 @@ void PlayerBotController::processService(Player* player, const Position& current
 			       << ",\"transient_risk_rejected\":" << (transientRejection ? "true" : "false")
 			       << ",\"incomplete_retries\":" << serviceRouteRetry.retryCount()
 			       << ",\"incomplete_backoffs\":" << serviceRouteRetry.backoffCount()
+			       << ",\"occupied_exclusions\":" << occupiedExclusions
+			       << ",\"player_exclusions\":" << playerExclusions
+			       << ",\"congestion_failures\":" << serviceRouteRetry.congestionCount()
+			       << ",\"provider_congestion\":" << congestionFailures
+			       << ",\"provider_avoided\":" << (providerAvoided ? "true" : "false")
+			       << ",\"retry_delay_ms\":" << (retry == Retry::Decision::TemporaryExclusion ?
+			              serviceRouteRetry.congestionDelayMs() : Retry::RetryDelayMs)
 			       << ",\"blocked_position_count\":" << blockedPositions.size() << ",\"blocked_positions\":[";
 			size_t logged = 0;
 			for (const auto& blocked : blockedPositions) {
@@ -1905,7 +1948,8 @@ void PlayerBotController::processService(Player* player, const Position& current
 				    navigationCostPolicy(*player),
 				    [this](Player* p, const PlayerBotNavigationStep& s) { return executeNavigationStep(p, s); });
 			}
-			schedule(Retry::RetryDelayMs);
+			schedule(retry == Retry::Decision::TemporaryExclusion ? serviceRouteRetry.congestionDelayMs() :
+			         Retry::RetryDelayMs);
 			return;
 		}
 		if (!routeBlocked) serviceWorkflow.approach().unblocked();

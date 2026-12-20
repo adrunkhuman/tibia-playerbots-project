@@ -43,6 +43,36 @@ namespace {
 		       ",\"z\":" + std::to_string(position.z) + '}';
 	}
 
+	// Passage geometry reads static terrain: creatures are ignored, solid items,
+	// fields, missing tiles, stairs and teleports are not.
+	auto trafficWalkable(const Player& player)
+	{
+		return [&player](const Position& p) {
+			const Tile* tile = g_game.map.getTile(p);
+			return tile && tile->queryAdd(0, player, 1, FLAG_IGNOREBLOCKCREATURE | FLAG_PATHFINDING) == RETURNVALUE_NOERROR;
+		};
+	}
+
+	auto trafficOccupied(const Player& player)
+	{
+		return [&player](const Position& p) {
+			const Tile* tile = g_game.map.getTile(p);
+			const Creature* creature = tile ? tile->getTopCreature() : nullptr;
+			return creature && creature != &player;
+		};
+	}
+
+	std::string trafficPosition(const Position& p)
+	{
+		return "{\"x\":" + std::to_string(p.x) + ",\"y\":" + std::to_string(p.y) + ",\"z\":" +
+		       std::to_string(static_cast<uint16_t>(p.z)) + '}';
+	}
+
+	std::string trafficRetreat(const std::optional<uint32_t>& retreat)
+	{
+		return retreat ? std::to_string(*retreat) : "null";
+	}
+
 	Item* usableClosedDoor(Tile& tile, Player& player)
 	{
 		const TileItemVector* items = tile.getItemList();
@@ -752,6 +782,7 @@ void PlayerBotController::resetNavigation()
 {
 	navigationRuntime.reset();
 	localBlockerPolicy.reset();
+	traffic.endGiveWay();
 	travelSafety.resetNavigationExposure();
 	navigationPlanningRisk.reset();
 	rangedMovement.clear();
@@ -2082,6 +2113,175 @@ std::optional<Position> PlayerBotController::selectPushDestination(
 	return playerBotChoosePushDestination(currentPosition, blockerPos, nextStep, candidates);
 }
 
+bool PlayerBotController::handlePassageBlocker(Player& player, const Position& currentPosition,
+	const PlayerBotNavigationStep& step, const Player& other, PlayerBotNavigationRuntimeOutcome* navigationOutcome)
+{
+	const auto walkable = trafficWalkable(player);
+	const auto occupied = trafficOccupied(player);
+	const Position otherPosition = other.getPosition();
+	if (!playerBotPassageNarrow(currentPosition, walkable) && !playerBotPassageNarrow(otherPosition, walkable)) return false;
+	const auto now = GameClock::now();
+	if (traffic.observePeer(other.getID(), otherPosition, now) >= PlayerBotTrafficAwareness::stationaryLimit) return false;
+	const Direction intent = playerBotIntentFacing(currentPosition, step.target);
+	if (player.getDirection() != intent) g_game.playerTurn(playerId, intent);
+	const PlayerBotPassageObservation observation{
+	    playerId, other.getID(), currentPosition, otherPosition, other.getDirection(),
+	    playerBotPassageRetreat(currentPosition, otherPosition, walkable, occupied),
+	    playerBotPassageRetreat(otherPosition, currentPosition, walkable, occupied)};
+	PlayerBotPassageRole role = playerBotPassageRole(observation);
+	const char* reason = role == PlayerBotPassageRole::Queue ? "not_opposing" :
+	                     role == PlayerBotPassageRole::Proceed ? "other_backs_off" : "shorter_retreat";
+	auto fields = [&](const char* decision, const char* why) {
+		return std::string("\"decision\":") + jsonString(decision) + ",\"reason\":" + jsonString(why) +
+		       ",\"counterpart_id\":" + std::to_string(other.getID()) + ",\"counterpart\":" + jsonString(other.getName()) +
+		       ",\"counterpart_position\":" + trafficPosition(otherPosition) +
+		       ",\"self_retreat\":" + trafficRetreat(observation.selfRetreat) +
+		       ",\"other_retreat\":" + trafficRetreat(observation.otherRetreat);
+	};
+	if (role == PlayerBotPassageRole::GiveWay) {
+		std::vector<Position> passage = playerBotPassageTiles({currentPosition, otherPosition}, walkable);
+		const auto hold = playerBotPassageHoldPath(currentPosition, otherPosition, passage, walkable, occupied);
+		if (hold && !hold->empty()) {
+			emit("traffic", currentPosition, fields("give_way", reason) + ",\"passage_tiles\":" +
+			     std::to_string(passage.size()) + ",\"hold\":" + trafficPosition(hold->back()));
+			traffic.beginGiveWay({other.getID(), currentPosition, otherPosition, std::move(passage), {}, now, std::nullopt});
+			// Backing off and returning are not route oscillation.
+			navigationRuntime.resetProgress();
+			return processGiveWay(player, currentPosition, navigationOutcome);
+		}
+		role = PlayerBotPassageRole::Proceed;
+		reason = "no_hold_tile";
+	}
+	const uint32_t delay = traffic.throttle.next(playerBotTrafficSignature({
+	    playerBotTrafficKey(currentPosition), other.getID(), playerBotTrafficKey(otherPosition),
+	    static_cast<uint64_t>(other.getDirection()), static_cast<uint64_t>(role)}), navigationDecisionDelay(player));
+	if (!traffic.throttle.repeated()) {
+		emit("traffic", currentPosition, fields(playerBotPassageRoleName(role), reason));
+	}
+	if (navigationOutcome) {
+		*navigationOutcome = {};
+		navigationOutcome->localCreatureWait = true;
+	}
+	schedule(delay);
+	return true;
+}
+
+bool PlayerBotController::processGiveWay(Player& player, const Position& currentPosition,
+	                                     PlayerBotNavigationRuntimeOutcome* navigationOutcome)
+{
+	auto& maneuver = *traffic.giveWay();
+	const auto now = GameClock::now();
+	auto wait = [&](uint32_t delay) {
+		if (navigationOutcome) {
+			*navigationOutcome = {};
+			navigationOutcome->localCreatureWait = true;
+		}
+		schedule(delay);
+		return true;
+	};
+	// Drop trail tiles a rejected step never reached.
+	if (currentPosition == maneuver.origin) {
+		maneuver.trail.clear();
+	} else if (const auto walked = std::find(maneuver.trail.begin(), maneuver.trail.end(), currentPosition);
+	           walked != maneuver.trail.end()) {
+		maneuver.trail.erase(std::next(walked), maneuver.trail.end());
+	} else {
+		finishGiveWay(currentPosition, "displaced", false);
+		return wait(navigationDecisionDelay(player));
+	}
+	if (traffic.giveWayExpired(now)) {
+		finishGiveWay(currentPosition, "expired", true);
+		return wait(navigationDecisionDelay(player));
+	}
+	if (player.getWalkDelay() > 0 || !player.canDoAction()) return wait(navigationDecisionDelay(player));
+	const auto walkable = trafficWalkable(player);
+	const auto occupied = trafficOccupied(player);
+	const auto path = playerBotPassageHoldPath(currentPosition, maneuver.front, maneuver.passage, walkable, occupied);
+	if (!path) {
+		finishGiveWay(currentPosition, "no_hold_tile", true);
+		return wait(navigationDecisionDelay(player));
+	}
+	if (path->empty()) {
+		if (!maneuver.holdingSince) {
+			maneuver.holdingSince = now;
+			emit("traffic", currentPosition, "\"decision\":\"hold\",\"counterpart_id\":" +
+			     std::to_string(maneuver.counterpartId) + ",\"steps\":" + std::to_string(maneuver.trail.size()));
+		}
+		// The passage is clear once nobody stands in it, whichever way they went.
+		uint64_t occupancy = playerBotTrafficKey(currentPosition);
+		bool clear = true;
+		for (const Position& tile : maneuver.passage) {
+			if (!occupied(tile)) continue;
+			clear = false;
+			occupancy = playerBotTrafficSignature({occupancy, playerBotTrafficKey(tile)});
+		}
+		if (clear || traffic.holdExpired(now)) {
+			finishGiveWay(currentPosition, clear ? "passage_clear" : "hold_timeout", true);
+			return wait(navigationDecisionDelay(player));
+		}
+		return wait(traffic.throttle.next(occupancy, navigationDecisionDelay(player)));
+	}
+	maneuver.holdingSince.reset();
+	const Position next = path->front();
+	if (occupied(next)) {
+		// Face the way out so whoever stands there reads it as opposing traffic.
+		const Direction intent = playerBotIntentFacing(currentPosition, next);
+		if (player.getDirection() != intent) g_game.playerTurn(playerId, intent);
+		const Tile* tile = g_game.map.getTile(next);
+		const Creature* blocker = tile ? tile->getTopCreature() : nullptr;
+		return wait(traffic.throttle.next(playerBotTrafficSignature({playerBotTrafficKey(currentPosition),
+		    playerBotTrafficKey(next), blocker ? blocker->getID() : 0,
+		    blocker ? static_cast<uint64_t>(blocker->getDirection()) : 0}), navigationDecisionDelay(player)));
+	}
+	if (maneuver.trail.size() >= PlayerBotTrafficAwareness::trailLimit) {
+		finishGiveWay(currentPosition, "trail_limit", false);
+		return wait(navigationDecisionDelay(player));
+	}
+	PlayerBotNavigationStep move;
+	move.direction = getDirectionTo(currentPosition, next);
+	move.target = move.expectedPosition = next;
+	if (!executeNavigationStep(&player, move)) {
+		finishGiveWay(currentPosition, "step_rejected", true);
+		return wait(navigationDecisionDelay(player));
+	}
+	maneuver.trail.push_back(next);
+	traffic.throttle.reset();
+	return wait(navigationDecisionDelay(player));
+}
+
+void PlayerBotController::finishGiveWay(const Position& currentPosition, const char* reason, bool returnToRoute)
+{
+	const auto& maneuver = *traffic.giveWay();
+	const auto now = GameClock::now();
+	const auto held = maneuver.holdingSince ?
+	    std::chrono::duration_cast<std::chrono::milliseconds>(now - *maneuver.holdingSince).count() : 0;
+	emit("traffic", currentPosition, "\"decision\":\"release\",\"reason\":" + jsonString(reason) +
+	     ",\"counterpart_id\":" + std::to_string(maneuver.counterpartId) + ",\"held_ms\":" + std::to_string(held) +
+	     ",\"elapsed_ms\":" + std::to_string(
+	         std::chrono::duration_cast<std::chrono::milliseconds>(now - maneuver.startedAt).count()));
+	const bool atTrailEnd = maneuver.trail.empty() ? currentPosition == maneuver.origin :
+	                        currentPosition == maneuver.trail.back();
+	if (returnToRoute && atTrailEnd && navigationRuntime.routeSize() != 0) {
+		// Walk back the way we came; the validated route resumes at the origin,
+		// so no new route search is needed.
+		std::deque<PlayerBotNavigationStep> back;
+		Position from = currentPosition;
+		for (auto it = maneuver.trail.rbegin(); it != maneuver.trail.rend(); ++it) {
+			const Position to = std::next(it) == maneuver.trail.rend() ? maneuver.origin : *std::next(it);
+			PlayerBotNavigationStep step;
+			step.direction = getDirectionTo(from, to);
+			step.target = step.expectedPosition = to;
+			back.push_back(step);
+			from = to;
+		}
+		navigationRuntime.prependSteps(back);
+	} else if (currentPosition != maneuver.origin) {
+		navigationRuntime.deferPlan();
+	}
+	navigationRuntime.resetProgress();
+	traffic.endGiveWay();
+}
+
 std::optional<PlayerBotNavigationStep> PlayerBotController::selectPullBackStep(
 	Player& player, const Position& currentPosition, const Position& blockedTarget,
 	const PlayerBotNavigationRiskProfile* risk) const
@@ -2184,6 +2384,12 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 		localBlockerPolicy.reset();
 	} else if (outcome.positionalProgress) {
 		localBlockerPolicy.observeProgress(goal.distance(currentPosition));
+	}
+	if (traffic.giveWay()) {
+		// A give-way maneuver owns movement until it releases; the validated
+		// route stays queued behind it.
+		if (outcome.fixedTargetChanged || outcome.destinationReached) traffic.endGiveWay();
+		else if (processGiveWay(*player, currentPosition, navigationOutcome)) return false;
 	}
 	if (outcome.routeRequest && !allowRoutePlanning) {
 		if (navigationOutcome) *navigationOutcome = outcome;
@@ -2548,6 +2754,10 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 				const char* cause = blocker->getMonster() ? "monster" : blocker->getPlayer() ? "player" :
 				                    blocker->getNpc() ? "npc" : "creature";
 				lastStepFailure = {cause, blocker->getName()};
+				if (const Player* other = blocker->getPlayer();
+				    other && handlePassageBlocker(*player, currentPosition, *resolvedStep, *other, navigationOutcome)) {
+					return false;
+				}
 				const bool hasFree = hasFreeWalkableNeighbor(*player, currentPosition);
 				const bool hostileAttacker = blocker->getMonster() && blocker->getAttackedCreature() == player;
 				const PlayerBotSupplyStock* exhausted = hostileAttacker ?
@@ -2626,7 +2836,13 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 				}
 				outcome.localCreatureWait = true;
 				if (navigationOutcome) *navigationOutcome = outcome;
-				schedule(navigationDecisionDelay(*player));
+				// Boxed in by players: the same crowd gives the same answer, so
+				// back off instead of re-deciding every tick. Monster and NPC
+				// breakouts keep their cadence; the hunt fallback counts them.
+				schedule(action == PlayerBotLocalBlockerAction::Breakout && blocker->getPlayer() ?
+				    traffic.throttle.next(playerBotTrafficSignature({playerBotTrafficKey(currentPosition), blocker->getID(),
+				        playerBotTrafficKey(blocker->getPosition())}), navigationDecisionDelay(*player)) :
+				    navigationDecisionDelay(*player));
 				return false;
 			}
 		}
@@ -2733,7 +2949,7 @@ void PlayerBotController::navigate()
 			if (!selectTopLevelGoal(*player, currentPosition, "startup")) {
 				return;
 			}
-		} else if (fixtureDriver.travelSafetyGoal()) {
+		} else if (fixtureDriver.travelSafetyGoal() || fixtureDriver.passageScenario()) {
 			progressionRuntime.enterHunt();
 		} else if (fixtureDriver.startInHunt()) {
 			progressionRuntime.enterHunt();
@@ -2774,6 +2990,17 @@ void PlayerBotController::navigate()
 			},
 		};
 		if (travelSafety.process(player, currentPosition, host)) return;
+	}
+	if (fixtureDriver.passageScenario()) {
+		const auto step = fixtureDriver.passageStep(player->getName(), currentPosition, GameClock::now());
+		if (step && (step->arrived || step->started)) {
+			emit("passage_fixture", currentPosition, "\"reached\":" + std::to_string(step->reached) + ",\"goals\":" +
+			     std::to_string(step->goals) + ",\"decisions\":" + std::to_string(telemetry.decisionCount()));
+		}
+		if (!step || processNavigation(player, currentPosition, PlayerBotNavigationGoal::exact(step->goal), nullptr,
+		                               playerBotNavigationMaximumExpandedNodes, false, true))
+			schedule(navigationInterval);
+		return;
 	}
 	if (const auto goal = fixtureDriver.travelSafetyGoal()) {
 		// Exact cross-floor goals take the topology itinerary, like hunt transit.

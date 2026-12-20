@@ -37,6 +37,13 @@ namespace playerbot {
 		Risk,
 	};
 
+	// Synthetic one-tile passages for live multi-bot traffic checks (#364).
+	enum class PassageFixture : uint8_t {
+		None,
+		Jam,    // One bot leaves a dead end while three queue to enter it.
+		HeadOn, // Two bots meet in a corridor between two rooms.
+	};
+
 	struct PlayerBotTestPolicy {
 		bool progressionEnabled;
 		bool continuousGoalSelection;
@@ -76,6 +83,7 @@ namespace playerbot {
 		bool rangedPositionDisabled; // Control run: ranged weapons fight like melee (#235).
 		bool raidTravelFixture;
 		bool bridgeRouteFixture; // Real-map Dwarven Bridge route diagnostic.
+		PassageFixture passageFixture;
 	};
 
 	inline uint32_t playerBotFixtureHuntPlanningDuration(bool mainlandLoopFixture,
