@@ -169,8 +169,12 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideHealing(const PlayerBot
 	if (const auto verification = recovery.verifyPotion(potionObservation(snapshot, pending ? pending->itemId : 0), now, retryDelay)) {
 		command.potionVerification = verification;
 	}
+	// Drinking an item while its purchase awaits verification breaks the shop's
+	// count check, so only that in-flight item is withheld, not the whole trip.
 	const bool purchasingManaPotions = snapshot.purchasingItemId != 0 &&
 	                                   snapshot.purchasingItemId == snapshot.manaPotionItemId;
+	const bool purchasingHealthPotions = snapshot.purchasingItemId != 0 &&
+	                                     snapshot.purchasingItemId == snapshot.potionItemId;
 	if (!needsHealing(snapshot)) {
 		// A top-up never holds the turn: combat continues while the potion is unavailable.
 		if (purchasingManaPotions || !needsManaPotion(snapshot) || !recovery.canRetryPotion(now) || !snapshot.canDoAction)
@@ -183,7 +187,7 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideHealing(const PlayerBot
 	}
 	const bool critical = static_cast<int64_t>(snapshot.health) * 100 <=
 	                      static_cast<int64_t>(snapshot.healthMaximum) * criticalHealthPercent;
-	if (critical && snapshot.potionCount != 0 && !snapshot.buyingPotions) {
+	if (critical && snapshot.potionCount != 0 && !purchasingHealthPotions) {
 		command.type = PlayerBotSurvivalCommandType::UsePotion;
 		command.itemId = snapshot.potionItemId;
 		command.reason = "critical_health";
@@ -220,16 +224,14 @@ PlayerBotSurvivalCommand PlayerBotSurvivalRuntime::decideHealing(const PlayerBot
 	    canAssistHealingMana(snapshot, healing)) {
 		return manaPotion(command, snapshot, "healing_spell_mana");
 	}
-	// During BuySupplies, suppress health-potion use and re-interrupting service
-	// while still allowing healing spells and mana potions above.
-	if (snapshot.buyingPotions) {
-		return command;
-	}
 	if (snapshot.potionCount == 0) {
+		// Already on the way to restock: interrupting would restart the trip.
+		if (snapshot.buyingPotions) return command;
 		command.type = PlayerBotSurvivalCommandType::InterruptForService;
 		command.reason = "healing_supply_missing";
 		return command;
 	}
+	if (purchasingHealthPotions) return command;
 	command.type = PlayerBotSurvivalCommandType::UsePotion;
 	command.itemId = snapshot.potionItemId;
 	command.candidateName = spellAttempt.candidateName;

@@ -414,19 +414,49 @@ void actionAndRetryDelays()
 
 void buyingPotionsAndHealthyTopups()
 {
-	// During BuySupplies, health potions and service re-interrupts stay suppressed,
-	// while healing spells and mana potions remain available (except during an
-	// active mana-potion purchase that mutates carried mana-potion counts).
+	// BuySupplies spans the whole walk to the shop. Carried health potions stay
+	// usable (soak bots died at critical health with full bags) except while their own
+	// purchase awaits verification; an empty bag never re-interrupts service.
 	for (int32_t health : {30, 50, 100}) {
+		for (bool purchasing : {false, true}) {
+			PlayerBotSurvivalRuntime runtime;
+			auto state = snapshot();
+			state.health = health;
+			state.mana = 0;
+			state.manaPotionCount = 0;
+			state.hunting = true;
+			state.buyingPotions = true;
+			state.purchasingItemId = purchasing ? healthPotion : 0;
+			const auto command = runtime.decideHealing(state, now);
+			if (health == 100 || purchasing) assert(command.type == Command::None);
+			else {
+				expectPotion(command, healthPotion);
+				assert((command.reason == "critical_health") == (health == 30));
+			}
+			assert(!runtime.pendingSpell());
+		}
+	}
+	{
+		// A mana-potion purchase does not withhold health potions.
 		PlayerBotSurvivalRuntime runtime;
 		auto state = snapshot();
-		state.health = health;
+		state.health = 25;
+		state.mana = 0;
+		state.buyingPotions = true;
+		state.purchasingItemId = manaPotion;
+		expectPotion(runtime.decideHealing(state, now), healthPotion);
+	}
+	for (bool buying : {false, true}) {
+		PlayerBotSurvivalRuntime runtime;
+		auto state = snapshot();
+		state.health = 50;
 		state.mana = 0;
 		state.manaPotionCount = 0;
-		state.hunting = true;
-		state.buyingPotions = true;
-		assert(runtime.decideHealing(state, now).type == Command::None);
-		assert(!runtime.pendingSpell());
+		state.potionCount = 0;
+		state.buyingPotions = buying;
+		const auto command = runtime.decideHealing(state, now);
+		if (buying) assert(command.type == Command::None);
+		else assert(command.type == Command::InterruptForService && command.reason == "healing_supply_missing");
 	}
 	{
 		// Healing spell stays available during BuySupplies even with 0 health potions.
