@@ -132,10 +132,18 @@ function Assert-OracleDepartureEvents {
 
     $events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
     if ($Restart) {
-        $restored = @($events | Where-Object {
-            $_.event -eq "lifecycle" -and $_.status -eq "online" -and $_.objective -eq "service"
+        # The restored Knight has already departed, so the new run must come online with a
+        # mainland objective (the goal arbiter's first pick, e.g. buy_equipment or service)
+        # and must not select the Oracle again.
+        $online = @($events | Where-Object { $_.event -eq "lifecycle" -and $_.status -eq "online" })
+        $latestRun = if ($online.Count -gt 0) { $online[-1].server_run_id } else { $null }
+        $restored = @($online | Where-Object {
+            $_.server_run_id -eq $latestRun -and $_.objective -ne "oracle_departure"
         })
-        if ($restored.Count -lt 1) {
+        $repeated = @($events | Where-Object {
+            $_.server_run_id -eq $latestRun -and $_.event -eq "goal_selection" -and $_.to_goal -eq "oracle_departure"
+        })
+        if ($online.Count -lt 2 -or $restored.Count -lt 1 -or $repeated.Count -ne 0) {
             throw "The persisted Oracle departure state was not restored."
         }
         return
