@@ -542,7 +542,7 @@ function Assert-CorpseDetourEvents {
 function Assert-DeepHuntReturnEvents {
 	param([string]$Logs)
 
-	if ($Logs -notmatch 'PLAYERBOT_GAMEPLAY_TEST DEEP_HUNT_RETURN_START 33101 31745 9') {
+	if ($Logs -notmatch 'PLAYERBOT_GAMEPLAY_TEST DEEP_HUNT_RETURN_START 32400 32229 9') {
 		throw "Deep hunt return did not start at the controlled origin."
 	}
 	$events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
@@ -568,8 +568,8 @@ function Assert-DeepHuntReturnEvents {
 	$departure = @($started | Where-Object { $return -and [long]$_.sequence -gt [long]$return.sequence }) | Select-Object -First 1
 	$depot = @($depots | Where-Object { $departure -and [long]$_.sequence -gt [long]$departure.sequence }) | Select-Object -First 1
 	$arrival = @($arrivals | Where-Object { $depot -and [long]$_.sequence -gt [long]$depot.sequence }) | Select-Object -First 1
-	if (-not $arrival -or [Math]::Abs($return.position.x - 33101) -gt 150 -or
-		[Math]::Abs($return.position.y - 31745) -gt 150 -or $return.position.z -lt 8 -or
+	if (-not $arrival -or [Math]::Abs($return.position.x - 32400) -gt 150 -or
+		[Math]::Abs($return.position.y - 32229) -gt 150 -or $return.position.z -lt 8 -or
 		[Math]::Abs($arrival.position.x - $depot.approach.x) -gt 2 -or
 		[Math]::Abs($arrival.position.y - $depot.approach.y) -gt 2 -or
 		$arrival.position.z -ne $depot.approach.z) {
@@ -577,7 +577,7 @@ function Assert-DeepHuntReturnEvents {
 	}
 	# Route selection may choose a different validated exit than the example
 	# at (33161,31796,8). Check the selected locker approach and live arrival.
-	if ([Math]::Abs($depot.approach.x - 33101) -lt 40) {
+	if ([Math]::Abs($depot.approach.x - 32400) -lt 40) {
 		throw "Deep hunt return did not select a depot approach outside the controlled pocket."
 	}
 }

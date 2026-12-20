@@ -62,7 +62,7 @@ Raid travel safety (#267, #352) has `raid_travel`, `raid_recovery`, `raid_trappe
 
 `bridge_route` (also under `-RaidTravel`) walks a level-9 Paladin with a shovel north across the real Dwarven Bridge area, with native monsters. It passes only if the bot arrives without a position sample on the z6 Dwarf plateau, which requires the shovel detour through the troll cave. `PLAYERBOT_BRIDGE_GOAL=x,y,z` moves the goal for diagnosis.
 
-`-Scenario deep_hunt_return` seeds a level-15 Knight at `(33101,31745,9)` and checks arrival at the planner-selected depot locker approach. It does not prove unattended hunt progression.
+`-Scenario deep_hunt_return` seeds a level-15 Knight at `(32400,32229,9)` and pins its hunt to a fixture patrol at that tile, because normal region selection would pick a surface region. It checks the return from the deep tile and arrival at the planner-selected depot locker approach. It does not prove unattended hunt progression.
 
 `-SkipBuild` requires a known-current `angelion-server:latest` image and does not prove it matches the worktree. `-KeepStack` preserves the final stack for debugging. `-TimeoutSeconds` accepts 30–3600 seconds. Most focused scenarios use controlled state or destinations; map-derived planning modes improve integration evidence but still do not prove long-running progression.
 

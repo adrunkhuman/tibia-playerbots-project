@@ -701,12 +701,12 @@ function F.login.onLogin(player)
             variantAvailable, moveCase = pcall(os.getenv, "PLAYERBOT_DEPOT_MOVE_CASE")
         end
         if variantAvailable and moveCase == "deep_hunt_return" then
-            local origin = Position(33101, 31745, 9)
+            local origin = Position(32400, 32229, 9)
             assert(Tile(origin) and Tile(origin):isWalkable(),
                 "deep hunt return fixture requires a walkable start")
             assert(player:teleportTo(origin), "deep hunt return fixture could not place Bot One")
             F.suppressNearbyMonsters(player:getId())
-            print("PLAYERBOT_GAMEPLAY_TEST DEEP_HUNT_RETURN_START 33101 31745 9")
+            print("PLAYERBOT_GAMEPLAY_TEST DEEP_HUNT_RETURN_START 32400 32229 9")
             return true
         end
         if mode == "hunt_planning" then F.suppressNearbyMonsters(player:getId()) end

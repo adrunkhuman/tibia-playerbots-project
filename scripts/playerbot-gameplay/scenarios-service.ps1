@@ -111,13 +111,14 @@
 	if ($Depot -or $selectedScenarios.Contains("deep_hunt_return")) {
 		Invoke-Scenario -Name "deep_hunt_return" -DefaultTimeoutSeconds 900 -Body {
 			Invoke-Compose down --volumes --remove-orphans
-			# remote_hunt starts in Hunt without a fixed fixture route; this normal
-			# depot-move variant only places Bot One at the deep map origin.
+			# This remote_hunt variant pins its hunt to the deep origin (fixture_driver.cpp
+			# deepHuntReturnPatrol) because normal region selection prefers a surface region.
+			# The return and depot are still planner-selected.
 			$env:PLAYERBOT_GAMEPLAY_MODE = "remote_hunt"
 			$env:PLAYERBOT_DEPOT_MOVE_CASE = "deep_hunt_return"
 			$env:PLAYERBOT_HUNT_DURATION_SECONDS = "10"
 			Invoke-Compose up --detach
-			Wait-ForLog -Pattern 'PLAYERBOT_GAMEPLAY_TEST DEEP_HUNT_RETURN_START 33101 31745 9' | Out-Null
+			Wait-ForLog -Pattern 'PLAYERBOT_GAMEPLAY_TEST DEEP_HUNT_RETURN_START 32400 32229 9' | Out-Null
 			$logs = Wait-ForPlayerbotEvent -Predicate { $_.event -eq "objective_transition" -and $_.to -eq "deposit_loot" }
 			Assert-DeepHuntReturnEvents -Logs $logs
 		}
