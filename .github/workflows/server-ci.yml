@@ -60,7 +60,8 @@ jobs:
           $dockerSuites = @(
             'test-playerbot-gameplay.ps1',
             'test-playerbot-multibot.ps1',
-            'test-playerbot-provisioning.ps1'
+            'test-playerbot-provisioning.ps1',
+            'test-playerbot-traffic.ps1'
           )
           $scripts = Get-ChildItem -Path scripts -Filter 'test-*.ps1' |
             Where-Object { $_.Name -notin $dockerSuites } |
