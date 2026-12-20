@@ -734,19 +734,27 @@ function F.login.onLogin(player)
         assert(player:setVocation(4), "depot risk fallback fixture could not select Knight")
         local requiredExperience = Game.getExperienceForLevel(15) - player:getExperience()
         if requiredExperience > 0 then player:addExperience(requiredExperience) end
-        assert(player:getLevel() == 15 and player:setMaxHealth(290) and player:setHealth(290),
+        assert(player:getLevel() == 15 and player:setMaxHealth(150) and player:setHealth(150),
             "depot risk fallback fixture could not normalize the live bot")
         for _, slot in ipairs({CONST_SLOT_ARMOR, CONST_SLOT_RIGHT, CONST_SLOT_LEFT, CONST_SLOT_LEGS}) do
             local item = player:getSlotItem(slot)
             if item then assert(item:remove(), "depot risk fallback fixture could not clear equipment slot " .. slot) end
         end
-        assert(player:addItem(2464, 1, false, 1, CONST_SLOT_ARMOR) and
-            player:addItem(2395, 1, false, 1, CONST_SLOT_LEFT) and
-            player:addItem(2509, 1, false, 1, CONST_SLOT_RIGHT) and
-            player:addItem(2648, 1, false, 1, CONST_SLOT_LEGS),
+        -- A weak loadout and 150 health put the direct cave route at about 590 danger cost, above the
+        -- 500 cap, so every candidate is rejected and the ranked fallback runs. The potions let the
+        -- bot survive that walk; a stronger bot prices the route as safe and no fallback is exercised.
+        assert(player:addItem(F.starterArmorId, 1, false, 1, CONST_SLOT_ARMOR) and
+            player:addItem(2395, 1, false, 1, CONST_SLOT_LEFT),
             "depot risk fallback fixture could not equip the live loadout")
+        F.removeAllHealthPotions(player)
+        assert(player:addItem(F.healthPotionItemId, 10),
+            "depot risk fallback fixture could not add health potions")
         assert(player:teleportTo(Position(32947, 32171, 8)),
             "depot risk fallback fixture could not reach the swamp troll cave")
+        -- The bot must start its depot route, not die pinned by the trolls around the spawn tile.
+        for _, creature in ipairs(Game.getSpectators(player:getPosition(), false, false, 4, 4, 4, 4)) do
+            if creature:isMonster() then creature:remove() end
+        end
         addEvent(F.verifyDepotRiskFallback, 500, player:getId(), 1440)
         print("PLAYERBOT_GAMEPLAY_TEST DEPOT_RISK_FALLBACK_START")
         return true
