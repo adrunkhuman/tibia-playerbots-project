@@ -31,12 +31,19 @@ function Assert-CombatReadinessEvents {
 		return
 	}
 	if ($Mode -eq "supplies") {
-		$service = @($events | Where-Object { $_.event -eq "combat_readiness" -and $_.selected_recovery -eq "service" })
+		# Healing potions are a goal-arbitration reserve; combat readiness only selects service for equipment.
+		$service = @($events | Where-Object {
+			($_.event -eq "combat_readiness" -and $_.selected_recovery -eq "service") -or
+			($_.event -eq "goal_selection" -and $_.to_goal -eq "service" -and $_.reason -eq "healing_reserve")
+		})
 		$potions = @($events | Where-Object {
 			$_.action -eq "buy_potions" -and $_.result -eq "success" -and $_.item_id -eq 7618 -and $_.count -eq 19
 		})
 		$food = @($events | Where-Object { $_.action -eq "buy_meat" -and $_.result -eq "success" })
 		if ($service.Count -lt 1 -or $potions.Count -lt 1 -or $food.Count -ne 0) { throw "Missing healing supplies did not select potion-only service recovery." }
+		# A feasible supply trip must win over resting at the depot after stalled hunt planning.
+		$rest = @($events | Where-Object { $_.event -eq "adversity_wait" -and $_.sequence -lt $potions[0].sequence })
+		if ($rest.Count -ne 0) { throw "Missing healing supplies rested at the depot instead of restocking." }
 		return
 	}
 	$readiness = @($events | Where-Object {

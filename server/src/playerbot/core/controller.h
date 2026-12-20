@@ -728,6 +728,7 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		PlayerBotSupplyRecoveryState supplyRecovery;
 		std::optional<PlayerBotNavigationRiskProfile> navigationPlanningRisk;
 		PlayerBotHuntSupplyHandoff huntSupplyHandoff;
+		bool huntStallReselected = false;
 		PlayerBotPreparationBudget preparationBudget;
 		bool preparationEvaluationPending = false;
 		PlayerBotPreparationOption preparationOption = PlayerBotPreparationOption::None;

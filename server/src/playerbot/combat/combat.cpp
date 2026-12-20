@@ -2591,6 +2591,17 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 			preparationExhausted = preparationBudget.completed(gap, false, PlayerBotRequirementKind::Stock);
 		}
 		if (huntSupplyHandoff.noProgress(routeResult.outcome, facts) || preparationExhausted) {
+			// Resting is for when nothing else is feasible. A supply trip or other goal that
+			// arbitration now prefers over hunting comes first, once per stalled episode.
+			if (!huntStallReselected) {
+				huntStallReselected = true;
+				huntSupplyHandoff.reset();
+				huntCoordinator.resetScopeExhaustion();
+				selectTopLevelGoal(player, position, "hunt_planning_stalled");
+				if (retryAfter) *retryAfter = std::chrono::milliseconds(navigationInterval);
+				return false;
+			}
+			huntStallReselected = false;
 			beginAdversityWait(routeResult.outcome == PlayerBotHuntRouteOutcome::Incomplete ?
 			    recoveryReason("recovery_hunt_planning_incomplete", "hunt_planning_incomplete") :
 			    recoveryReason("recovery_hunt_supply_no_progress", "hunt_supply_no_progress"), position);
@@ -2624,6 +2635,7 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 		if (retryAfter) *retryAfter = std::chrono::seconds(30);
 		return false;
 	}
+	huntStallReselected = false;
 	huntPatrolValidationDestination.reset();
 	huntPatrolValidatedDestination.reset();
 	huntPatrolTrip.reset();
