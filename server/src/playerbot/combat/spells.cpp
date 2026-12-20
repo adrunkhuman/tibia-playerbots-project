@@ -601,6 +601,7 @@ void PlayerBotController::clearTrainerWork()
 	trainerRouteSearch.reset();
 	huntTransportIncompleteCache.reset();
 	trainerGoalSelectionPending = false;
+	suspendedDecisionReason.clear();
 	trainerJourneyNeedsRoute = false;
 	trainerTravelReceiptFailed = false;
 	auto& budget = playerBotHuntPlanningBudget();
@@ -764,6 +765,9 @@ bool PlayerBotController::findSpellTraining(Player& player, const Position& posi
 			for (const NpcSpellOffer& offer : trainer->getSpellOffers()) {
 				const auto priority = playerBotSpellLearningPriority(offer.spellName.c_str());
 				if (!priority || *priority >= best || !worthwhile(offer.spellName)) continue;
+				// An offer the bot cannot pay for must not rank its trainer ahead of one it can use.
+				if (!playerBotTrainerTripAffordable(totalMoney, healingOffer(offer.spellName) ? healingReserve : reserve,
+				                                    offer.price, 0)) continue;
 				Spell* spell = g_spells ? g_spells->getSpellByName(offer.spellName) : nullptr;
 				if (spell && spell->isInstant() && spell->isLearnable() && spell->getLevel() == offer.level &&
 				    spell->isPremium() == offer.premium && player.getLevel() >= offer.level &&
