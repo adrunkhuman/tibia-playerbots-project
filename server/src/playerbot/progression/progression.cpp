@@ -1102,6 +1102,14 @@ void PlayerBotController::beginPickupReward(Player& player, const Position& posi
 bool PlayerBotController::selectTopLevelGoal(Player& player, const Position& position, const char* decisionReason)
 {
 	trainerGoalSelectionPending = false;
+	std::string resumedReason;
+	const bool continuation = std::strcmp(decisionReason, "trainer_scan_continuation") == 0 ||
+	                          std::strcmp(decisionReason, "preparation_budget_retry") == 0;
+	if (continuation && !suspendedDecisionReason.empty()) {
+		resumedReason.swap(suspendedDecisionReason);
+		decisionReason = resumedReason.c_str();
+	}
+	suspendedDecisionReason.clear();
 	if (recoveryEquipment && (std::strcmp(decisionReason, "service_complete") == 0 ||
 	    std::strcmp(decisionReason, "depot_deposit_complete") == 0)) {
 		if (restoreRecoveryEquipment(player, position)) return true;
@@ -1156,7 +1164,10 @@ bool PlayerBotController::selectTopLevelGoal(Player& player, const Position& pos
 		return PlayerBotTrainerArbitration<PlayerBotSpellTrainingPlan>::Result{
 		    trainerDiscovery.has_value(), found ? std::optional<PlayerBotSpellTrainingPlan>(std::move(plan)) : std::nullopt};
 	});
-	if (trainerDecision.pending) return true; // Only preparation may request the next admission after completion.
+	if (trainerDecision.pending) {
+		suspendedDecisionReason = decisionReason;
+		return true; // Only preparation may request the next admission after completion.
+	}
 	const bool spellTrainingFound = trainerDecision.selected.has_value();
 	if (spellTrainingFound) spellTraining = *trainerDecision.selected;
 	refreshItemValues();
@@ -1207,7 +1218,10 @@ bool PlayerBotController::selectTopLevelGoal(Player& player, const Position& pos
 	if (!recoveryEquipment && !recoveryWeaponPlanning) huntSupplyHandoff.refresh(huntSupplyFacts(player));
 	snapshot.huntReadiness = huntSupplyHandoff.readiness();
 	snapshot.preparations = evaluatePreparation(player, position);
-	if (preparationEvaluationPending) return true; // Deferred work scheduled its budget retry.
+	if (preparationEvaluationPending) { // Deferred work scheduled its budget retry.
+		suspendedDecisionReason = decisionReason;
+		return true;
+	}
 	const PlayerBotGoalArbiter::GoalDecision decision = progressionRuntime.selectGoal(snapshot);
 	emitGoalCandidate(player, decision.candidate(TopLevelGoal::Departure), decision.id, position, decisionReason, nullptr,
 	                  departureFound ? &departure : nullptr);
