@@ -387,6 +387,13 @@ function Assert-TargetAttackerPriorityEvents {
 	param([string]$Logs)
 
 	$events = @(ConvertFrom-PlayerbotLogs -Logs $Logs)
+	# The fixture spawns two attackers. The bot reaches the second one after the first
+	# defeat, and at speed 0 that event may already be logged when the harness reads the
+	# log. Judge only the events up to the first defeat.
+	$firstDefeat = [Array]::FindIndex($events, [Predicate[object]]{
+		param($e) $e.event -eq "target_changed" -and $e.reason -eq "target_defeated"
+	})
+	if ($firstDefeat -ge 0) { $events = @($events[0..$firstDefeat]) }
 	$initial = @($events | Where-Object {
 		$_.event -eq "target_changed" -and $_.target_name -eq "Playerbot Empty Corpse"
 	})
