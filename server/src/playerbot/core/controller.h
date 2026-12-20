@@ -864,6 +864,8 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		std::optional<TrainerRouteSearch> trainerRouteSearch;
 		uint64_t trainerRouteSerial = 0;
 		bool trainerGoalSelectionPending = false;
+		// Reason of a goal decision suspended for trainer or preparation work; its continuation reports it instead of its own label.
+		std::string suspendedDecisionReason;
 		PlayerBotTrainerArbitration<PlayerBotSpellTrainingPlan> trainerArbitration;
 		PlayerBotRouteChanges::Watch trainerDecisionWatch;
 		struct TrainerRoute {

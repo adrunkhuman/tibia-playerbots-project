@@ -74,6 +74,14 @@ namespace {
 		}
 		return {};
 	}
+	// deep_hunt_return pins its hunt here; keep it equal to the origin in login.inc and the scenario.
+	constexpr Position deepHuntReturnPatrol(32400, 32229, 9);
+	bool deepHuntReturnFixture()
+	{
+		const char* mode = std::getenv("PLAYERBOT_GAMEPLAY_MODE");
+		const char* moveCase = std::getenv("PLAYERBOT_DEPOT_MOVE_CASE");
+		return mode && moveCase && std::strcmp(mode, "remote_hunt") == 0 && std::strcmp(moveCase, "deep_hunt_return") == 0;
+	}
 	constexpr std::array<Position, 4> fixtureHuntPatrol = {{
 		Position(32084, 32144, 5),
 		Position(32103, 32124, 8),
@@ -125,7 +133,8 @@ playerbot::PlayerBotFixtureStorageObservation PlayerBotFixtureDriver::progressio
 
 playerbot::PlayerBotFixtureHuntObservation PlayerBotFixtureDriver::huntObservation() const
 {
-	return {!policy.fixedFixtureRoute};
+	// The deep return fixture pins the hunt but keeps the planner-selected depot.
+	return {!policy.fixedFixtureRoute && !deepHuntReturnFixture()};
 }
 
 std::vector<Position> PlayerBotFixtureDriver::huntPatrol() const
@@ -137,6 +146,7 @@ std::vector<Position> PlayerBotFixtureDriver::huntPatrol() const
 		// Stay on the seeded safe tile while normal hunt turns exercise recovery.
 		return {Position(32354, 32226, 7)};
 	}
+	if (deepHuntReturnFixture()) return {deepHuntReturnPatrol};
 	if (policy.carlinServiceRouteFixture) return {carlinServiceApproach};
 	if (policy.mutablePortalRouteFixture) return {mutablePortalDestination};
 	return {fixtureHuntPatrol.begin(), fixtureHuntPatrol.end()};
