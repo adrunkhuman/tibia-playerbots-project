@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Disposable scale benchmark harness for Angelion playerbots.
 
-Spins up a fresh Docker Compose stack (project 'angelion' unless --project is
-given), seeds N bots evenly
-across all four vocations (Knight, Paladin, Sorcerer, Druid), measures sim rate,
-RSS, CPU%, log rate, deaths/stops, and optional `perf` hotspots, then tears the
-stack down cleanly.
+Spins up a fresh Docker Compose stack, seeds N bots evenly across all four
+vocations (Knight, Paladin, Sorcerer, Druid), measures sim rate, RSS, CPU%, log
+rate, deaths/stops, and optional `perf` hotspots, then tears the stack down.
+
+The default project is 'angelion'. The run first deletes that project's stack,
+volumes included, so never use the default alongside a development stack or the
+gameplay driver. Concurrent runs need distinct --project names and --no-ports.
 """
 
 from __future__ import annotations
