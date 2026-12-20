@@ -760,27 +760,32 @@ bool PlayerBotController::findSpellTraining(Player& player, const Position& posi
 		scan.pass = (uint64_t(1) << 61) | (uint64_t(playerId) << 24) | ++trainerRouteSerial;
 		scan.progress = progress;
 		std::vector<Npc*> trainers = playerBotNpcProviders(g_game.getNpcs(), PlayerBotNpcCapability::SpellTrainer, position);
-		auto bestOfferPriority = [&](const Npc* trainer) -> uint8_t {
-			uint8_t best = UINT8_MAX;
+		// Rank by the best relevant offer the bot can afford, then by the best one it cannot:
+		// an unaffordable spell must not push out a trainer the bot can use, but a trainer with
+		// a relevant offer still outranks one with none.
+		constexpr uint16_t unaffordableRank = 0x100;
+		auto bestOfferPriority = [&](const Npc* trainer) -> uint16_t {
+			uint16_t best = UINT16_MAX;
 			for (const NpcSpellOffer& offer : trainer->getSpellOffers()) {
 				const auto priority = playerBotSpellLearningPriority(offer.spellName.c_str());
-				if (!priority || *priority >= best || !worthwhile(offer.spellName)) continue;
-				// An offer the bot cannot pay for must not rank its trainer ahead of one it can use.
-				if (!playerBotTrainerTripAffordable(totalMoney, healingOffer(offer.spellName) ? healingReserve : reserve,
-				                                    offer.price, 0)) continue;
+				if (!priority || !worthwhile(offer.spellName)) continue;
+				const bool affordable = playerBotTrainerTripAffordable(totalMoney,
+				    healingOffer(offer.spellName) ? healingReserve : reserve, offer.price, 0);
+				const uint16_t rank = affordable ? *priority : unaffordableRank + *priority;
+				if (rank >= best) continue;
 				Spell* spell = g_spells ? g_spells->getSpellByName(offer.spellName) : nullptr;
 				if (spell && spell->isInstant() && spell->isLearnable() && spell->getLevel() == offer.level &&
 				    spell->isPremium() == offer.premium && player.getLevel() >= offer.level &&
 				    (!offer.premium || player.isPremium()) && !player.hasLearnedInstantSpell(offer.spellName) &&
 				    std::find(offer.vocationIds.begin(), offer.vocationIds.end(), baseVocationId) != offer.vocationIds.end() &&
 				    spell->getVocMap().find(vocationId) != spell->getVocMap().end()) {
-					best = *priority;
+					best = rank;
 				}
 			}
 			return best;
 		};
 		const auto eligibleEnd = std::stable_partition(trainers.begin(), trainers.end(), [&](const Npc* trainer) {
-			return bestOfferPriority(trainer) < UINT8_MAX;
+			return bestOfferPriority(trainer) < UINT16_MAX;
 		});
 		// Preserve distance order within each priority tier so the closest
 		// trainers offering the highest-priority spell are never rotated out.
