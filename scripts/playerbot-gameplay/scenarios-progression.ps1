@@ -334,7 +334,8 @@
 			Invoke-Compose stop server
 			Invoke-Compose up --detach server
 			$restartLogs = ""
-			while ([DateTime]::UtcNow -lt $currentScenarioDeadline) {
+			Start-ScenarioWait
+			while (-not (Test-ScenarioWaitExpired)) {
 				$allLogs = Get-ServerLogs
 				$restartLogs = Get-LatestServerGenerationLogs -Logs $allLogs
 				$restartOnline = @(ConvertFrom-PlayerbotLogs -Logs $restartLogs | Where-Object {
@@ -343,6 +344,7 @@
 				if ($allLogs -match 'PLAYERBOT_GAMEPLAY_TEST EQUIPMENT_BUY_RESTART_PASS' -and $restartOnline) { break }
 				Start-Sleep -Seconds 1
 			}
+			Stop-ScenarioWait
 			if ($allLogs -notmatch 'PLAYERBOT_GAMEPLAY_TEST EQUIPMENT_BUY_RESTART_PASS' -or -not $restartOnline) {
 				Throw-WaitTimeout "Timed out waiting for equipment purchase restart reconstruction."
 			}

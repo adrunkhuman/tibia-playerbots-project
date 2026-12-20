@@ -69,7 +69,9 @@ function Reset-ServerLogCollection {
 function Start-ServerLogFollower {
     Stop-ServerLogFollower
 
-    $arguments = @($composeArguments) + @("logs", "--follow", "--no-log-prefix")
+    # Docker's receive timestamps anchor game-time accounting to wall time; see
+    # Add-FollowedServerLogLine.
+    $arguments = @($composeArguments) + @("logs", "--follow", "--no-log-prefix", "--timestamps")
     if ($script:serverLogSinceUtc) {
         $arguments += @("--since", $script:serverLogSinceUtc.ToString("o"))
     }
@@ -130,6 +132,83 @@ function Add-ServerLogLine {
     }
 }
 
+# Scenario timeouts are tuned in wall seconds at accelerated speed. A stalled
+# bot at -SimulationSpeed 0 burns game time thousands of times faster than an
+# active one, so a scenario also fails once the game seconds that pass while the
+# driver waits exceed -GameTimeoutFactor times its timeout. Only events Docker
+# received after a wait began count: game time that passes while the driver
+# asserts or restarts services is not charged.
+function Reset-ScenarioGameClock {
+    $script:scenarioGameSeconds = 0.0
+    $script:waitStartedUtc = $null
+    $script:waitGameFirst = $null
+    $script:waitGameLatest = $null
+    $script:waitGameRun = $null
+}
+
+function Close-WaitGameSegment {
+    if ($null -ne $script:waitGameFirst) {
+        $script:scenarioGameSeconds += ($script:waitGameLatest - $script:waitGameFirst).TotalSeconds
+    }
+    $script:waitGameFirst = $null
+    $script:waitGameLatest = $null
+    $script:waitGameRun = $null
+}
+
+function Start-ScenarioWait {
+    Close-WaitGameSegment
+    $script:waitStartedUtc = [DateTime]::UtcNow
+}
+
+function Stop-ScenarioWait {
+    Close-WaitGameSegment
+    $script:waitStartedUtc = $null
+}
+
+function Get-ScenarioGameSeconds {
+    $open = if ($null -ne $script:waitGameFirst) { ($script:waitGameLatest - $script:waitGameFirst).TotalSeconds } else { 0.0 }
+    return $script:scenarioGameSeconds + $open
+}
+
+function Get-ScenarioGameBudgetSeconds {
+    if (-not $script:GameTimeoutFactor -or $script:GameTimeoutFactor -le 0) { return $null }
+    return $script:currentWaitTimeoutSeconds * $script:GameTimeoutFactor
+}
+
+function Test-ScenarioWaitExpired {
+    if ([DateTime]::UtcNow -ge $script:currentScenarioDeadline) { return $true }
+    $budget = Get-ScenarioGameBudgetSeconds
+    return $null -ne $budget -and (Get-ScenarioGameSeconds) -ge $budget
+}
+
+function Add-FollowedServerLogLine {
+    param([string]$Line)
+
+    # "<RFC 3339 nanoseconds>Z <line>"; .NET parses at most 7 fractional digits.
+    if ($Line -notmatch '^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?)\d*Z (.*)$') {
+        Add-ServerLogLine -Line $Line
+        return
+    }
+    $receivedUtc = [DateTime]::Parse("$($Matches[1])Z", [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::AdjustToUniversal)
+    $Line = $Matches[2]
+    if ($null -ne $script:waitStartedUtc -and $receivedUtc -ge $script:waitStartedUtc -and
+        $Line -match '"ts":"([^"]+)".*?"server_run_id":"([^"]+)"') {
+        $gameTime = [DateTime]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AdjustToUniversal)
+        if ($Matches[2] -ne $script:waitGameRun) {
+            # A restarted server has its own clock; charge only time within each run.
+            Close-WaitGameSegment
+            $script:waitGameRun = $Matches[2]
+            $script:waitGameFirst = $gameTime
+            $script:waitGameLatest = $gameTime
+        } elseif ($gameTime -gt $script:waitGameLatest) {
+            $script:waitGameLatest = $gameTime
+        }
+    }
+    Add-ServerLogLine -Line $Line
+}
+
 function Update-ServerLogs {
     if ($script:serverLogLimitExceeded) {
         throw "Server log capture exceeded $($script:serverLogMaxBytes / 1MB) MiB; partial logs are in failure artifacts."
@@ -152,7 +231,7 @@ function Update-ServerLogs {
             $script:serverLogErrorTask = if ($null -eq $line) { $null } else { $script:serverLogProcess.StandardError.ReadLineAsync() }
         }
         if ($null -ne $line) {
-            Add-ServerLogLine -Line $line
+            Add-FollowedServerLogLine -Line $line
             ++$lines
         }
     }
@@ -307,15 +386,19 @@ function Throw-WaitTimeout {
 	$tail = if ($script:serverLogLines.Count) {
 		($script:serverLogLines[[Math]::Max(0, $script:serverLogLines.Count - 80)..($script:serverLogLines.Count - 1)]) -join "`n"
 	} else { "Server logs unavailable." }
-	throw [System.TimeoutException]::new("$Message`nScenario: $currentScenario`n--- compose status ---`n$($status -join "`n")`n--- server log tail ---`n$tail")
+	$gameBudget = Get-ScenarioGameBudgetSeconds
+	$gameLimit = if ($null -eq $gameBudget) { "no game-time limit" } else { "game-time limit $gameBudget s" }
+	$budget = "wall timeout $currentWaitTimeoutSeconds s; $gameLimit; game seconds used while waiting $([Math]::Round((Get-ScenarioGameSeconds), 1))"
+	throw [System.TimeoutException]::new("$Message`n$budget`nScenario: $currentScenario`n--- compose status ---`n$($status -join "`n")`n--- server log tail ---`n$tail")
 }
 
 function Wait-ForLog {
     param([string]$Pattern)
 
-	$deadline = $currentScenarioDeadline
     $nextLine = 0
-    while ([DateTime]::UtcNow -lt $deadline) {
+    Start-ScenarioWait
+    try {
+    while (-not (Test-ScenarioWaitExpired)) {
         if (-not $script:serverLogProcess) {
             Start-ServerLogFollower
         }
@@ -327,20 +410,23 @@ function Wait-ForLog {
             Start-Sleep -Milliseconds 100
             continue
         }
-        while ($nextLine -lt $script:serverLogLines.Count -and [DateTime]::UtcNow -lt $deadline) {
+        while ($nextLine -lt $script:serverLogLines.Count) {
             if ($script:serverLogLines[$nextLine++] -match $Pattern) {
                 return Get-ServerLogs
             }
         }
         Start-Sleep -Milliseconds 100
     }
-	Throw-WaitTimeout "Timed out after $currentWaitTimeoutSeconds seconds waiting for server log pattern: $Pattern"
+	Throw-WaitTimeout "Timed out waiting for server log pattern: $Pattern"
+    } finally { Stop-ScenarioWait }
 }
 
 function Wait-ForLatestServerGenerationLog {
     param([string]$Pattern)
 
-    while ([DateTime]::UtcNow -lt $currentScenarioDeadline) {
+    Start-ScenarioWait
+    try {
+    while (-not (Test-ScenarioWaitExpired)) {
         # A restart keeps prior output for combined-generation assertions. The
         # online-event minimum prevents an old pass marker from satisfying this wait.
         $logs = Get-LatestServerGenerationLogs -Logs (Get-ServerLogs)
@@ -349,20 +435,22 @@ function Wait-ForLatestServerGenerationLog {
         }
         Start-Sleep -Milliseconds 100
     }
-    Throw-WaitTimeout "Timed out after $currentWaitTimeoutSeconds seconds waiting for latest server generation pattern: $Pattern"
+    Throw-WaitTimeout "Timed out waiting for latest server generation pattern: $Pattern"
+    } finally { Stop-ScenarioWait }
 }
 
 function Wait-ForPlayerbotEvent {
     param([scriptblock]$Predicate)
 
-	$deadline = $currentScenarioDeadline
     $nextEvent = 0
-    while ([DateTime]::UtcNow -lt $deadline) {
+    Start-ScenarioWait
+    try {
+    while (-not (Test-ScenarioWaitExpired)) {
         if (-not $script:serverLogProcess) {
             Start-ServerLogFollower
         }
         Update-ServerLogs
-        while ($nextEvent -lt $script:serverLogLines.Count -and [DateTime]::UtcNow -lt $deadline) {
+        while ($nextEvent -lt $script:serverLogLines.Count) {
             $line = $script:serverLogLines[$nextEvent++]
             if (-not $line.StartsWith('{')) { continue }
             try { $event = $line | ConvertFrom-Json } catch { continue }
@@ -372,7 +460,8 @@ function Wait-ForPlayerbotEvent {
         }
         Start-Sleep -Milliseconds 100
     }
-	Throw-WaitTimeout "Timed out after $currentWaitTimeoutSeconds seconds waiting for a playerbot event."
+	Throw-WaitTimeout "Timed out waiting for a playerbot event."
+    } finally { Stop-ScenarioWait }
 }
 
 function Wait-ForPlayerbotEventCount {
@@ -381,15 +470,16 @@ function Wait-ForPlayerbotEventCount {
         [int]$Count
     )
 
-	$deadline = $currentScenarioDeadline
     $nextEvent = 0
     $matchingEvents = 0
-    while ([DateTime]::UtcNow -lt $deadline) {
+    Start-ScenarioWait
+    try {
+    while (-not (Test-ScenarioWaitExpired)) {
         if (-not $script:serverLogProcess) {
             Start-ServerLogFollower
         }
         Update-ServerLogs
-        while ($nextEvent -lt $script:serverLogLines.Count -and [DateTime]::UtcNow -lt $deadline) {
+        while ($nextEvent -lt $script:serverLogLines.Count) {
             $line = $script:serverLogLines[$nextEvent++]
             if (-not $line.StartsWith('{')) { continue }
             try { $event = $line | ConvertFrom-Json } catch { continue }
@@ -402,7 +492,8 @@ function Wait-ForPlayerbotEventCount {
         }
         Start-Sleep -Milliseconds 100
     }
-	Throw-WaitTimeout "Timed out after $currentWaitTimeoutSeconds seconds waiting for $Count '$Action' events."
+	Throw-WaitTimeout "Timed out waiting for $Count '$Action' events."
+    } finally { Stop-ScenarioWait }
 }
 
 function Invoke-TimedStep {
@@ -431,10 +522,12 @@ function Add-ScenarioResult {
 
 	$duration = $timings[$Name]
 	$durationMilliseconds = if ($duration) { [int64]$duration.TotalMilliseconds } else { 0 }
+	$gameSeconds = if ($Status -eq "skipped") { 0 } else { [int64](Get-ScenarioGameSeconds) }
 	[void]$script:scenarioResults.Add([pscustomobject][ordered]@{
 		Name = $Name
 		Status = $Status
 		DurationMilliseconds = $durationMilliseconds
+		GameSeconds = $gameSeconds
 		Error = $ErrorMessage
 		ArtifactPath = $ArtifactPath
 	})
@@ -607,7 +700,7 @@ function Write-ScenarioSummary {
 	$skipped = @($script:scenarioResults | Where-Object { $_.Status -eq "skipped" }).Count
 	"PLAYERBOT_GAMEPLAY_TEST SUMMARY pass=$passed fail=$failed timeout=$timedOut skipped=$skipped"
 	foreach ($result in $script:scenarioResults) {
-		$fields = "name=$($result.Name) status=$($result.Status) duration_ms=$($result.DurationMilliseconds)"
+		$fields = "name=$($result.Name) status=$($result.Status) duration_ms=$($result.DurationMilliseconds) waited_game_s=$($result.GameSeconds)"
 		if ($result.ArtifactPath) {
 			$fields += " artifact=$($result.ArtifactPath)"
 		}
@@ -634,6 +727,7 @@ function Invoke-Scenario {
 	$script:currentScenario = $Name
 	$script:currentWaitTimeoutSeconds = if ($timeoutOverridden) { $TimeoutSeconds } else { $DefaultTimeoutSeconds }
 	$script:currentScenarioDeadline = [DateTime]::UtcNow.AddSeconds($currentWaitTimeoutSeconds)
+	Reset-ScenarioGameClock
 	$startedAt = [DateTime]::UtcNow
 	"PLAYERBOT_GAMEPLAY_TEST PHASE name=$Name status=start timeout_seconds=$currentWaitTimeoutSeconds"
 	# Scenario-owned settings only; defaults match the gameplay Compose stack.

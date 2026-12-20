@@ -250,7 +250,7 @@ For a normal-stack observation, shorten hunts only when useful, recreate the ser
 
 ### Accelerated runs
 
-`SIMULATION_SPEED` (config key `simulationSpeed`) sets game time per wall time: `1` is real time and the default, `N` (`1`–`1000`) runs N times faster, and `0` runs as fast as the dispatcher thread allows. When speed is not `1`, the dispatcher logs the effective game-to-wall rate every 30 wall seconds (`[Info - GameClock] Simulation rate: ...`) so CPU ceilings or wall-clock livelocks are visible. The gameplay driver passes it as `-SimulationSpeed`; `-TimeoutSeconds` stays in wall time. For a development stack, set it in the Compose environment:
+`SIMULATION_SPEED` (config key `simulationSpeed`) sets game time per wall time: `1` is real time and the default, `N` (`1`–`1000`) runs N times faster, and `0` runs as fast as the dispatcher thread allows. When speed is not `1`, the dispatcher logs the effective game-to-wall rate every 30 wall seconds (`[Info - GameClock] Simulation rate: ...`) so CPU ceilings or wall-clock livelocks are visible. The gameplay driver passes it as `-SimulationSpeed` and defaults to `0`; pass `-SimulationSpeed 1` for real-time or client timing parity. Scenario timeouts are wall seconds tuned for accelerated runs. The driver also fails a scenario once the game time that passes while it waits exceeds `-GameTimeoutFactor` (default `25`) times that timeout, so a stalled bot at speed `0` fails in seconds instead of after the full wall timeout. Each `RESULT` line reports `waited_game_s`; recheck the factor if a passing scenario approaches the limit. For a development stack, set it in the Compose environment:
 
 ```sh
 SIMULATION_SPEED=0 docker compose -f server/compose.yaml up --detach
