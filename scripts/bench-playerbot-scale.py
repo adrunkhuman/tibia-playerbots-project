@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Disposable scale benchmark harness for Angelion playerbots.
 
-Spins up a fresh Docker Compose stack (project 'angelion'), seeds N bots evenly
+Spins up a fresh Docker Compose stack (project 'angelion' unless --project is
+given), seeds N bots evenly
 across all four vocations (Knight, Paladin, Sorcerer, Druid), measures sim rate,
 RSS, CPU%, log rate, deaths/stops, and optional `perf` hotspots, then tears the
 stack down cleanly.
@@ -22,6 +23,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 COMPOSE_FILE = REPO_ROOT / "server" / "compose.yaml"
+# Drops the published game ports so several benchmark stacks can run at once.
+NO_PORTS_FILE = REPO_ROOT / "server" / "compose.bench-no-ports.yaml"
+
+# Set once from the command line; every container name derives from the project.
+PROJECT = "angelion"
+PUBLISH_PORTS = True
 
 TOWNS = [
     ("Carlin", 4, 32360, 31782, 7),
@@ -43,11 +50,17 @@ def docker_cmd(use_sudo: bool, *args: str) -> list[str]:
     return [*prefix, "docker", *args]
 
 
+def container(service: str) -> str:
+    return f"{PROJECT}-{service}-1"
+
+
 def compose_cmd(use_sudo: bool, env_overrides: dict[str, str], *args: str) -> list[str]:
+    files = ["-f", str(COMPOSE_FILE)] + ([] if PUBLISH_PORTS else ["-f", str(NO_PORTS_FILE)])
+    compose = ["docker", "compose", "-p", PROJECT, *files, *args]
     if use_sudo:
         env_pairs = [f"{k}={v}" for k, v in env_overrides.items()]
-        return ["sudo", "-n", "env", *env_pairs, "docker", "compose", "-f", str(COMPOSE_FILE), *args]
-    return ["docker", "compose", "-f", str(COMPOSE_FILE), *args]
+        return ["sudo", "-n", "env", *env_pairs, *compose]
+    return compose
 
 
 def run(cmd: list[str], *, env: dict[str, str] | None = None, input_text: str | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -101,7 +114,7 @@ def build_seed_sql(total_bots: int, town_count: int) -> str:
 
 
 def read_snapshot(use_sudo: bool) -> dict:
-    logs_res = run(docker_cmd(use_sudo, "logs", "angelion-server-1"), check=False)
+    logs_res = run(docker_cmd(use_sudo, "logs", container("server")), check=False)
     text = logs_res.stdout + logs_res.stderr
     lines = text.splitlines()
     online: set[str] = set()
@@ -164,7 +177,7 @@ def read_snapshot(use_sudo: bool) -> dict:
         sim_s = (t2 - t1).total_seconds()
 
     stat_res = run(
-        docker_cmd(use_sudo, "stats", "--no-stream", "--format", "{{.MemUsage}}|{{.CPUPerc}}", "angelion-server-1"),
+        docker_cmd(use_sudo, "stats", "--no-stream", "--format", "{{.MemUsage}}|{{.CPUPerc}}", container("server")),
         check=False,
     )
     mem_str, cpu_str = ("?", "?")
@@ -297,7 +310,16 @@ def main() -> int:
     parser.add_argument("--keep-stack", action="store_true", help="Leave Compose stack running after benchmark")
     parser.add_argument("--env", action="append", default=[], help="Extra server env KEY=VAL (repeatable)")
     parser.add_argument("--json-out", type=Path, help="Optional path to write JSON summary")
+    parser.add_argument("--project", default="angelion",
+                        help="Compose project name; use a distinct one per concurrent run (its image is <project>-server)")
+    parser.add_argument("--no-ports", action="store_true",
+                        help="Do not publish 7171/7172 on the host, so concurrent runs do not collide")
+    parser.add_argument("--cpuset", help="Pin the server container to these CPUs (docker --cpuset-cpus, e.g. 0-7)")
     args = parser.parse_args()
+
+    global PROJECT, PUBLISH_PORTS
+    PROJECT = args.project
+    PUBLISH_PORTS = not args.no_ports
 
     use_sudo = not args.no_sudo
     env_overrides = {"SIMULATION_SPEED": str(args.speed)}
@@ -323,7 +345,7 @@ def main() -> int:
 
         for _ in range(120):
             res = run(
-                docker_cmd(use_sudo, "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "angelion-playerbot-setup-1"),
+                docker_cmd(use_sudo, "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", container("playerbot-setup")),
                 check=False,
             )
             if res.stdout.strip() == "exited 0":
@@ -335,15 +357,17 @@ def main() -> int:
         if args.bots > 6:
             seed_sql = build_seed_sql(args.bots, args.towns)
             run(
-                docker_cmd(use_sudo, "exec", "-i", "angelion-database-1", "mariadb", "-u", "angelion", "-pangelion", "angelion"),
+                docker_cmd(use_sudo, "exec", "-i", container("database"), "mariadb", "-u", "angelion", "-pangelion", "angelion"),
                 input_text=seed_sql,
             )
 
         t0 = time.monotonic()
         run(compose_cmd(use_sudo, env_overrides, "up", "--no-build", "--no-deps", "--detach", "server"), env=local_env)
+        if args.cpuset:
+            run(docker_cmd(use_sudo, "update", "--cpuset-cpus", args.cpuset, container("server")))
 
         for _ in range(180):
-            res = run(docker_cmd(use_sudo, "logs", "angelion-server-1"), check=False)
+            res = run(docker_cmd(use_sudo, "logs", container("server")), check=False)
             if "TFS Server Online!" in (res.stdout + res.stderr):
                 break
             time.sleep(0.5)
@@ -382,7 +406,7 @@ def main() -> int:
                     break
 
         # Measurement window 1 (cold/post-ramp)
-        pid = run(docker_cmd(use_sudo, "inspect", "--format", "{{.State.Pid}}", "angelion-server-1")).stdout.strip()
+        pid = run(docker_cmd(use_sudo, "inspect", "--format", "{{.State.Pid}}", container("server"))).stdout.strip()
         win1 = capture_window("cold", args.measure, use_sudo, pid, args.perf, perf_paths)
         print_window(win1, args.bots, args.speed, args.towns)
 
