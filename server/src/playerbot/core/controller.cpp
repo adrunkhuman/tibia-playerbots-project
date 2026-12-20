@@ -2836,9 +2836,10 @@ bool PlayerBotController::processNavigation(Player* player, const Position& curr
 				}
 				outcome.localCreatureWait = true;
 				if (navigationOutcome) *navigationOutcome = outcome;
-				// Boxed in by a player or NPC: the same crowd gives the same
-				// answer, so back off instead of re-deciding every tick.
-				schedule(action == PlayerBotLocalBlockerAction::Breakout && !blocker->getMonster() ?
+				// Boxed in by players: the same crowd gives the same answer, so
+				// back off instead of re-deciding every tick. Monster and NPC
+				// breakouts keep their cadence; the hunt fallback counts them.
+				schedule(action == PlayerBotLocalBlockerAction::Breakout && blocker->getPlayer() ?
 				    traffic.throttle.next(playerBotTrafficSignature({playerBotTrafficKey(currentPosition), blocker->getID(),
 				        playerBotTrafficKey(blocker->getPosition())}), navigationDecisionDelay(*player)) :
 				    navigationDecisionDelay(*player));
