@@ -161,6 +161,65 @@ try {
     }
     $serverLogProcess = $null
 
+    # Scenario timeouts charge game time observed during waits only.
+    function Format-DockerStamp([DateTime]$At) { $At.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffffff') + '42Z' }
+    function New-GameLine([string]$Run, [DateTime]$Game, [DateTime]$Received) {
+        (Format-DockerStamp $Received) + ' {"schema":1,"ts":"' + $Game.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') + '","component":"playerbot","event":"summary","server_run_id":"' + $Run + '"}'
+    }
+    $gameZero = [DateTime]::new(2030, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+    Reset-ServerLogCollection
+    Reset-ScenarioGameClock
+    $currentWaitTimeoutSeconds = 30
+    $currentScenarioDeadline = [DateTime]::UtcNow.AddSeconds(60)
+    Add-FollowedServerLogLine (New-GameLine 'a' $gameZero ([DateTime]::UtcNow))
+    Start-ScenarioWait
+    $afterStart = $waitStartedUtc.AddMilliseconds(1)
+    Add-FollowedServerLogLine (New-GameLine 'a' $gameZero.AddSeconds(500) $waitStartedUtc.AddSeconds(-1))
+    Add-FollowedServerLogLine (New-GameLine 'a' $gameZero.AddSeconds(1000) $afterStart)
+    Add-FollowedServerLogLine (New-GameLine 'a' $gameZero.AddSeconds(1020) $afterStart)
+    Add-FollowedServerLogLine (New-GameLine 'b' $gameZero.AddSeconds(5) $afterStart)
+    Add-FollowedServerLogLine (New-GameLine 'b' $gameZero.AddSeconds(10) $afterStart)
+    if ([Math]::Abs((Get-ScenarioGameSeconds) - 25) -gt 0.01 -or (Test-ScenarioWaitExpired)) {
+        throw "Game-time accounting charged events received before the wait or across a server restart: $(Get-ScenarioGameSeconds)."
+    }
+    if ($serverLogLines[$serverLogLines.Count - 1] -notmatch '^\{"schema":1,') {
+        throw 'The Docker timestamp prefix was retained in captured log lines.'
+    }
+    Stop-ScenarioWait
+    Add-FollowedServerLogLine (New-GameLine 'b' $gameZero.AddSeconds(900) ([DateTime]::UtcNow.AddSeconds(5)))
+    if ([Math]::Abs((Get-ScenarioGameSeconds) - 25) -gt 0.01) {
+        throw 'Game time between waits was charged to the scenario.'
+    }
+    Start-ScenarioWait
+    Add-FollowedServerLogLine (New-GameLine 'b' $gameZero.AddSeconds(1000) $waitStartedUtc.AddMilliseconds(1))
+    Add-FollowedServerLogLine (New-GameLine 'b' $gameZero.AddSeconds(1006) $waitStartedUtc.AddMilliseconds(1))
+    if (-not (Test-ScenarioWaitExpired)) {
+        throw 'The game-time budget did not accumulate across waits.'
+    }
+    Stop-ScenarioWait
+
+    Reset-ServerLogCollection
+    Reset-ScenarioGameClock
+    $script:fakeGameSeconds = 0
+    $gameReader = [pscustomobject]@{}
+    $gameReader | Add-Member -MemberType ScriptMethod -Name ReadLineAsync -Value {
+        $script:fakeGameSeconds += 10
+        return [System.Threading.Tasks.Task]::FromResult((New-GameLine 'stall' $gameZero.AddSeconds($script:fakeGameSeconds) ([DateTime]::UtcNow)))
+    }
+    $serverLogProcess = [pscustomobject]@{ HasExited = $false; StandardOutput = $gameReader; StandardError = $gameReader }
+    $serverLogOutputTask = $gameReader.ReadLineAsync()
+    $serverLogErrorTask = $null
+    $currentScenarioDeadline = [DateTime]::UtcNow.AddSeconds(20)
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $gameTimeout = $null
+    try { Wait-ForPlayerbotEvent { $false } | Out-Null } catch { $gameTimeout = $_.Exception }
+    if ($gameTimeout -isnot [System.TimeoutException] -or $clock.Elapsed.TotalSeconds -gt 5 -or
+        $gameTimeout.Message -notmatch 'budget: 30 game seconds') {
+        throw "A stalled scenario waited for its wall backstop instead of its game-time budget: $($clock.Elapsed.TotalSeconds) s."
+    }
+    $serverLogOutputTask = $null
+    $currentWaitTimeoutSeconds = 30
+
     Reset-ServerLogCollection
     Add-ServerLogLine '{"component":"playerbot","server_run_id":"prior","sequence":1,"bot":"Bot One","event":"lifecycle","status":"online"}'
     Add-ServerLogLine '{"component":"playerbot","server_run_id":"current","sequence":1,"bot":"Bot One","event":"lifecycle","status":"online"}'

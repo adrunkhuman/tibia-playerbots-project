@@ -111,7 +111,8 @@
 			Invoke-Compose stop server
 			Invoke-Compose up --detach server
 			$restartLogs = ""
-			while ([DateTime]::UtcNow -lt $currentScenarioDeadline) {
+			Start-ScenarioWait
+			while (-not (Test-ScenarioWaitExpired)) {
 				$restartLogs = Get-LatestServerGenerationLogs -Logs (Get-ServerLogs)
 				$fresh = @(ConvertFrom-PlayerbotLogs -Logs $restartLogs | Where-Object {
 					$_.event -eq "lifecycle" -and $_.status -eq "online" -and $_.spell_calibration_profiles -eq 0
@@ -119,6 +120,7 @@
 				if ($fresh.Count -eq 1) { break }
 				Start-Sleep -Seconds 1
 			}
+			Stop-ScenarioWait
 			if (@(ConvertFrom-PlayerbotLogs -Logs $restartLogs | Where-Object {
 				$_.event -eq "lifecycle" -and $_.status -eq "online" -and $_.spell_calibration_profiles -eq 0
 			}).Count -ne 1) {

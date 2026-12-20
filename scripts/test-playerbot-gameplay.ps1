@@ -23,8 +23,11 @@ Runs the named scenarios and their required controls. Names must match the gamep
 Captures diagnostics and continues with the next selected scenario after a failure.
 
 .PARAMETER SimulationSpeed
-Game time per wall time for the server: 1 is real time, N runs N times faster,
-and 0 runs as fast as the CPU allows. -TimeoutSeconds stays in wall time.
+Game time per wall time for the server: 0 (the default) runs as fast as the CPU
+allows, N runs N times faster, and 1 is real time. Use 1 for real-time or client
+timing parity. Scenario timeouts, including -TimeoutSeconds, count game seconds
+that pass while the driver waits on the server, with the same number of wall
+seconds as a backstop.
 
 .PARAMETER Verbose
 Shows suppressed Docker Compose command output while the suite runs.
@@ -73,7 +76,7 @@ param(
 	[switch]$SkipBuild,
 	[switch]$KeepStack,
 	[ValidateRange(0, 1000)]
-	[int]$SimulationSpeed = 1
+	[int]$SimulationSpeed = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -166,6 +169,7 @@ $minimumServerOnlineEvents = 0
 
 . $PSScriptRoot/playerbot-gameplay/log-parsing.ps1
 . $PSScriptRoot/playerbot-gameplay/runtime.ps1
+Reset-ScenarioGameClock
 . $PSScriptRoot/playerbot-gameplay/assertions-cycle.ps1
 . $PSScriptRoot/playerbot-gameplay/assertions-progression.ps1
 . $PSScriptRoot/playerbot-gameplay/assertions-readiness.ps1
