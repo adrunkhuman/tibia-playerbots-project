@@ -499,6 +499,8 @@ function F.login.onLogin(player)
             assert(player:learnSpell("Light Healing"), "magic training fixture could not learn Light Healing")
         end
         local inProtectionZone = mode == "magic_training_pz"
+        -- The temple is next to Light Healing's trainer; a learnable recovery spell would defer magic training.
+        if inProtectionZone then assert(player:learnSpell("Light Healing"), "magic training fixture could not learn Light Healing") end
         assert(player:teleportTo(inProtectionZone and thais:getTemplePosition() or Position(32084, 32144, 5)),
             "magic training fixture could not choose its safety context")
         assert(player:setMaxMana(1000) and player:addMana(player:getMaxMana() - player:getMana()), "magic training fixture could not restore mana")
@@ -509,9 +511,15 @@ function F.login.onLogin(player)
         if mode ~= "magic_training_absent" then
             local regeneration = Condition(CONDITION_REGENERATION, CONDITIONID_DEFAULT)
             regeneration:setParameter(CONDITION_PARAM_MANAGAIN, mode == "magic_training_reserve" and 1000 or 10)
+            -- Speed 0 can advance game time past a one-second tick before the first decision, so
+            -- exact_full uses a long tick interval and keeps its 990 mana until the guard is observed.
+            -- Restart persists this condition after a first cast that may take minutes of game time.
+            local longCondition = mode == "magic_training_restart" or mode == "magic_training_exact_full"
             regeneration:setParameter(CONDITION_PARAM_MANATICKS,
-                (mode == "magic_training_post_hunt" or mode == "magic_training_post_hunt_no_overflow") and 10000 or 1000)
-            regeneration:setParameter(CONDITION_PARAM_TICKS, mode == "magic_training_expired" and 0 or 60000)
+                (mode == "magic_training_post_hunt" or mode == "magic_training_post_hunt_no_overflow") and 10000 or
+                mode == "magic_training_exact_full" and 600000 or 1000)
+            regeneration:setParameter(CONDITION_PARAM_TICKS,
+                mode == "magic_training_expired" and 0 or longCondition and 3600000 or 60000)
             assert(player:addCondition(regeneration), "magic training fixture could not add regeneration")
         end
         if mode == "magic_training_reserve" then assert(player:addMana(39 - player:getMana()), "magic training fixture could not lower mana") end
