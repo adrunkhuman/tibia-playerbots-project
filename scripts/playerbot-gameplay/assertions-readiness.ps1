@@ -487,7 +487,7 @@ function Assert-SpearRecoveryIncomeEvents {
 	})
 	$forbidden = @($window | Where-Object {
 		$interruption = $_
-		$_.event -eq "terminal" -or $_.action -in @("claim_reward", "sell", "buy_equipment", "buy_throwing_weapons", "buy_ammunition", "buy_potions") -or
+		$_.event -in @("terminal", "adversity_wait") -or $_.action -in @("claim_reward", "sell", "buy_equipment", "buy_throwing_weapons", "buy_ammunition", "buy_potions") -or
 		($_.reason -eq "throwing_weapon_exhausted" -and ($attack.Count -eq 0 -or $_.log_index -lt $attack[0].log_index -or
 			@($zeroStock | Where-Object { $_.log_index -gt $attack[0].log_index -and $_.log_index -lt $interruption.log_index }).Count -eq 0))
 	})
@@ -508,12 +508,28 @@ function Assert-UnfundedAlternativeRecoveryEvents {
 	if ($start.Count -ne 1) { throw 'Alternative recovery lacks the zero-funded Paladin seed.' }
 	$selected = @($events | Where-Object { $_.event -eq 'recovery_loadout' -and $_.result -eq 'selected' })
 	$terminal = @($events | Where-Object { $_.event -eq 'terminal' })
+	$waits = @($events | Where-Object { $_.event -eq 'adversity_wait' -and $_.phase -eq 'started' })
 	if ($selected.Count -eq 0) {
-		if ($terminal.Count -ne 1 -or $terminal[0].reason -notin @('recovery_no_safe_income_outing', 'hunt_planning_incomplete', 'recovery_loadout_unavailable')) {
+		# A bounded recovery failure rests at a depot instead of stopping. Only an
+		# unusable recovery loadout remains terminal.
+		$bounded = @('recovery_no_feasible_goal', 'recovery_hunt_supply_no_progress', 'recovery_hunt_planning_incomplete',
+			'hunt_planning_incomplete', 'recovery_preparation_no_progress', 'recovery_hunt_scope_exhausted')
+		$hunts = @($events | Where-Object { $_.action -eq 'hunt_cycle' })
+		if ($waits.Count) {
+			$resumed = @($events | Where-Object {
+				$_.event -eq 'adversity_wait' -and $_.phase -eq 'resumed' -and $_.log_index -gt $waits[0].log_index
+			})
+			$limit = $resumed.Count ? $resumed[0].log_index : [int]::MaxValue
+			if ($terminal.Count -or $waits[0].reason -notin $bounded -or
+				@($hunts | Where-Object { $_.log_index -lt $limit }).Count) {
+				throw 'No safe alternative must rest after a bounded recovery failure, without an unproved outing.'
+			}
+			return
+		}
+		if ($terminal.Count -ne 1 -or $terminal[0].reason -ne 'recovery_loadout_unavailable') {
 			throw 'No safe alternative must finish with a bounded recovery failure, not the normal spear-readiness gate.'
 		}
 		$after = @($events | Where-Object { $_.log_index -gt $terminal[0].log_index -and $_.event -ne 'spear_fixture' })
-		$hunts = @($events | Where-Object { $_.action -eq 'hunt_cycle' })
 		if ($after.Count -or $hunts.Count) { throw 'Recovery executed an unproved outing or emitted after terminal.' }
 		return
 	}
@@ -540,8 +556,9 @@ function Assert-UnfundedAlternativeRecoveryEvents {
 		$_.action -eq 'buy_throwing_weapons' -and $_.result -eq 'success' -and
 		(-not $loot.Count -or $_.log_index -lt $loot[0].log_index)
 	})
-	if (-not $proof.Count -or -not $equipped.Count -or -not $area.Count -or -not $loot.Count -or $weaponBuys.Count) {
-		throw 'Recovery needs route proof, authoritative hands, area arrival and normal coin looting before any spear purchase.'
+	$waitedFirst = @($waits | Where-Object { -not $loot.Count -or $_.log_index -lt $loot[0].log_index })
+	if (-not $proof.Count -or -not $equipped.Count -or -not $area.Count -or -not $loot.Count -or $weaponBuys.Count -or $waitedFirst.Count) {
+		throw 'Recovery needs route proof, authoritative hands, area arrival and normal coin looting before any spear purchase or rest.'
 	}
 }
 

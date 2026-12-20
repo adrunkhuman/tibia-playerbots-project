@@ -38,9 +38,25 @@ Test-RecoveryFixture $events $true
 Test-RecoveryFixture (New-RecoveryFixture | Select-Object -First 5) $true
 $events = New-RecoveryFixture
 Test-RecoveryFixture @($events[0..3] + @{ action = 'buy_throwing_weapons'; result = 'success' } + $events[4..5]) $true
-$failure = @((New-RecoveryFixture)[0], @{ event = 'terminal'; reason = 'recovery_no_safe_income_outing' })
+$failure = @((New-RecoveryFixture)[0], @{ event = 'terminal'; reason = 'recovery_loadout_unavailable' })
 Test-RecoveryFixture $failure
 Test-RecoveryFixture @($failure + @{ event = 'hunt_region_selection' }) $true
 $failure[1].reason = 'combat_readiness_throwing_weapon_restock_blocked'
 Test-RecoveryFixture $failure $true
+$failure[1].reason = 'recovery_no_safe_income_outing' # retired terminal reason
+Test-RecoveryFixture $failure $true
+# Bounded recovery failures rest at a depot and must not hunt before resuming.
+$rest = @((New-RecoveryFixture)[0], @{ event = 'adversity_wait'; phase = 'started'; reason = 'recovery_no_feasible_goal' })
+Test-RecoveryFixture $rest
+Test-RecoveryFixture @($rest + @{ event = 'adversity_wait'; phase = 'arrived'; reason = 'recovery_no_feasible_goal' }) $false
+Test-RecoveryFixture @($rest + @{ event = 'action_result'; action = 'hunt_cycle'; result = 'started' }) $true
+$resumed = @{ event = 'adversity_wait'; phase = 'resumed'; reason = 'recovery_no_feasible_goal' }
+Test-RecoveryFixture @($rest + $resumed + @{ event = 'action_result'; action = 'hunt_cycle'; result = 'started' })
+Test-RecoveryFixture @($rest + @{ event = 'terminal'; reason = 'recovery_loadout_unavailable' }) $true
+$rest[1].reason = 'no_feasible_goal' # recovery must have been active
+Test-RecoveryFixture $rest $true
+# A selected outing must loot before any rest.
+$events = New-RecoveryFixture
+Test-RecoveryFixture @($events[0..4] + @{ event = 'adversity_wait'; phase = 'started'; reason = 'recovery_hunt_unreached' } + $events[5]) $true
+Test-RecoveryFixture @($events + @{ event = 'adversity_wait'; phase = 'started'; reason = 'recovery_income_no_progress' })
 Write-Host 'playerbot recovery assertion contracts passed'

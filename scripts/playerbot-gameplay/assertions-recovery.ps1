@@ -1,6 +1,7 @@
 function Assert-RecoveryNotTerminal {
     param([string]$Logs)
-    $terminal = @(ConvertFrom-PlayerbotLogs -Logs $Logs | Where-Object { $_.event -eq 'terminal' })
+    # A depot rest after ordinary adversity is a failed positive recovery too.
+    $terminal = @(ConvertFrom-PlayerbotLogs -Logs $Logs | Where-Object { $_.event -in @('terminal', 'adversity_wait') })
     if ($terminal.Count) { throw "Positive recovery stopped: $($terminal[0].reason)" }
 }
 
@@ -8,7 +9,7 @@ function Assert-RecoveryLoadoutRoundTrip {
     param([string]$Logs, [ValidateSet('recovery_fists', 'recovery_melee')][string]$Mode)
     $events = @(ConvertFrom-PlayerbotLogs -Logs $Logs | Where-Object { $_.bot -eq 'Bot One' })
     for ($i = 0; $i -lt $events.Count; $i++) { $events[$i] | Add-Member -NotePropertyName log_index -NotePropertyValue $i -Force }
-    if (@($events | Where-Object { $_.event -eq 'terminal' }).Count) { throw 'Positive recovery fixture stopped; terminal is not success.' }
+    if (@($events | Where-Object { $_.event -in @('terminal', 'adversity_wait') }).Count) { throw 'Positive recovery fixture stopped or rested; neither is success.' }
     $weapon = if ($Mode -eq 'recovery_melee') { 2376 } else { 0 }
     $cursor = -1
     function Require-Step([scriptblock]$Predicate, [string]$Description) {

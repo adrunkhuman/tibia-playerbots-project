@@ -735,6 +735,15 @@ void huntSupplyServiceReplayContracts()
 	assert(!alternating.noProgress(PlayerBotHuntRouteOutcome::NeedsSupplies, facts(15, 0, 4, 2148)));
 	assert(alternating.noProgress(PlayerBotHuntRouteOutcome::NeedsSupplies, repeated));
 	assert(!alternating.noProgress(PlayerBotHuntRouteOutcome::NeedsSupplies, facts(45, 0, 3, 2148)));
+	// An adversity wait forgets the failed episode: identical facts get three fresh passes.
+	alternating.reset();
+	assert(alternating.requirements().empty());
+	for (int pass = 1; pass <= 3; ++pass)
+		assert(alternating.noProgress(PlayerBotHuntRouteOutcome::NeedsSupplies, repeated) == (pass == 3));
+	for (int pass = 1; pass <= 3; ++pass)
+		assert(alternating.noProgress(PlayerBotHuntRouteOutcome::Incomplete, repeated) == (pass == 3));
+	alternating.reset();
+	assert(!alternating.noProgress(PlayerBotHuntRouteOutcome::Incomplete, repeated));
 }
 
 void huntSupplyHandoffContracts()
@@ -4120,6 +4129,12 @@ void recoverySupplyReserves()
 			assert(runtime.advancePlanning(input, now).command == PlayerBotHuntRuntimeCommand::ScopeReevaluationPending);
 			now += outcome.retryAfter;
 		}
+		// After an adversity wait the episode starts over with a full allowance.
+		runtime.resetScopeExhaustion();
+		PlayerBotHuntRuntimeOutcome fresh;
+		for (unsigned turn = 0; turn < 8 && fresh.command != PlayerBotHuntRuntimeCommand::ScopeExhausted; ++turn)
+			fresh = runtime.advancePlanning(input, now);
+		assert(fresh.scopeExhaustionAttempt == 1 && !fresh.stopForScopeExhaustion);
 	}
 }
 
@@ -5457,47 +5472,77 @@ void recoveryAlternativeContracts()
 
 	using Progress = PlayerBotRecoveryProgressResult;
 	PlayerBotRecoveryProgressBudget progress;
+	auto outing = [&progress](int64_t shortfall) { progress.selected(); progress.arrived(); return progress.returned(shortfall); };
 	progress.enter(18); // normal three-spear target, one owned, no funds
 	for (int attempt = 1; attempt <= 3; ++attempt) {
 		for (int selection = 0; selection < 20; ++selection) {
 			progress.enter(0); // re-entry, changed identity or capability cannot rewrite the baseline
 			progress.selected();
 		}
-		// Includes departure rejection before arrival and an empty completed hunt.
+		progress.arrived();
+		progress.arrived(); // repeated area entry is one outing
+		// An empty completed hunt.
 		const auto result = progress.returned(18);
 		assert(result == (attempt == 3 ? Progress::Exhausted : Progress::NoProgress));
 		assert(progress.failures() == static_cast<uint32_t>(attempt));
 		if (attempt < 3) assert(progress.returned(18) == Progress::NotPending); // service stages count once
 	}
-	assert(progress.returned(0) == Progress::Exhausted); // terminal exhaustion is latched
+	assert(progress.returned(0) == Progress::Exhausted); // exhaustion is latched until an adversity wait resumes
+	assert(progress.incomeExhausted());
+	progress.selected(); assert(progress.returned(0) == Progress::Exhausted); // no selection while exhausted
+	// After the wait: fresh attempts, same high-water mark.
+	progress.resume();
+	assert(!progress.exhausted() && progress.failures() == 0 && progress.best() == 18);
+	assert(progress.returned(0) == Progress::NotPending); // a pending outing does not survive the wait
+	assert(outing(18) == Progress::NoProgress);
+	assert(outing(17) == Progress::Progress);
+
+	// Outings abandoned before the hunt area (planning incomplete, departure
+	// rejection, arrival timeout) never consume the income allowance.
 	progress.clear(); progress.enter(18);
-	progress.selected(); assert(progress.returned(18) == Progress::NoProgress);
-	progress.selected(); assert(progress.returned(9) == Progress::Progress); // verified net funding or stock repair
+	assert(outing(18) == Progress::NoProgress && progress.failures() == 1);
+	for (uint32_t attempt = 1; attempt < PlayerBotRecoveryProgressBudget::maximumUnreachedAttempts; ++attempt) {
+		progress.selected();
+		assert(progress.returned(18) == Progress::Unreached);
+		assert(progress.failures() == 1 && progress.unreachedFailures() == attempt);
+	}
+	// A region that keeps failing en route still ends the episode, under its own reason.
+	progress.selected();
+	assert(progress.returned(18) == Progress::Exhausted && !progress.incomeExhausted());
+	progress.resume();
+	progress.selected(); assert(progress.returned(18) == Progress::Unreached);
+	assert(outing(18) == Progress::NoProgress && progress.unreachedFailures() == 0); // an arrival resets the en-route count
+	progress.selected(); assert(progress.returned(9) == Progress::Progress); // verified funds count even without arrival
+	assert(progress.failures() == 0 && progress.unreachedFailures() == 0);
+	progress.arrived(); assert(progress.returned(9) == Progress::NotPending); // arrival without a selected outing
+
+	progress.clear(); progress.enter(18);
+	assert(outing(18) == Progress::NoProgress);
+	assert(outing(9) == Progress::Progress); // verified net funding or stock repair
 	assert(progress.failures() == 0);
-	progress.selected(); assert(progress.returned(18) == Progress::NoProgress); // funds spent
-	progress.selected(); assert(progress.returned(9) == Progress::NoProgress); // recovering old high water is not progress
-	progress.selected(); assert(progress.returned(8) == Progress::Progress);
-	progress.selected(); assert(progress.returned(8) == Progress::NoProgress); // fair-price stock purchase changes identity only
+	assert(outing(18) == Progress::NoProgress); // funds spent
+	assert(outing(9) == Progress::NoProgress); // recovering old high water is not progress
+	assert(outing(8) == Progress::Progress);
+	assert(outing(8) == Progress::NoProgress); // fair-price stock purchase changes identity only
 
 	// Fixed entry buffers, not just mandatory floors: one coin does not pay
 	// for a consumed 45-gold potion, even with nineteen potions still carried.
 	const uint64_t replacement = playerBotSupplyFloorSpendingReserve(0, {{19, 20, 45}, {1, 3, 9}});
 	assert(playerBotRecoveryFundingShortfall(replacement, 1) == 62);
-	progress.clear(); progress.enter(18); progress.selected();
-	assert(progress.returned(playerBotRecoveryFundingShortfall(replacement, 1)) == Progress::NoProgress);
+	progress.clear(); progress.enter(18);
+	assert(outing(playerBotRecoveryFundingShortfall(replacement, 1)) == Progress::NoProgress);
 	const auto repaired = playerBotSupplyFloorSpendingReserve(0, {{20, 20, 45}, {2, 3, 9}});
 	assert(playerBotRecoveryFundingShortfall(repaired, 0) == 9);
 	assert(playerBotRecoveryFundingShortfall(18, 9) == playerBotRecoveryFundingShortfall(repaired, 0)); // paying nine for a spear is not new progress
-	progress.selected(); assert(progress.returned(9) == Progress::Progress);
+	assert(outing(9) == Progress::Progress);
 	assert(playerBotRecoveryFundingShortfall(9, 100) == -91);
 	assert(playerBotRecoveryFundingShortfall(0, UINT64_MAX) == -(INT64_MAX - 1));
-	progress.clear(); progress.enter(0); progress.selected();
-	assert(progress.returned(playerBotRecoveryFundingShortfall(0, 1)) == Progress::Progress); // funds toward a missing melee weapon
+	progress.clear(); progress.enter(0);
+	assert(outing(playerBotRecoveryFundingShortfall(0, 1)) == Progress::Progress); // funds toward a missing melee weapon
 	assert(playerBotRecoveryFundingShortfall(UINT64_MAX, UINT64_MAX) == INT64_MAX);
 	progress.clear(); progress.enter(INT64_MAX);
 	for (int attempt = 1; attempt <= 3; ++attempt) {
-		progress.selected();
-		assert(progress.returned(INT64_MAX) == (attempt == 3 ? Progress::Exhausted : Progress::NoProgress));
+		assert(outing(INT64_MAX) == (attempt == 3 ? Progress::Exhausted : Progress::NoProgress));
 	}
 	PlayerBotHuntSupplyHandoff recoveringHandoff;
 	PlayerBotHuntSupplyFacts recoveryFacts;

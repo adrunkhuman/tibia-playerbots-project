@@ -583,17 +583,27 @@ function Assert-AdaptiveChallengeEvents {
 		(-not $_.encounter_timing_audited -or -not $_.encounter_survival_forecast -or
 		 $_.encounter_timing_policy -ne "shadow_gross_gate_authoritative")
 	})
+	# Scope exhaustion rests at a depot instead of stopping. Count the first
+	# episode only; accelerated time may already show the retry after the rest.
+	$wait = @($events | Where-Object {
+		$_.event -eq "adversity_wait" -and $_.phase -eq "started" -and $_.reason -eq "hunt_scope_exhausted"
+	} | Select-Object -First 1)
+	$waitIndex = $wait.Count ? [Array]::IndexOf($events, $wait[0]) : $events.Count
 	$exhausted = @($events | Where-Object {
 		$_.event -eq "hunt_scope_exhausted" -and $_.reason -eq "local_scope_exhausted" -and
-		$_.retry_delay_ms -eq 1000 -and $_.maximum_attempts -eq 3
+		$_.retry_delay_ms -eq 1000 -and $_.maximum_attempts -eq 3 -and [Array]::IndexOf($events, $_) -lt $waitIndex
 	})
-	$terminal = @($events | Where-Object { $_.event -eq "terminal" -and $_.reason -eq "hunt_scope_exhausted" })
-	$postTerminalEvents = @()
-	if ($terminal.Count -eq 1) {
-		$terminalIndex = [Array]::IndexOf($events, $terminal[0])
-		if ($terminalIndex -lt $events.Count - 1) {
-			$postTerminalEvents = @($events[($terminalIndex + 1)..($events.Count - 1)])
-		}
+	$terminal = @($events | Where-Object { $_.event -eq "terminal" })
+	$resumeIndex = $events.Count
+	for ($index = $waitIndex + 1; $index -lt $events.Count; $index++) {
+		if ($events[$index].event -eq "adversity_wait" -and $events[$index].phase -eq "resumed") { $resumeIndex = $index; break }
+	}
+	# The rest holds planning: nothing scans or hunts until it resumes.
+	$heldEvents = @()
+	if ($wait.Count -and $waitIndex + 1 -lt $resumeIndex) {
+		$heldEvents = @($events[($waitIndex + 1)..($resumeIndex - 1)] | Where-Object {
+			$_.event -in @("hunt_scope_exhausted", "hunt_region_selection", "hunt_region_scan") -or $_.action -eq "hunt_cycle"
+		})
 	}
 	if ($idle.Count -ne 1 -or $noKill.Count -ne 1 -or $invalidEscalation.Count -ne 0 -or
 		$escalated.Count -ne 3 -or $backoff.Count -ne 2 -or $deathBackoff.Count -ne 1 -or $hold.Count -ne 2 -or
@@ -617,7 +627,7 @@ function Assert-AdaptiveChallengeEvents {
 		-not $fixture[0].food_replenished_after_eating -or
 		$candidates.Count -lt 1 -or $unsafeLethalRecovery.Count -ne 0 -or $exhausted.Count -ne 3 -or
 		@($exhausted | Where-Object { $_.attempt -notin @(1, 2, 3) }).Count -ne 0 -or
-		$terminal.Count -ne 1 -or $postTerminalEvents.Count -ne 0) {
-		throw "Adaptive challenge evidence was incomplete. idle=$($idle.Count), noKill=$($noKill.Count), invalidEscalation=$($invalidEscalation.Count), escalated=$($escalated.Count), backoff=$($backoff.Count), hold=$($hold.Count), fixture=$($fixture.Count), candidates=$($candidates.Count), exhausted=$($exhausted.Count), terminal=$($terminal.Count), post_terminal=$($postTerminalEvents.Count)."
+		$wait.Count -ne 1 -or $terminal.Count -ne 0 -or $heldEvents.Count -ne 0) {
+		throw "Adaptive challenge evidence was incomplete. idle=$($idle.Count), noKill=$($noKill.Count), invalidEscalation=$($invalidEscalation.Count), escalated=$($escalated.Count), backoff=$($backoff.Count), hold=$($hold.Count), fixture=$($fixture.Count), candidates=$($candidates.Count), exhausted=$($exhausted.Count), wait=$($wait.Count), terminal=$($terminal.Count), held=$($heldEvents.Count)."
 	}
 }

@@ -1230,7 +1230,7 @@ bool PlayerBotController::selectTopLevelGoal(Player& player, const Position& pos
 		emit("goal_selection", position,
 		     "\"decision_id\":" + std::to_string(decision.id) + ",\"decision_reason\":" +
 		         jsonString(decisionReason) + ",\"result\":\"failed\",\"reason\":\"no_feasible_goal\"");
-		stop(supplyRecovery.active() ? "recovery_no_safe_income_outing" : "no_feasible_goal", position);
+		beginAdversityWait(recoveryReason("recovery_no_feasible_goal", "no_feasible_goal"), position);
 		return false;
 	}
 	const GoalCandidate& selected = *decision.selected;

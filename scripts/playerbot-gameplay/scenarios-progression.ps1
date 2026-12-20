@@ -447,7 +447,8 @@
 					Assert-ZeroSpearRecoveryEvents -Logs $mirroredLogs -Mode "mirrored"
 				} else {
 					Wait-ForPlayerbotEvent {
-						$_.event -eq "terminal" -or ($_.action -eq "loot" -and $_.result -eq "success" -and
+						$_.event -eq "terminal" -or ($_.event -eq "adversity_wait" -and $_.phase -eq "started") -or
+						($_.action -eq "loot" -and $_.result -eq "success" -and
 						$_.coin_gold_acquired -gt 0 -and @($script:serverPlayerbotEvents | Where-Object {
 							$_.event -eq "recovery_loadout" -and $_.result -eq "equipped"
 						}).Count -gt 0)
@@ -491,7 +492,7 @@
 			$env:PLAYERBOT_HUNT_DURATION_SECONDS = "60"
 			Invoke-Compose up --detach
 			Wait-ForLog -Pattern 'PLAYERBOT_GAMEPLAY_TEST ADAPTIVE_CHALLENGE_START' | Out-Null
-			$challengeLogs = Wait-ForLog -Pattern '"event":"terminal".*"reason":"hunt_scope_exhausted"'
+			$challengeLogs = Wait-ForLog -Pattern '"event":"adversity_wait".*"phase":"started","reason":"hunt_scope_exhausted"'
 			Assert-AdaptiveChallengeEvents -Logs $challengeLogs
 			Assert-SupplyBudgetEvents -Logs $challengeLogs
 		}
