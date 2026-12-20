@@ -254,7 +254,10 @@ end
 
 -- The harness releases this DB-only marker after observing service_discovered on
 -- the second recovered controller. Read SQL, not the player's cached storage.
-function F.waitForDeathService(playerId, attempts)
+-- The wait has no attempt cap: the harness reacts in wall time while unbounded
+-- simulation speed burns game time per poll, so a game-time cap expires first.
+-- The harness timeout fails a scenario whose marker never arrives.
+function F.waitForDeathService(playerId)
     local player = Player(playerId)
     assert(player and not player:isRemoved(), "Bot One disappeared while waiting for recovered service")
     local marker = db.storeQuery("SELECT `value` FROM `player_storage` WHERE `player_id` = " ..
@@ -268,8 +271,7 @@ function F.waitForDeathService(playerId, attempts)
         F.prepareDeath(playerId)
         return
     end
-    assert(attempts > 1, "timed out waiting for recovered service evidence before final death")
-    addEvent(F.waitForDeathService, 250, playerId, attempts - 1)
+    addEvent(F.waitForDeathService, 250, playerId)
 end
 
 function F.prepareDeath(playerId)

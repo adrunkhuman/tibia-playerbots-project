@@ -847,7 +847,7 @@ function F.login.onLogin(player)
             addEvent(F.prepareDeath, 100, player:getId())
             print("PLAYERBOT_GAMEPLAY_TEST DEATH_START " .. F.deathLoginCount)
         else
-            addEvent(F.waitForDeathService, 250, player:getId(), 120)
+            addEvent(F.waitForDeathService, 250, player:getId())
             print("PLAYERBOT_GAMEPLAY_TEST DEATH_RECOVERY_STATE_PASS")
         end
         return true
