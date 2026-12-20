@@ -14,6 +14,7 @@ $minimumServerOnlineEvents = 0
 $FailureArtifactsPath = Join-Path ([System.IO.Path]::GetTempPath()) "playerbot-runtime-$([guid]::NewGuid())"
 $scenarioRunId = 'run'
 $currentWaitTimeoutSeconds = 30
+$GameTimeoutFactor = 1
 $ContinueOnFailure = $false
 $KeepStack = $false
 $failLogFetch = $false
@@ -196,6 +197,11 @@ try {
     if (-not (Test-ScenarioWaitExpired)) {
         throw 'The game-time budget did not accumulate across waits.'
     }
+    $GameTimeoutFactor = 0
+    if (Test-ScenarioWaitExpired) {
+        throw 'A disabled game-time limit still expired the wait.'
+    }
+    $GameTimeoutFactor = 1
     Stop-ScenarioWait
 
     Reset-ServerLogCollection
@@ -214,7 +220,7 @@ try {
     $gameTimeout = $null
     try { Wait-ForPlayerbotEvent { $false } | Out-Null } catch { $gameTimeout = $_.Exception }
     if ($gameTimeout -isnot [System.TimeoutException] -or $clock.Elapsed.TotalSeconds -gt 5 -or
-        $gameTimeout.Message -notmatch 'budget: 30 game seconds') {
+        $gameTimeout.Message -notmatch 'game-time limit 30 s') {
         throw "A stalled scenario waited for its wall backstop instead of its game-time budget: $($clock.Elapsed.TotalSeconds) s."
     }
     $serverLogOutputTask = $null

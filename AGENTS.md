@@ -261,7 +261,7 @@ pwsh -File scripts/test-playerbot-gameplay.ps1 -Focused -FullNavigation -CorpseL
 Local stacks and the gameplay driver accept `SIMULATION_SPEED` /
 `-SimulationSpeed` (`1` real time, `N` up to `1000`, `0` unbounded; see
 `docs/testing.md`). Local stacks default to `1`; the gameplay driver defaults
-to `0` and measures scenario timeouts in game time. Pass `-SimulationSpeed 1`
+to `0` and also bounds the game time each scenario may wait. Pass `-SimulationSpeed 1`
 when checking real-time or client timing parity, and bound new gameplay
 assertions by event `sequence` or `ts` rather than poll timing.
 

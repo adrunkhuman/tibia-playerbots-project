@@ -132,12 +132,12 @@ function Add-ServerLogLine {
     }
 }
 
-# Scenario timeouts count game seconds that pass while the driver waits on the
-# server, so a stalled bot at -SimulationSpeed 0 fails as soon as its budget is
-# spent instead of after the same number of wall seconds. Only events Docker
+# Scenario timeouts are tuned in wall seconds at accelerated speed. A stalled
+# bot at -SimulationSpeed 0 burns game time thousands of times faster than an
+# active one, so a scenario also fails once the game seconds that pass while the
+# driver waits exceed -GameTimeoutFactor times its timeout. Only events Docker
 # received after a wait began count: game time that passes while the driver
-# asserts or restarts services is not charged. The wall deadline stays as a
-# backstop for a hung server that emits no events.
+# asserts or restarts services is not charged.
 function Reset-ScenarioGameClock {
     $script:scenarioGameSeconds = 0.0
     $script:waitStartedUtc = $null
@@ -170,9 +170,15 @@ function Get-ScenarioGameSeconds {
     return $script:scenarioGameSeconds + $open
 }
 
+function Get-ScenarioGameBudgetSeconds {
+    if (-not $script:GameTimeoutFactor -or $script:GameTimeoutFactor -le 0) { return $null }
+    return $script:currentWaitTimeoutSeconds * $script:GameTimeoutFactor
+}
+
 function Test-ScenarioWaitExpired {
-    return [DateTime]::UtcNow -ge $script:currentScenarioDeadline -or
-        (Get-ScenarioGameSeconds) -ge $script:currentWaitTimeoutSeconds
+    if ([DateTime]::UtcNow -ge $script:currentScenarioDeadline) { return $true }
+    $budget = Get-ScenarioGameBudgetSeconds
+    return $null -ne $budget -and (Get-ScenarioGameSeconds) -ge $budget
 }
 
 function Add-FollowedServerLogLine {
@@ -380,7 +386,9 @@ function Throw-WaitTimeout {
 	$tail = if ($script:serverLogLines.Count) {
 		($script:serverLogLines[[Math]::Max(0, $script:serverLogLines.Count - 80)..($script:serverLogLines.Count - 1)]) -join "`n"
 	} else { "Server logs unavailable." }
-	$budget = "budget: $currentWaitTimeoutSeconds game seconds while waiting, used $([Math]::Round((Get-ScenarioGameSeconds), 1)); wall deadline $($currentScenarioDeadline.ToString('o'))"
+	$gameBudget = Get-ScenarioGameBudgetSeconds
+	$gameLimit = if ($null -eq $gameBudget) { "no game-time limit" } else { "game-time limit $gameBudget s" }
+	$budget = "wall timeout $currentWaitTimeoutSeconds s; $gameLimit; game seconds used while waiting $([Math]::Round((Get-ScenarioGameSeconds), 1))"
 	throw [System.TimeoutException]::new("$Message`n$budget`nScenario: $currentScenario`n--- compose status ---`n$($status -join "`n")`n--- server log tail ---`n$tail")
 }
 
@@ -514,10 +522,12 @@ function Add-ScenarioResult {
 
 	$duration = $timings[$Name]
 	$durationMilliseconds = if ($duration) { [int64]$duration.TotalMilliseconds } else { 0 }
+	$gameSeconds = if ($Status -eq "skipped") { 0 } else { [int64](Get-ScenarioGameSeconds) }
 	[void]$script:scenarioResults.Add([pscustomobject][ordered]@{
 		Name = $Name
 		Status = $Status
 		DurationMilliseconds = $durationMilliseconds
+		GameSeconds = $gameSeconds
 		Error = $ErrorMessage
 		ArtifactPath = $ArtifactPath
 	})
@@ -690,7 +700,7 @@ function Write-ScenarioSummary {
 	$skipped = @($script:scenarioResults | Where-Object { $_.Status -eq "skipped" }).Count
 	"PLAYERBOT_GAMEPLAY_TEST SUMMARY pass=$passed fail=$failed timeout=$timedOut skipped=$skipped"
 	foreach ($result in $script:scenarioResults) {
-		$fields = "name=$($result.Name) status=$($result.Status) duration_ms=$($result.DurationMilliseconds)"
+		$fields = "name=$($result.Name) status=$($result.Status) duration_ms=$($result.DurationMilliseconds) waited_game_s=$($result.GameSeconds)"
 		if ($result.ArtifactPath) {
 			$fields += " artifact=$($result.ArtifactPath)"
 		}

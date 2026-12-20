@@ -25,9 +25,15 @@ Captures diagnostics and continues with the next selected scenario after a failu
 .PARAMETER SimulationSpeed
 Game time per wall time for the server: 0 (the default) runs as fast as the CPU
 allows, N runs N times faster, and 1 is real time. Use 1 for real-time or client
-timing parity. Scenario timeouts, including -TimeoutSeconds, count game seconds
-that pass while the driver waits on the server, with the same number of wall
-seconds as a backstop.
+timing parity.
+
+.PARAMETER GameTimeoutFactor
+Also fails a scenario once the game seconds that pass while the driver waits
+exceed this multiple of its wall timeout, so a stalled bot at speed 0 fails in
+seconds rather than after the full wall timeout. 0 disables the limit. The
+default 25 leaves about 3x headroom over the most game time any passing scenario
+used per timeout second (8x, adaptive_challenge, December 2026), while stalled
+scenarios used 67x to 2400x. Each result line reports waited_game_s to recheck it.
 
 .PARAMETER Verbose
 Shows suppressed Docker Compose command output while the suite runs.
@@ -76,7 +82,8 @@ param(
 	[switch]$SkipBuild,
 	[switch]$KeepStack,
 	[ValidateRange(0, 1000)]
-	[int]$SimulationSpeed = 0
+	[int]$SimulationSpeed = 0,
+	[double]$GameTimeoutFactor = 25
 )
 
 $ErrorActionPreference = "Stop"
