@@ -1053,9 +1053,9 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 		}
 	}
 
-	const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelSafety.isDeferred() &&
-	                     (!adjacentAttackers.empty() || passiveIntendedBlocker) &&
-	                     !hasFreeWalkableNeighbor(*player, currentPosition);
+	const bool breakoutAllowed = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelSafety.isDeferred() &&
+	                             (!adjacentAttackers.empty() || passiveIntendedBlocker);
+	const bool boxedIn = breakoutAllowed && !hasFreeWalkableNeighbor(*player, currentPosition);
 	if (boxedIn && !movementFallback) {
 		huntCoordinator.observeTransitMovementFailure(currentPosition);
 	}
@@ -1084,9 +1084,11 @@ bool PlayerBotController::attackDefensiveThreat(Player* player, const Position& 
 			withPassive.push_back(passiveIntendedBlocker);
 			considerBlocker(passiveIntendedBlocker, withPassive);
 		}
-		// When literally boxed in with zero walkable exits (for example, a Paladin
-		// down to 0 spears), fighting the lowest-HP blocker beats freezing in place.
-		if (boxedIn && candidates.empty()) {
+		// When boxed in, or stalled in a small pocket whose every exit is held by a
+		// creature (for example, a Paladin down to 0 spears), fighting the lowest-HP
+		// blocker beats freezing in place.
+		if (candidates.empty() &&
+		    (boxedIn || (breakoutAllowed && enclosedByCreatures(*player, currentPosition)))) {
 			Creature* weakest = !adjacentAttackers.empty() ?
 			    *std::min_element(adjacentAttackers.begin(), adjacentAttackers.end(),
 			        [](const Creature* a, const Creature* b) { return a->getHealth() < b->getHealth(); }) :
@@ -1249,11 +1251,12 @@ void PlayerBotController::processDefensiveCombat(Player* player, const Position&
 			}
 		}
 		const bool targetAdjacent = Position::areInRange<1, 1, 0>(currentPosition, target->getPosition());
-		const bool boxedIn = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelSafety.isDeferred() &&
-		                     !hasFreeWalkableNeighbor(*player, currentPosition);
-		const bool safe = targetAdjacent && (boxedIn || manageablePassageFight(*player, adjacentAttackers, *target,
-		    passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse),
-		    supplyRecovery.active()).has_value());
+		const bool breakoutAllowed = turnRouter.scenarioStage() != ScenarioStage::LootCorpse && !travelSafety.isDeferred();
+		const bool safe = targetAdjacent && ((breakoutAllowed && !hasFreeWalkableNeighbor(*player, currentPosition)) ||
+		    manageablePassageFight(*player, adjacentAttackers, *target,
+		        passageWorkSeconds(huntCoordinator, turnRouter.scenarioStage() == ScenarioStage::LootCorpse),
+		        supplyRecovery.active()).has_value() ||
+		    (breakoutAllowed && enclosedByCreatures(*player, currentPosition)));
 		if (!huntCoordinator.retainTransitDefense(defensive->id, currentPosition, target->getPosition(), safe)) {
 			const char* reason = !targetAdjacent ? "transit_blocker_moved" :
 			                     !safe ? "transit_passage_unsafe" : "transit_passage_open";

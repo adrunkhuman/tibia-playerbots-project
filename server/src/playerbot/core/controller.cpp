@@ -2038,6 +2038,21 @@ bool PlayerBotController::hasFreeWalkableNeighbor(Player& player, const Position
 	return false;
 }
 
+bool PlayerBotController::enclosedByCreatures(Player& player, const Position& currentPosition) const
+{
+	return playerbot::playerBotPocketSealedByCreatures(currentPosition, [&player](const Position& position) {
+		Tile* tile = g_game.map.getTile(position);
+		if (!tile) return playerbot::PlayerBotPocketTile::Blocked;
+		if (tile->getTopCreature()) {
+			return tile->queryAdd(0, player, 1, FLAG_IGNOREBLOCKCREATURE) == RETURNVALUE_NOERROR ?
+			    playerbot::PlayerBotPocketTile::Creature : playerbot::PlayerBotPocketTile::Blocked;
+		}
+		if (tile->queryAdd(0, player, 1, 0) != RETURNVALUE_NOERROR) return playerbot::PlayerBotPocketTile::Blocked;
+		return tile->hasFlag(TILESTATE_FLOORCHANGE) || tile->hasFlag(TILESTATE_TELEPORT) ?
+		    playerbot::PlayerBotPocketTile::Exit : playerbot::PlayerBotPocketTile::Open;
+	});
+}
+
 bool PlayerBotController::originBlockedByCreatures(Player& player, const Position& currentPosition,
 	                                              const std::set<Position>& blockedPositions) const
 {

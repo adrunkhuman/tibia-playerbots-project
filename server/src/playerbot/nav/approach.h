@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <set>
 #include <tuple>
@@ -39,8 +40,12 @@ namespace playerbot {
 // - Provider moves: retarget to its live tiles up to `providerMoves` times
 //   (was sell-loot-only; boarding now follows a wandered captain too).
 // - Failed tile: reject it and try the next; give up after `rejectedTiles`
-//   rejections (was the depot discovery attempt limit). Depot exhaustion only
-//   defers and rescans, because a depot failure stops the controller.
+//   rejections (was the depot discovery attempt limit), or after as many
+//   consecutive `route_blocked` rejections without positional progress, even
+//   of repeated tiles. Depot exhaustion only defers and rescans, because a
+//   depot failure stops the controller. When the bound ends on a creature
+//   block, the depot caller rests instead (`adversity_wait` reason
+//   `depot_route_blocked`, #377).
 // - Provider out of range at the chosen tile: wait up to `providerWaits`,
 //   then release the tile; reject it after `providerReleases` releases (was
 //   service-only).
@@ -116,11 +121,15 @@ class PlayerBotApproach
 			lastReason = cause;
 			if (chosen == tile) chosen.reset();
 			if (rejectedTiles.insert(tile).second) ++rejections;
+			// A creature that outlasts every wait can make the caller alternate
+			// between already rejected tiles; count those repeats too (#377).
+			blockedRejections = cause && std::strcmp(cause, "route_blocked") == 0 ? blockedRejections + 1 : 0;
 			blockedCount = 0;
 			outOfRangeWaits = 0;
 			// A caller that never offers tiles, such as depot, keeps its own
 			// candidates; only the rejection bound applies to it.
-			const bool spent = rejections >= PlayerBotApproachLimits::rejectedTiles;
+			const bool spent = rejections >= PlayerBotApproachLimits::rejectedTiles ||
+			                   blockedRejections >= PlayerBotApproachLimits::rejectedTiles;
 			return spent || (!tiles.empty() && !next()) ?
 			    PlayerBotApproachVerdict::Exhausted : PlayerBotApproachVerdict::Continue;
 		}
@@ -132,7 +141,7 @@ class PlayerBotApproach
 			return ++blockedCount <= PlayerBotApproachLimits::blockedWaits ?
 			    PlayerBotApproachVerdict::Wait : PlayerBotApproachVerdict::Exhausted;
 		}
-		void unblocked() { blockedCount = 0; }
+		void unblocked() { blockedCount = blockedRejections = 0; }
 		uint32_t blockedWaits() const { return blockedCount; }
 
 		// The provider left the tiles chosen around its earlier position.
@@ -173,6 +182,7 @@ class PlayerBotApproach
 		const char* lastReason = "none";
 		uint32_t rejections = 0;
 		uint32_t blockedCount = 0;
+		uint32_t blockedRejections = 0;
 		uint32_t moves = 0;
 		uint32_t outOfRangeWaits = 0;
 		uint32_t releases = 0;

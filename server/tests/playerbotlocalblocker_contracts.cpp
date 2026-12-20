@@ -3,6 +3,9 @@
 #include "playerbot/nav/approach.h"
 
 #include <cassert>
+#include <initializer_list>
+#include <string>
+#include <vector>
 #include <iostream>
 
 using namespace playerbot;
@@ -233,6 +236,79 @@ void depotLocalCreatureClassification()
 	}
 	assert(approach.blocked() == Verdict::Exhausted);
 }
+
+// Rows are y, columns x, origin at '@': '.' open, '#' blocked, 'M' creature, 'S' floor exit.
+bool sealedPocket(std::initializer_list<const char*> rows, size_t maximumTiles = maximumEnclosedPocketTiles)
+{
+	std::vector<std::string> grid(rows.begin(), rows.end());
+	Position origin;
+	for (size_t y = 0; y < grid.size(); ++y) {
+		for (size_t x = 0; x < grid[y].size(); ++x) {
+			if (grid[y][x] == '@') origin = Position(static_cast<uint16_t>(100 + x), static_cast<uint16_t>(100 + y), 7);
+		}
+	}
+	return playerBotPocketSealedByCreatures(origin, [&grid](const Position& position) {
+		const int x = position.x - 100;
+		const int y = position.y - 100;
+		if (y < 0 || x < 0 || y >= static_cast<int>(grid.size()) || x >= static_cast<int>(grid[y].size())) {
+			return PlayerBotPocketTile::Blocked;
+		}
+		switch (grid[y][x]) {
+			case '.': case '@': return PlayerBotPocketTile::Open;
+			case 'M': return PlayerBotPocketTile::Creature;
+			case 'S': return PlayerBotPocketTile::Exit;
+			default: return PlayerBotPocketTile::Blocked;
+		}
+	}, maximumTiles);
+}
+
+void creatureSealedPocket()
+{
+	// #377: free tiles beside the bot, but monsters hold the pocket's only neck.
+	assert(sealedPocket({
+		"#####",
+		"#MM##",
+		"#.@.#",
+		"#####",
+	}));
+	// Diagonal steps count: a floor exit on the corner unseals the same pocket.
+	assert(sealedPocket({
+		"####",
+		"#@M#",
+		"####",
+	}));
+	assert(!sealedPocket({
+		"S###",
+		"#@M#",
+		"####",
+	}));
+	// Walled in without any creature is terrain, not a blocker to fight.
+	assert(!sealedPocket({
+		"#####",
+		"#.@.#",
+		"#####",
+	}));
+	// Stairs inside the pocket leave the floor.
+	assert(!sealedPocket({
+		"#####",
+		"##M##",
+		"#S@.#",
+		"#####",
+	}));
+	// Rooms larger than the bound are not treated as enclosed.
+	assert(sealedPocket({
+		"##M##",
+		"#.@.#",
+		"#...#",
+		"#####",
+	}, 6));
+	assert(!sealedPocket({
+		"##M##",
+		"#.@.#",
+		"#...#",
+		"#####",
+	}, 5));
+}
 } // namespace
 
 int main()
@@ -245,5 +321,6 @@ int main()
 	passiveUnattackableUsesPullBackWhenAllowed();
 	pushDestinationPreferenceRanking();
 	depotLocalCreatureClassification();
+	creatureSealedPocket();
 	std::cout << "playerbot local blocker contracts passed\n";
 }

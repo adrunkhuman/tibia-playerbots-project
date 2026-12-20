@@ -18,6 +18,7 @@
 #include <limits>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <tuple>
 #include <vector>
 
@@ -50,6 +51,49 @@ namespace playerbot {
 		}
 		return std::strcmp(reason, "route_unavailable") == 0 ||
 		       std::strcmp(reason, "navigation_stalled") == 0;
+	}
+
+	// Larger areas let blockers wander off; a stationary one there is left to
+	// the bounded depot-approach budget instead of forced combat.
+	inline constexpr size_t maximumEnclosedPocketTiles = 24;
+
+	enum class PlayerBotPocketTile : uint8_t {
+		Blocked,  // Not enterable even without creatures.
+		Open,     // Enterable now.
+		Creature, // Enterable once its creature leaves.
+		Exit,     // Enterable and leaves the floor (stairs, hole, teleport).
+	};
+
+	// True when the same-floor area the bot can walk now is small, has no floor
+	// exit, and borders a creature-held tile: only creatures seal it in, even
+	// with free tiles beside the bot (#377).
+	template <typename Classify>
+	bool playerBotPocketSealedByCreatures(const Position& origin, Classify&& classify,
+	                                      size_t maximumTiles = maximumEnclosedPocketTiles)
+	{
+		std::vector<Position> pocket{origin};
+		std::set<Position> seen{origin};
+		bool creatureBorder = false;
+		for (size_t index = 0; index < pocket.size(); ++index) {
+			const Position from = pocket[index];
+			for (int dx = -1; dx <= 1; ++dx) {
+				for (int dy = -1; dy <= 1; ++dy) {
+					if ((!dx && !dy) || (!from.x && dx < 0) || (!from.y && dy < 0)) continue;
+					const Position next(static_cast<uint16_t>(from.x + dx), static_cast<uint16_t>(from.y + dy), from.z);
+					if (!seen.insert(next).second) continue;
+					switch (classify(next)) {
+						case PlayerBotPocketTile::Blocked: break;
+						case PlayerBotPocketTile::Creature: creatureBorder = true; break;
+						case PlayerBotPocketTile::Exit: return false;
+						case PlayerBotPocketTile::Open:
+							if (pocket.size() >= maximumTiles) return false;
+							pocket.push_back(next);
+							break;
+					}
+				}
+			}
+		}
+		return creatureBorder;
 	}
 }
 
