@@ -2047,6 +2047,7 @@ bool PlayerBotController::enclosedByCreatures(Player& player, const Position& cu
 			return tile->queryAdd(0, player, 1, FLAG_IGNOREBLOCKCREATURE) == RETURNVALUE_NOERROR ?
 			    playerbot::PlayerBotPocketTile::Creature : playerbot::PlayerBotPocketTile::Blocked;
 		}
+		if (playerbot::playerBotTileHasUseExit(*tile, player)) return playerbot::PlayerBotPocketTile::Exit;
 		if (tile->queryAdd(0, player, 1, 0) != RETURNVALUE_NOERROR) return playerbot::PlayerBotPocketTile::Blocked;
 		return tile->hasFlag(TILESTATE_FLOORCHANGE) || tile->hasFlag(TILESTATE_TELEPORT) ?
 		    playerbot::PlayerBotPocketTile::Exit : playerbot::PlayerBotPocketTile::Open;

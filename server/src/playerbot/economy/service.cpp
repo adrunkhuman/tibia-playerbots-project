@@ -3104,12 +3104,14 @@ bool PlayerBotController::depotApproachStalled(Player& player, const Position& c
 	const PlayerBotApproachVerdict verdict = shared.reject(approach, reason);
 	emitApproachResult("depot", verdict == PlayerBotApproachVerdict::Exhausted ? "failed" : "rejected", reason,
 	                   currentPosition, 0, approach);
+	const bool creatureBoundSpent = verdict == PlayerBotApproachVerdict::Exhausted && shared.blockedBoundSpent();
 	// Other exhaustion defers and rescans; a depot failure would stop the controller.
 	if (verdict == PlayerBotApproachVerdict::Exhausted) shared.reset();
 	depotDiscoveryTelemetry.approachFailed();
-	if (verdict == PlayerBotApproachVerdict::Exhausted && std::strcmp(reason, "route_blocked") == 0) {
-		// The bound ended behind creatures that neither moved nor fell. Rest (at a
-		// depot, or in place when walled in) instead of rescanning forever (#377).
+	if (creatureBoundSpent) {
+		// Repeated waits behind creatures that neither moved nor fell spent the
+		// bound. Rest (at a depot, or in place when walled in) instead of
+		// rescanning forever (#377).
 		depotWorkflow.reset();
 		depotRouteUsesNpcTravel = false;
 		beginAdversityWait("depot_route_blocked", currentPosition);

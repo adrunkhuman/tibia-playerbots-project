@@ -237,7 +237,8 @@ void depotLocalCreatureClassification()
 	assert(approach.blocked() == Verdict::Exhausted);
 }
 
-// Rows are y, columns x, origin at '@': '.' open, '#' blocked, 'M' creature, 'S' floor exit.
+// Rows are y, columns x, origin at '@': '.' open, '#' blocked, 'M' creature,
+// 'S' stairs, 'L' ladder, 'R' rope spot (all three are exits to the controller).
 bool sealedPocket(std::initializer_list<const char*> rows, size_t maximumTiles = maximumEnclosedPocketTiles)
 {
 	std::vector<std::string> grid(rows.begin(), rows.end());
@@ -256,7 +257,7 @@ bool sealedPocket(std::initializer_list<const char*> rows, size_t maximumTiles =
 		switch (grid[y][x]) {
 			case '.': case '@': return PlayerBotPocketTile::Open;
 			case 'M': return PlayerBotPocketTile::Creature;
-			case 'S': return PlayerBotPocketTile::Exit;
+			case 'S': case 'L': case 'R': return PlayerBotPocketTile::Exit;
 			default: return PlayerBotPocketTile::Blocked;
 		}
 	}, maximumTiles);
@@ -264,23 +265,46 @@ bool sealedPocket(std::initializer_list<const char*> rows, size_t maximumTiles =
 
 void creatureSealedPocket()
 {
-	// #377: free tiles beside the bot, but monsters hold the pocket's only neck.
+	// #377: free tiles beside the bot, but creatures hold the neck to open ground.
+	const auto neckToOpenGround = {
+		"#.......#",
+		"#.......#",
+		"###MM####",
+		"###.@.###",
+		"#########",
+	};
+	assert(sealedPocket(neckToOpenGround, 6));
+	// The area past the neck reaches an exit before the bound.
 	assert(sealedPocket({
+		"##S##",
+		"##M##",
+		"#.@.#",
+		"#####",
+	}));
+	// An attacker standing inside a closed dead end does not seal it.
+	assert(!sealedPocket({
+		"#####",
+		"#.@M#",
+		"#####",
+	}));
+	assert(!sealedPocket({
 		"#####",
 		"#MM##",
 		"#.@.#",
 		"#####",
 	}));
-	// Diagonal steps count: a floor exit on the corner unseals the same pocket.
-	assert(sealedPocket({
-		"####",
-		"#@M#",
-		"####",
+	// Dead ends whose real exit is a ladder or rope spot are not sealed.
+	assert(!sealedPocket({
+		"##S##",
+		"##M##",
+		"#L@.#",
+		"#####",
 	}));
 	assert(!sealedPocket({
-		"S###",
-		"#@M#",
-		"####",
+		"##S##",
+		"##M##",
+		"#.@R#",
+		"#####",
 	}));
 	// Walled in without any creature is terrain, not a blocker to fight.
 	assert(!sealedPocket({
@@ -288,21 +312,29 @@ void creatureSealedPocket()
 		"#.@.#",
 		"#####",
 	}));
-	// Stairs inside the pocket leave the floor.
-	assert(!sealedPocket({
-		"#####",
-		"##M##",
-		"#S@.#",
-		"#####",
-	}));
-	// Rooms larger than the bound are not treated as enclosed.
+	// Diagonal steps count, both for a neck and for an exit beside the bot.
 	assert(sealedPocket({
+		"###S",
+		"##M#",
+		"#@##",
+		"####",
+	}));
+	assert(!sealedPocket({
+		"###S",
+		"L#M#",
+		"#@##",
+		"####",
+	}));
+	// Pockets larger than the bound are not treated as enclosed.
+	assert(sealedPocket({
+		"##S##",
 		"##M##",
 		"#.@.#",
 		"#...#",
 		"#####",
 	}, 6));
 	assert(!sealedPocket({
+		"##S##",
 		"##M##",
 		"#.@.#",
 		"#...#",

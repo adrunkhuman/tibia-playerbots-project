@@ -57,6 +57,8 @@ inline uint32_t playerBotNavigationDistance(const Position& from, const Position
 // remain eligible for the caller's bounded wait/retry policy, not for movement.
 bool playerBotStableApproachTile(const Tile* tile, const Player& player);
 
+// Holds an item-use transition navigation can take (ladder, grate, rope spot, shovel passage, door).
+bool playerBotTileHasUseExit(const Tile& tile, const Player& player);
 bool playerBotIsTraversableDoor(const Item& item);
 std::optional<uint16_t> playerBotPassageOpenItemId(const Item& item);
 std::optional<uint32_t> playerBotPassageMinimumLevel(const Item& item);

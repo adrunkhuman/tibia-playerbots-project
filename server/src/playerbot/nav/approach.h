@@ -43,8 +43,8 @@ namespace playerbot {
 //   rejections (was the depot discovery attempt limit), or after as many
 //   consecutive `route_blocked` rejections without positional progress, even
 //   of repeated tiles. Depot exhaustion only defers and rescans, because a
-//   depot failure stops the controller. When the bound ends on a creature
-//   block, the depot caller rests instead (`adversity_wait` reason
+//   depot failure stops the controller. When repeated creature blocks
+//   spent the bound, the depot caller rests instead (`adversity_wait` reason
 //   `depot_route_blocked`, #377).
 // - Provider out of range at the chosen tile: wait up to `providerWaits`,
 //   then release the tile; reject it after `providerReleases` releases (was
@@ -142,6 +142,8 @@ class PlayerBotApproach
 			    PlayerBotApproachVerdict::Wait : PlayerBotApproachVerdict::Exhausted;
 		}
 		void unblocked() { blockedCount = blockedRejections = 0; }
+		// True when repeated creature blocks, not other rejections, spent the bound.
+		bool blockedBoundSpent() const { return blockedRejections >= PlayerBotApproachLimits::rejectedTiles; }
 		uint32_t blockedWaits() const { return blockedCount; }
 
 		// The provider left the tiles chosen around its earlier position.

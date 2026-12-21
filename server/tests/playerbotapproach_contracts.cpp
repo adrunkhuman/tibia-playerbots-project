@@ -102,6 +102,16 @@ void creatureOnThePath()
 		assert(depot.reject(rejection % 2 ? north : east, "route_blocked") == Verdict::Continue);
 	}
 	assert(depot.reject(north, "route_blocked") == Verdict::Exhausted);
+	assert(depot.blockedBoundSpent());
+
+	// Earlier rejections for other reasons spend the tile bound, not the
+	// creature bound: a single creature block must not look like a stall.
+	Approach mixed;
+	mixed.reject(north, "approach_occupied");
+	mixed.reject(east, "navigation_stalled");
+	mixed.reject(south, "route_unavailable");
+	assert(mixed.reject(west, "route_blocked") == Verdict::Exhausted);
+	assert(!mixed.blockedBoundSpent());
 
 	// Positional progress or a different failure restarts the repeat count.
 	Approach progressing;
