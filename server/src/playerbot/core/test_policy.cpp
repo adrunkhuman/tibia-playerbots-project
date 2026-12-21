@@ -25,6 +25,7 @@ const playerbot::PlayerBotTestPolicy& playerBotTestPolicyFromEnvironment()
 		    (std::strcmp(gameplayMode, "recovery_fists") == 0 || std::strcmp(gameplayMode, "recovery_melee") == 0);
 		const bool progressionMode = recoveryLoadoutFixture || (gameplayMode &&
 			(std::strcmp(gameplayMode, "supply_recovery") == 0 ||
+			 std::strcmp(gameplayMode, "broke_druid") == 0 ||
 			 std::strcmp(gameplayMode, "progression") == 0 ||
 			 std::strcmp(gameplayMode, "progression_bundle") == 0 ||
 			 std::strcmp(gameplayMode, "progression_nested") == 0 ||
@@ -114,6 +115,7 @@ const playerbot::PlayerBotTestPolicy& playerBotTestPolicyFromEnvironment()
 		const bool spellCalibrationFixture = gameplayMode && std::strcmp(gameplayMode, "spell_calibration") == 0;
 		const bool magicTrainingFixture = gameplayMode && std::strncmp(gameplayMode, "magic_training", 14) == 0;
 		const bool fixedFixtureRoute = !recoveryLoadoutFixture && gameplayMode && std::strcmp(gameplayMode, "supply_recovery") != 0 &&
+		                               std::strcmp(gameplayMode, "broke_druid") != 0 &&
 		                               std::strcmp(gameplayMode, "stamina_bonus") != 0 &&
 		                               std::strcmp(gameplayMode, "stamina_boundary") != 0 &&
 		                               std::strcmp(gameplayMode, "stamina_normal") != 0 &&

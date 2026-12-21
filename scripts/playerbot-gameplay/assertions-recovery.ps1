@@ -111,3 +111,25 @@ function Assert-RecoveryLoadoutRoundTrip {
     })
     if ($early.Count) { throw 'Purchased/reward/sale funding or early restoration contaminated recovery combat income.' }
 }
+
+function Assert-BrokeDruidRecovery {
+    param([string]$Logs)
+    $events = @(ConvertFrom-PlayerbotLogs -Logs $Logs | Where-Object { $_.bot -eq 'Bot One' -or $_.event -eq 'broke_druid_fixture' })
+    for ($i = 0; $i -lt $events.Count; $i++) { $events[$i] | Add-Member -NotePropertyName log_index -NotePropertyValue $i -Force }
+    if (@($events | Where-Object { $_.event -in @('terminal', 'adversity_wait') }).Count) { throw 'Broke Druid stopped or rested instead of hunting.' }
+    $cursor = -1
+    function Require-Step([scriptblock]$Predicate, [string]$Description) {
+        $found = @($events | Where-Object { $_.log_index -gt $cursor } | Where-Object $Predicate | Select-Object -First 1)
+        if (-not $found.Count) { throw "Broke Druid recovery lacks $Description after event $cursor." }
+        $found[0]
+    }
+    $cursor = (Require-Step {
+        $_.event -eq 'broke_druid_fixture' -and $_.vocation -eq 2 -and $_.level -eq 13 -and $_.left_item_id -eq 2182 -and
+        $_.carried_gold -eq 0 -and $_.bank_gold -eq 0 -and $_.health_potions -eq 0 -and $_.mana_potions -eq 0
+    } 'the level-13, unfunded, potion-free seed').log_index
+    $cursor = (Require-Step { $_.event -eq 'hunt_region_selection' -and $_.result -eq 'selected' } 'a selected hunt').log_index
+    $cursor = (Require-Step { $_.event -eq 'hunt_area_entered' } 'hunt-area arrival').log_index
+    Require-Step {
+        $_.event -eq 'action_result' -and $_.action -eq 'loot' -and $_.result -eq 'success' -and $_.item_id -eq 2148
+    } 'gold looted from a hunt corpse' | Out-Null
+}

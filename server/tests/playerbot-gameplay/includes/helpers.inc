@@ -367,3 +367,54 @@ function F.setupSlottedLoot(player, sellerAvailable)
     F.suppressNearbyMonsters(player:getId())
     addEvent(F.verifySlottedLoot, 500, player:getId(), sellerAvailable, 480)
 end
+
+-- Issue #376: a level-13 Thais Druid with its rod but no gold, bank balance or
+-- potions must earn its way back from a normally selected hunt.
+F.snakebiteRodItemId = 2182
+
+function F.setupBrokeDruid(player, mode)
+    local thais = Town(F.thaisTownId)
+    assert(thais and player:setTown(thais) and player:setVocation(2), "broke Druid fixture could not select a Thais Druid")
+    F.selectHealthPotion(player)
+    local experience = Game.getExperienceForLevel(13) - player:getExperience()
+    if experience > 0 then player:addExperience(experience) end
+    assert(player:getLevel() == 13, "broke Druid fixture seeded the wrong level")
+    for _, slot in ipairs({CONST_SLOT_LEFT, CONST_SLOT_RIGHT}) do
+        local item = player:getSlotItem(slot)
+        if item then assert(item:remove(), "broke Druid fixture could not clear a hand") end
+    end
+    F.removeAll(player, F.snakebiteRodItemId)
+    assert(player:addItem(F.seedShieldId, 1, false, 1, CONST_SLOT_RIGHT), "broke Druid fixture could not equip the shield")
+    assert(player:addItem(F.snakebiteRodItemId, 1, false, 1, CONST_SLOT_LEFT), "broke Druid fixture could not equip the rod")
+    F.removeAllHealthPotions(player)
+    F.removeAll(player, F.manaPotionItemId)
+    if player:getMoney() > 0 then assert(player:removeMoney(player:getMoney())) end
+    assert(player:setBankBalance(0))
+    assert(player:setMaxHealth(210) and player:setHealth(210) and player:setMaxMana(185) and
+        player:addMana(185 - player:getMana()), "broke Druid fixture could not seed health/mana")
+    assert(player:teleportTo(F.thaisDepotPosition), "broke Druid fixture could not reach the Thais depot")
+    local left = player:getSlotItem(CONST_SLOT_LEFT)
+    assert(player:getMoney() == 0 and player:getBankBalance() == 0 and player:getItemCount(F.healthPotionItemId) == 0 and
+        player:getItemCount(F.manaPotionItemId) == 0 and left and left:getId() == F.snakebiteRodItemId,
+        "broke Druid fixture must start broke, without potions and with its rod")
+    print(string.format('{"component":"playerbot","event":"broke_druid_fixture","source":"lua_setup_verifier",' ..
+        '"scenario":"%s","vocation":%d,"level":%d,"left_item_id":%d,"carried_gold":%d,"bank_gold":%d,' ..
+        '"health":%d,"mana":%d,"health_potions":%d,"mana_potions":%d}',
+        mode, player:getVocation():getId(), player:getLevel(), left:getId(), player:getMoney(),
+        player:getBankBalance(), player:getHealth(), player:getMana(), player:getItemCount(F.healthPotionItemId),
+        player:getItemCount(F.manaPotionItemId)))
+    local function verifyIncome(id, attempts)
+        local bot = Player(id)
+        assert(bot, "broke Druid disappeared")
+        if bot:getMoney() + bot:getBankBalance() > 0 then
+            print("PLAYERBOT_GAMEPLAY_TEST " .. mode:upper() .. "_INCOME_PASS")
+            io.flush()
+            return
+        end
+        assert(attempts > 0, "broke Druid did not earn money")
+        addEvent(verifyIncome, 1000, id, attempts - 1)
+    end
+    addEvent(verifyIncome, 1000, player:getId(), 3600)
+    print("PLAYERBOT_GAMEPLAY_TEST " .. mode:upper() .. "_START")
+    io.flush()
+end

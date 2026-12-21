@@ -36,6 +36,9 @@ namespace playerbot {
 namespace {
 	constexpr uint64_t maximumTargetApproachExpandedNodes = 10000;
 	constexpr size_t maximumDetailedHuntCandidates = 256;
+	// Large scans also detail the nearest few rejected candidates, so a bot that
+	// rests or travels far because local hunts are unsuitable shows why.
+	constexpr size_t maximumNearestRejectedHuntCandidates = 8;
 
 	std::string positionJson(const Position& position)
 	{
@@ -2326,19 +2329,44 @@ bool PlayerBotController::selectHuntRegion(Player& player, const Position& posit
 		const bool detailRejected = fixtureDriver.detailAllHuntCandidates() ||
 		                            outcome.candidates.size() <= maximumDetailedHuntCandidates;
 		std::map<std::string, uint32_t> rejections;
+		std::vector<const PlayerBotHuntRegion*> nearestRejected;
 		for (const PlayerBotHuntRegion& candidate : outcome.candidates) {
 			if (!candidate.rejectionReason.empty()) {
 				++rejections[candidate.rejectionReason];
-				if (!detailRejected) continue;
+				if (!detailRejected) {
+					nearestRejected.push_back(&candidate);
+					continue;
+				}
 			}
 			++candidateEmissions;
 			emitHuntRegionCandidate(candidate, position, outcome.planningPass, outcome.scoringRevision, "scored");
+		}
+		size_t nearestRejectedCount = 0;
+		if (!detailRejected) {
+			const size_t count = std::min(nearestRejected.size(), maximumNearestRejectedHuntCandidates);
+			std::partial_sort(nearestRejected.begin(), nearestRejected.begin() + count, nearestRejected.end(),
+			    [&](const PlayerBotHuntRegion* left, const PlayerBotHuntRegion* right) {
+				    // Early rejections carry no travel estimate; map distance orders them all.
+				    const auto distance = [&](const PlayerBotHuntRegion* region) {
+					    return Position::getDistanceX(position, region->center) +
+					           Position::getDistanceY(position, region->center) +
+					           Position::getDistanceZ(position, region->center) * 20;
+				    };
+				    return std::pair{distance(left), left->id} < std::pair{distance(right), right->id};
+			    });
+			nearestRejectedCount = count;
+			for (size_t index = 0; index < count; ++index) {
+				++candidateEmissions;
+				emitHuntRegionCandidate(*nearestRejected[index], position, outcome.planningPass,
+				                        outcome.scoringRevision, "scored");
+			}
 		}
 		std::ostringstream summary;
 		summary << planningAttribution(outcome.planningPass, outcome.scoringRevision)
 		        << ",\"candidate_count\":" << outcome.candidates.size()
 		        << ",\"detailed_count\":" << candidateEmissions
-		        << ",\"detail\":\"" << (detailRejected ? "all" : "unrejected") << "\",\"rejections\":{";
+		        << ",\"detail\":\"" << (detailRejected ? "all" : "unrejected") << '"'
+		        << ",\"nearest_rejected_count\":" << nearestRejectedCount << ",\"rejections\":{";
 		for (auto rejection = rejections.begin(); rejection != rejections.end(); ++rejection) {
 			summary << (rejection == rejections.begin() ? "" : ",") << jsonString(rejection->first)
 			        << ':' << rejection->second;

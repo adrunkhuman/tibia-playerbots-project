@@ -135,6 +135,18 @@
 				throw "Broke bot repeated Service instead of earning hunt income."
 			}
 		}
+		Invoke-Scenario -Name "broke_druid" -DefaultTimeoutSeconds 900 -Body {
+			Invoke-Compose down --volumes --remove-orphans
+			$env:PLAYERBOT_GAMEPLAY_MODE = "broke_druid"
+			$env:PLAYERBOT_HUNT_DURATION_SECONDS = "2400"
+			Invoke-Compose up --detach
+			Wait-ForLog -Pattern 'PLAYERBOT_GAMEPLAY_TEST BROKE_DRUID_START' | Out-Null
+			$logs = Wait-ForPlayerbotEvent -Predicate {
+				if ($_.event -in @('terminal', 'adversity_wait')) { throw "Broke Druid stopped hunting: $($_.event) $($_.reason)" }
+				$_.event -eq 'action_result' -and $_.action -eq 'loot' -and $_.result -eq 'success' -and $_.item_id -eq 2148
+			}
+			Assert-BrokeDruidRecovery -Logs $logs
+		}
         Invoke-Scenario -Name "hunt_region_planning" -DefaultTimeoutSeconds 180 -Body {
             Invoke-Compose down --volumes --remove-orphans
             $env:PLAYERBOT_GAMEPLAY_MODE = "hunt_planning"
@@ -494,7 +506,8 @@
 			$env:PLAYERBOT_HUNT_DURATION_SECONDS = "60"
 			Invoke-Compose up --detach
 			Wait-ForLog -Pattern 'PLAYERBOT_GAMEPLAY_TEST ADAPTIVE_CHALLENGE_START' | Out-Null
-			$challengeLogs = Wait-ForLog -Pattern '"event":"adversity_wait".*"phase":"started","reason":"hunt_scope_exhausted"'
+			# Wait for the second identical rest so repeated depot rests stay visible.
+			$challengeLogs = Wait-ForLog -Pattern '"event":"adversity_wait".*"phase":"started","reason":"hunt_scope_exhausted".*"wait_count":2'
 			Assert-AdaptiveChallengeEvents -Logs $challengeLogs
 			Assert-SupplyBudgetEvents -Logs $challengeLogs
 		}
