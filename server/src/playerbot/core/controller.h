@@ -474,6 +474,8 @@ class PlayerBotController : public std::enable_shared_from_this<PlayerBotControl
 		std::optional<PlayerBotNavigationStep> sidestepBlockedMove(Player& player, const Position& currentPosition,
 		                                                            const PlayerBotNavigationStep& blocked);
 		bool hasFreeWalkableNeighbor(Player& player, const Position& currentPosition) const;
+		// Free tiles beside the bot, but creatures hold every exit of its small pocket.
+		bool enclosedByCreatures(Player& player, const Position& currentPosition) const;
 		bool originBlockedByCreatures(Player& player, const Position& currentPosition,
 		                              const std::set<Position>& blockedPositions) const;
 		std::optional<PlayerBotNavigationStep> selectPullBackStep(Player& player, const Position& currentPosition,

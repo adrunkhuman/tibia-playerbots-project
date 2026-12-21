@@ -44,6 +44,69 @@ function F.verifyTransitReturn(playerId, ids, attempts)
     addEvent(F.verifyTransitReturn, 100, playerId, ids, attempts + 1)
 end
 
+local function walkableReach(origin, blocked, limit)
+    local key = function(p) return p.x .. "," .. p.y end
+    local seen, queue = {[key(origin)] = true}, {origin}
+    for _, p in ipairs(blocked) do seen[key(p)] = true end
+    local index = 1
+    while queue[index] and #queue <= limit do
+        local from = queue[index]
+        index = index + 1
+        for dx = -1, 1 do
+            for dy = -1, 1 do
+                local next = Position(from.x + dx, from.y + dy, from.z)
+                if not seen[key(next)] then
+                    seen[key(next)] = true
+                    local tile = Tile(next)
+                    if tile and tile:isWalkable() then queue[#queue + 1] = next end
+                end
+            end
+        end
+    end
+    return #queue
+end
+
+-- #377: Bot One returns to the Carlin depot from a two-tile pocket whose only
+-- exit, the passive-blocker doorway, holds a stationary, unpushable monster.
+-- World.otbm: the doorway is a closed door (10274) in a north-south wall, and
+-- the room west of it continues north. The fixture opens the door and walls
+-- the room off north of the bot, which keeps one free tile beside it.
+function F.prepareMonsterBlocker(player, mode)
+    local town = Town(F.carlinTownId)
+    assert(town and player:setTown(town), "monster blocker fixture could not select Carlin")
+    local start, neck = F.passiveBlockerStart, F.passiveBlockerDoorway
+    local west = Position(start.x - 1, start.y, start.z)
+    local door = Tile(neck) and Tile(neck):getItemById(F.pocketClosedDoorItemId)
+    if door then assert(door:transform(F.pocketOpenDoorItemId), "monster blocker fixture could not open the doorway") end
+    for _, p in ipairs({start, west, neck}) do
+        assert(Tile(p) and Tile(p):isWalkable(), "monster blocker fixture requires an open pocket and neck")
+    end
+    for x = start.x - 2, neck.x do
+        for y = start.y - 1, start.y + 1 do
+            local p = Position(x, y, start.z)
+            local tile = Tile(p)
+            local kept = y == start.y and x >= west.x
+            if not kept and tile and tile:isWalkable() then
+                assert(Game.createItem(F.pocketWallItemId, 1, p), "monster blocker fixture could not wall the pocket")
+                assert(not Tile(p):isWalkable(), "monster blocker pocket wall does not block")
+            end
+        end
+    end
+    assert(walkableReach(start, {neck}, 8) == 2, "monster blocker pocket is not sealed apart from its neck")
+    assert(walkableReach(neck, {start, west}, 64) > 32, "monster blocker neck does not lead out of the pocket")
+    assert(player:teleportTo(start), "monster blocker fixture could not reach its start")
+    for _, creature in ipairs(Game.getSpectators(start, true, false, 10, 10, 10, 10)) do
+        if creature:isMonster() then creature:remove() end
+    end
+    local unclearable = mode == "monster_blocker_unclearable"
+    local blocker = Game.createMonster(unclearable and F.unclearableNeckBlockerName or F.neckBlockerName, neck, true, true)
+    assert(blocker and blocker:getPosition() == neck, "monster blocker fixture could not hold the neck")
+    if not unclearable then
+        assert(blocker:selectTarget(player), "monster blocker could not target Bot One")
+    end
+    print("PLAYERBOT_GAMEPLAY_TEST MONSTER_BLOCKER_START " .. blocker:getId() .. " " .. mode)
+end
+
 function F.removeTargetSelectionCompetitor(monsterId)
 	local monster = Monster(monsterId)
 	if monster and not monster:isRemoved() then monster:remove() end

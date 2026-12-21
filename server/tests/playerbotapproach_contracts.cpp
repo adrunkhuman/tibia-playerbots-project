@@ -94,6 +94,37 @@ void creatureOnThePath()
 	for (uint32_t wait = 1; wait < Limits::blockedWaits; ++wait) approach.blocked();
 	assert(approach.blocked() == Verdict::Exhausted);
 	assert(std::strcmp(approach.reason(), "route_blocked") == 0);
+
+	// #377: a depot caller that alternates between two creature-blocked tiles
+	// still exhausts the bound, although only two distinct tiles were rejected.
+	Approach depot;
+	for (uint32_t rejection = 1; rejection < Limits::rejectedTiles; ++rejection) {
+		assert(depot.reject(rejection % 2 ? north : east, "route_blocked") == Verdict::Continue);
+	}
+	assert(depot.reject(north, "route_blocked") == Verdict::Exhausted);
+	assert(depot.blockedBoundSpent());
+
+	// Earlier rejections for other reasons spend the tile bound, not the
+	// creature bound: a single creature block must not look like a stall.
+	Approach mixed;
+	mixed.reject(north, "approach_occupied");
+	mixed.reject(east, "navigation_stalled");
+	mixed.reject(south, "route_unavailable");
+	assert(mixed.reject(west, "route_blocked") == Verdict::Exhausted);
+	assert(!mixed.blockedBoundSpent());
+
+	// Positional progress or a different failure restarts the repeat count.
+	Approach progressing;
+	for (uint32_t rejection = 1; rejection < Limits::rejectedTiles; ++rejection) {
+		progressing.reject(north, "route_blocked");
+	}
+	progressing.unblocked();
+	assert(progressing.reject(north, "route_blocked") == Verdict::Continue);
+	progressing.reject(north, "navigation_stalled");
+	for (uint32_t rejection = 1; rejection < Limits::rejectedTiles; ++rejection) {
+		assert(progressing.reject(north, "route_blocked") == Verdict::Continue);
+	}
+	assert(progressing.reject(north, "route_blocked") == Verdict::Exhausted);
 }
 
 void wanderingProvider()

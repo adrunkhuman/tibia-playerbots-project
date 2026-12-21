@@ -18,6 +18,7 @@
 #include <limits>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <tuple>
 #include <vector>
 
@@ -50,6 +51,55 @@ namespace playerbot {
 		}
 		return std::strcmp(reason, "route_unavailable") == 0 ||
 		       std::strcmp(reason, "navigation_stalled") == 0;
+	}
+
+	// Larger areas let blockers wander off; a stationary one there is left to
+	// the bounded depot-approach budget instead of forced combat.
+	inline constexpr size_t maximumEnclosedPocketTiles = 24;
+
+	enum class PlayerBotPocketTile : uint8_t {
+		Blocked,  // Not enterable even without creatures.
+		Open,     // Enterable now.
+		Creature, // Enterable once its creature leaves.
+		Exit,     // Leaves the area: floor change, teleport, ladder, rope spot, door.
+	};
+
+	// True when the bot is sealed in by creatures: the same-floor area it can
+	// walk now is small and has no exit, while the area past its creature-held
+	// border reaches an exit or open ground. Free tiles beside the bot do not
+	// matter (#377); an attacker standing inside a closed dead end does not seal it.
+	template <typename Classify>
+	bool playerBotPocketSealedByCreatures(const Position& origin, Classify&& classify,
+	                                      size_t maximumTiles = maximumEnclosedPocketTiles)
+	{
+		std::set<Position> seen{origin};
+		// Returns false when the flood reaches an exit or grows past `limit` tiles.
+		auto flood = [&](std::vector<Position> area, size_t limit, bool throughCreatures, std::vector<Position>* border) {
+			for (size_t index = 0; index < area.size(); ++index) {
+				const Position from = area[index];
+				for (int dx = -1; dx <= 1; ++dx) {
+					for (int dy = -1; dy <= 1; ++dy) {
+						if ((!dx && !dy) || (!from.x && dx < 0) || (!from.y && dy < 0)) continue;
+						const Position next(static_cast<uint16_t>(from.x + dx), static_cast<uint16_t>(from.y + dy), from.z);
+						if (!seen.insert(next).second) continue;
+						const PlayerBotPocketTile tile = classify(next);
+						if (tile == PlayerBotPocketTile::Exit) return false;
+						if (tile == PlayerBotPocketTile::Blocked) continue;
+						if (tile == PlayerBotPocketTile::Creature && !throughCreatures) {
+							border->push_back(next);
+							continue;
+						}
+						if (area.size() >= limit) return false;
+						area.push_back(next);
+					}
+				}
+			}
+			return true;
+		};
+		std::vector<Position> border;
+		if (!flood({origin}, maximumTiles, false, &border) || border.empty()) return false;
+		const size_t beyond = border.size() + maximumTiles;
+		return !flood(std::move(border), beyond, true, nullptr);
 	}
 }
 

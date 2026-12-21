@@ -446,4 +446,39 @@ Assert-Rejected "Passive blocker terminal event" {
         @{ event = "terminal"; reason = "navigation_route_unavailable" }, $passiveReached)))
 } "Passive blocker failed. pushes=1, reached=1, terminal=1"
 
+$blockerMarker = "PLAYERBOT_GAMEPLAY_TEST MONSTER_BLOCKER_START 9002 monster_blocker`n"
+$blockerEngaged = @{ event = "target_changed"; target_id = 9002; reason = "defensive_path_blocker"; route_critical = $true }
+$blockerDefeated = @{ event = "target_changed"; previous_target_id = 9002; target_id = $null; reason = "target_defeated" }
+$blockerReached = @{ event = "objective_transition"; to = "deposit_loot" }
+Assert-MonsterBlockerEvents -Logs ($blockerMarker + (ConvertTo-FixtureLogs @($blockerEngaged, $blockerDefeated, $blockerReached)))
+Assert-Rejected "Monster blocker missing marker" {
+    Assert-MonsterBlockerEvents -Logs (ConvertTo-FixtureLogs @($blockerEngaged, $blockerDefeated, $blockerReached))
+} "Monster blocker failed: missing monster_blocker fixture marker."
+Assert-Rejected "Monster blocker never fought" {
+    Assert-MonsterBlockerEvents -Logs ($blockerMarker + (ConvertTo-FixtureLogs @($blockerReached)))
+} "Monster blocker failed. engaged=0, defeated=0, reached=1"
+Assert-Rejected "Monster blocker arrival before clearing" {
+    Assert-MonsterBlockerEvents -Logs ($blockerMarker + (ConvertTo-FixtureLogs @($blockerEngaged, $blockerReached, $blockerDefeated)))
+} "Monster blocker failed. engaged=1, defeated=1, reached=1"
+Assert-Rejected "Monster blocker terminal event" {
+    Assert-MonsterBlockerEvents -Logs ($blockerMarker + (ConvertTo-FixtureLogs @($blockerEngaged,
+        @{ event = "terminal"; reason = "navigation_route_unavailable" }, $blockerDefeated, $blockerReached)))
+} "Monster blocker failed: bot terminated."
+
+$unclearableMarker = "PLAYERBOT_GAMEPLAY_TEST MONSTER_BLOCKER_START 9003 monster_blocker_unclearable`n"
+$blockerExhausted = @{ event = "approach_result"; caller = "depot"; result = "failed"; reason = "route_blocked" }
+$blockerRest = @{ event = "adversity_wait"; phase = "started"; reason = "depot_route_blocked" }
+Assert-UnclearableMonsterBlockerEvents -Logs ($unclearableMarker + (ConvertTo-FixtureLogs @($blockerExhausted, $blockerRest)))
+Assert-Rejected "Unclearable blocker without rest" {
+    Assert-UnclearableMonsterBlockerEvents -Logs ($unclearableMarker + (ConvertTo-FixtureLogs @($blockerExhausted)))
+} "Monster blocker failed. rest=0"
+Assert-Rejected "Unclearable blocker other rest reason" {
+    Assert-UnclearableMonsterBlockerEvents -Logs ($unclearableMarker + (ConvertTo-FixtureLogs @($blockerExhausted,
+        @{ event = "adversity_wait"; phase = "started"; reason = "hunt_scope_exhausted" })))
+} "Monster blocker failed. rest=1 reason=hunt_scope_exhausted"
+Assert-Rejected "Unclearable blocker targeted" {
+    Assert-UnclearableMonsterBlockerEvents -Logs ($unclearableMarker + (ConvertTo-FixtureLogs @(
+        @{ event = "target_changed"; target_id = 9003; reason = "defensive_path_blocker" }, $blockerExhausted, $blockerRest)))
+} "Monster blocker failed: targeted an unattackable blocker."
+
 "Playerbot navigation assertion regression PASS"

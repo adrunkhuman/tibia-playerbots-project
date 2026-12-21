@@ -3,6 +3,9 @@
 #include "playerbot/nav/approach.h"
 
 #include <cassert>
+#include <initializer_list>
+#include <string>
+#include <vector>
 #include <iostream>
 
 using namespace playerbot;
@@ -233,6 +236,111 @@ void depotLocalCreatureClassification()
 	}
 	assert(approach.blocked() == Verdict::Exhausted);
 }
+
+// Rows are y, columns x, origin at '@': '.' open, '#' blocked, 'M' creature,
+// 'S' stairs, 'L' ladder, 'R' rope spot (all three are exits to the controller).
+bool sealedPocket(std::initializer_list<const char*> rows, size_t maximumTiles = maximumEnclosedPocketTiles)
+{
+	std::vector<std::string> grid(rows.begin(), rows.end());
+	Position origin;
+	for (size_t y = 0; y < grid.size(); ++y) {
+		for (size_t x = 0; x < grid[y].size(); ++x) {
+			if (grid[y][x] == '@') origin = Position(static_cast<uint16_t>(100 + x), static_cast<uint16_t>(100 + y), 7);
+		}
+	}
+	return playerBotPocketSealedByCreatures(origin, [&grid](const Position& position) {
+		const int x = position.x - 100;
+		const int y = position.y - 100;
+		if (y < 0 || x < 0 || y >= static_cast<int>(grid.size()) || x >= static_cast<int>(grid[y].size())) {
+			return PlayerBotPocketTile::Blocked;
+		}
+		switch (grid[y][x]) {
+			case '.': case '@': return PlayerBotPocketTile::Open;
+			case 'M': return PlayerBotPocketTile::Creature;
+			case 'S': case 'L': case 'R': return PlayerBotPocketTile::Exit;
+			default: return PlayerBotPocketTile::Blocked;
+		}
+	}, maximumTiles);
+}
+
+void creatureSealedPocket()
+{
+	// #377: free tiles beside the bot, but creatures hold the neck to open ground.
+	const auto neckToOpenGround = {
+		"#.......#",
+		"#.......#",
+		"###MM####",
+		"###.@.###",
+		"#########",
+	};
+	assert(sealedPocket(neckToOpenGround, 6));
+	// The area past the neck reaches an exit before the bound.
+	assert(sealedPocket({
+		"##S##",
+		"##M##",
+		"#.@.#",
+		"#####",
+	}));
+	// An attacker standing inside a closed dead end does not seal it.
+	assert(!sealedPocket({
+		"#####",
+		"#.@M#",
+		"#####",
+	}));
+	assert(!sealedPocket({
+		"#####",
+		"#MM##",
+		"#.@.#",
+		"#####",
+	}));
+	// Dead ends whose real exit is a ladder or rope spot are not sealed.
+	assert(!sealedPocket({
+		"##S##",
+		"##M##",
+		"#L@.#",
+		"#####",
+	}));
+	assert(!sealedPocket({
+		"##S##",
+		"##M##",
+		"#.@R#",
+		"#####",
+	}));
+	// Walled in without any creature is terrain, not a blocker to fight.
+	assert(!sealedPocket({
+		"#####",
+		"#.@.#",
+		"#####",
+	}));
+	// Diagonal steps count, both for a neck and for an exit beside the bot.
+	assert(sealedPocket({
+		"###S",
+		"##M#",
+		"#@##",
+		"####",
+	}));
+	assert(!sealedPocket({
+		"###S",
+		"L#M#",
+		"#@##",
+		"####",
+	}));
+	// Pockets larger than the bound are not treated as enclosed.
+	assert(sealedPocket({
+		"##S##",
+		"##M##",
+		"#.@.#",
+		"#...#",
+		"#####",
+	}, 6));
+	assert(!sealedPocket({
+		"##S##",
+		"##M##",
+		"#.@.#",
+		"#...#",
+		"#####",
+	}, 5));
+}
 } // namespace
 
 int main()
@@ -245,5 +353,6 @@ int main()
 	passiveUnattackableUsesPullBackWhenAllowed();
 	pushDestinationPreferenceRanking();
 	depotLocalCreatureClassification();
+	creatureSealedPocket();
 	std::cout << "playerbot local blocker contracts passed\n";
 }

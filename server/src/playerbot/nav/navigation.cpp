@@ -391,6 +391,27 @@ uint32_t PlayerBotNavigationGoal::distance(const Position& candidate) const
 	return remainingCost(candidate, *this) / cardinalCost;
 }
 
+bool playerBotTileHasUseExit(const Tile& tile, const Player& player)
+{
+	// The item-use transitions the planner expands below, independent of tools
+	// carried: a ladder, sewer grate, rope spot, shovel passage, or usable door.
+	const Item* ground = tile.getGround();
+	if (ground && (contains(ladderIds, ground->getID()) || contains(downUseIds, ground->getID()) ||
+	               contains(ropeSpotIds, ground->getID()))) {
+		return true;
+	}
+	if (playerBotShovelPassageItem(tile)) return true;
+	const TileItemVector* items = tile.getItemList();
+	if (!items) return false;
+	const bool checkDoors = tile.hasFlag(TILESTATE_BLOCKSOLID);
+	return std::any_of(items->begin(), items->end(), [&](const Item* item) {
+		const uint16_t itemId = item->getID();
+		return contains(ladderIds, itemId) || contains(downUseIds, itemId) ||
+		       (checkDoors && item->getDoor() && playerBotPassageOpenItemId(*item) &&
+		        playerBotCanTraverseDoor(player, *item));
+	});
+}
+
 bool playerBotIsTraversableDoor(const Item& item)
 {
 	if (!g_actions) return false;
