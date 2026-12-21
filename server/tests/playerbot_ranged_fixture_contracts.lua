@@ -142,10 +142,15 @@ assert(output[1]:find("defeated=false", 1, true) and not monster.registrations.P
 -- Declaration contract: one guaranteed coin and fixed, slower melee chaser.
 local definitions = {}
 ITEM_BAG, ITEM_PLATINUM_COIN = 1987, 2152
+local unattackable = {}
 Game = {createMonsterType = function(name)
-    return {register = function(_, definition) definitions[name] = definition end}
+    return {
+        register = function(_, definition) definitions[name] = definition end,
+        isAttackable = function(_, value) if value == false then unattackable[name] = true end end,
+    }
 end}
 dofile("server/tests/playerbot-monsters/corpse.lua")
+assert(unattackable["Playerbot Unclearable Neck Blocker"] and not unattackable["Playerbot Neck Blocker"])
 local chaser = definitions["Playerbot Melee Chaser"]
 assert(chaser.health == 150 and chaser.speed == 200 and chaser.flags.targetDistance == 1)
 assert(chaser.attacks[1].type == COMBAT_LIFEDRAIN and chaser.attacks[1].range == 1)
