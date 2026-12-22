@@ -484,6 +484,59 @@ inline std::chrono::seconds playerBotTravelRetryBackoff(uint32_t withdrawStreak)
 	return std::chrono::seconds(10);
 }
 
+inline constexpr double PlayerBotTravelWithdrawalReleaseFraction = 0.35;
+
+enum class PlayerBotTravelSafetyTurnOutcome : uint8_t {
+	Release,
+	DeferAndHeal,
+	Withdraw,
+};
+
+struct PlayerBotTravelSafetyTurnState {
+	bool withdrawing = false;
+	uint32_t withdrawStreak = 0;
+	GameClock::time_point lastWithdrawEndedAt{};
+	GameClock::time_point retryAt{};
+};
+
+// Pure turn gate for PlayerBotTravelSafetyCoordinator::process: resolves
+// hysteresis release, deferral vs normal-turn handoff, and withdrawal streaks.
+inline PlayerBotTravelSafetyTurnOutcome playerBotAdvanceTravelSafetyTurn(
+    PlayerBotTravelSafetyTurnState& state, double danger, double maxDanger,
+    GameClock::time_point now, bool& enteredWithdrawal) {
+	enteredWithdrawal = false;
+	const bool unsafe = danger > maxDanger;
+	if (!unsafe && (!state.withdrawing || danger <= maxDanger * PlayerBotTravelWithdrawalReleaseFraction)) {
+		if (state.withdrawing) state.lastWithdrawEndedAt = now;
+		state.withdrawing = false;
+		return now >= state.retryAt ? PlayerBotTravelSafetyTurnOutcome::Release
+		                            : PlayerBotTravelSafetyTurnOutcome::DeferAndHeal;
+	}
+	if (!state.withdrawing) {
+		enteredWithdrawal = true;
+		if (state.lastWithdrawEndedAt != GameClock::time_point{} &&
+		    now - state.lastWithdrawEndedAt <= PlayerBotTravelWithdrawStreakWindow) {
+			++state.withdrawStreak;
+		} else {
+			state.withdrawStreak = 1;
+		}
+		state.withdrawing = true;
+	}
+	return PlayerBotTravelSafetyTurnOutcome::Withdraw;
+}
+
+// Deferral consumes the turn so ordinary healing never runs unless invoked here (#366).
+// Returns true while the turn was consumed; skips scheduling if the bot died/stopped.
+template<typename HealFn, typename ScheduleFn>
+inline bool playerBotProcessTravelSafetyDeferral(
+    PlayerBotTravelSafetyTurnOutcome outcome, uint32_t blockedRetryIntervalMs,
+    HealFn&& handleHealingAndAlive, ScheduleFn&& schedule) {
+	if (outcome != PlayerBotTravelSafetyTurnOutcome::DeferAndHeal) return false;
+	if (!handleHealingAndAlive()) return true;
+	schedule(blockedRetryIntervalMs);
+	return true;
+}
+
 } // namespace playerbot
 
 #endif

@@ -57,6 +57,17 @@ int main()
 	assert(router.lifecycle() == PlayerBotControllerLifecycle::Stopped && router.route(turn) == PlayerBotTurnCommand::None);
 
 	assert(PlayerBotAdversityWait::restTurnIntervalMs >= 1000); // idle turns sleep for seconds, not ticks
+
+	// Approach arrival branches (#373): distant depot keeps walking until reached,
+	// timed out, forced onto a paid route, or route-exhausted.
+	assert(std::string(playerBotAdversityWaitApproachArrival(false, false, false, false, 0, false, 0, 20)) == "no_reachable_depot");
+	assert(std::string(playerBotAdversityWaitApproachArrival(true, true, false, false, 0, false, 0, 20)) == "approach_timeout");
+	assert(std::string(playerBotAdversityWaitApproachArrival(true, false, true, false, 0, false, 0, 20)) == "destination_reached");
+	assert(std::string(playerBotAdversityWaitApproachArrival(true, false, false, true, 60, false, 0, 20)) == "paid_route");
+	assert(playerBotAdversityWaitApproachArrival(true, false, false, true, 0, false, 0, 20) == nullptr);
+	assert(playerBotAdversityWaitApproachArrival(true, false, false, false, 0, true, 19, 20) == nullptr);
+	assert(std::string(playerBotAdversityWaitApproachArrival(true, false, false, false, 0, true, 20, 20)) == "route_unavailable");
+
 	std::cout << "playerbot adversity wait contracts passed\n";
 	return 0;
 }

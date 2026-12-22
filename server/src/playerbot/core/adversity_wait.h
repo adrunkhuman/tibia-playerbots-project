@@ -81,6 +81,21 @@ private:
 	GameClock::time_point restUntil{};
 };
 
+// Resolves whether an adversity-wait approach should transition to resting now,
+// returning the telemetry arrival reason or nullptr to keep approaching.
+inline const char* playerBotAdversityWaitApproachArrival(
+    bool hasDestination, bool approachExpired, bool destinationReached,
+    bool planAttempted, uint64_t planFare, bool routeUnavailable,
+    uint32_t fixedTargetRouteFailures, uint32_t maximumFailures)
+{
+	if (!hasDestination) return "no_reachable_depot";
+	if (approachExpired) return "approach_timeout";
+	if (destinationReached) return "destination_reached";
+	if (planAttempted && planFare > 0) return "paid_route";
+	if (routeUnavailable && fixedTargetRouteFailures >= maximumFailures) return "route_unavailable";
+	return nullptr;
+}
+
 } // namespace playerbot
 
 #endif

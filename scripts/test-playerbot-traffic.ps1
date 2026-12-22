@@ -90,7 +90,16 @@ try {
             Start-Sleep -Milliseconds 1000
             $logs = Read-ServerLogs
             if ($logs.Contains("PLAYERBOT_TRAFFIC FAILED $mode")) { break }
-            if ($logs.Contains("PLAYERBOT_TRAFFIC PASS $mode")) { break }
+            if ($logs.Contains("PLAYERBOT_TRAFFIC PASS $mode")) {
+                # The Lua sampler can log PASS before the last bot's next turn emits its final passage_fixture mark.
+                $eventsNow = @(Events $logs)
+                $allReported = $true
+                foreach ($bot in $bots) {
+                    $marks = @($eventsNow | Where-Object { $_.bot -eq $bot -and $_.event -eq 'passage_fixture' } | Sort-Object sequence)
+                    if ($marks.Count -lt 1 -or $marks[-1].reached -ne $marks[-1].goals) { $allReported = $false; break }
+                }
+                if ($allReported) { break }
+            }
         } while ([DateTime]::UtcNow -lt $deadline)
         Save-Case $name
         Check (-not $logs.Contains("PLAYERBOT_TRAFFIC FAILED $mode")) ($logs -split "`n" | Where-Object { $_ -like "PLAYERBOT_TRAFFIC FAILED*" } | Select-Object -First 1)

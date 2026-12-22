@@ -213,7 +213,7 @@
             Wait-ForLog -Pattern 'PLAYERBOT_GAMEPLAY_TEST READINESS_UPGRADE_FULL_BAG_PASS' | Out-Null
             Assert-CombatReadinessEvents -Logs (Get-ServerLogs) -Mode "upgrade_full_bag"
         }
-        Invoke-Scenario -Name "combat_readiness_missing_weapon" -DefaultTimeoutSeconds 45 -Body {
+        Invoke-Scenario -Name "combat_readiness_missing_weapon" -DefaultTimeoutSeconds 45 -AllowAdversityWait -Body {
             Invoke-Compose down --volumes --remove-orphans
             $env:PLAYERBOT_GAMEPLAY_MODE = "readiness_missing_weapon"
             Invoke-Compose up --detach
@@ -443,7 +443,7 @@
 			Assert-EquipmentPurchaseEvents -Logs $rejectedLogs -Rejected
 		}
 		# Retain the public scenario name; an absent spear is now paid supply-service readiness repair.
-		Invoke-Scenario -Name "equipment_purchase_spear" -DefaultTimeoutSeconds 900 -Body {
+		Invoke-Scenario -Name "equipment_purchase_spear" -DefaultTimeoutSeconds 900 -AllowAdversityWait -Body {
 			Invoke-Compose down --volumes --remove-orphans
 			$env:PLAYERBOT_GAMEPLAY_MODE = "equipment_buy_spear"
 			$env:PLAYERBOT_HUNT_DURATION_SECONDS = "900"
@@ -500,7 +500,7 @@
 	}
 
 	if ($AdaptiveChallenge) {
-		Invoke-Scenario -Name "adaptive_challenge" -DefaultTimeoutSeconds 120 -Body {
+		Invoke-Scenario -Name "adaptive_challenge" -DefaultTimeoutSeconds 120 -AllowAdversityWait -Body {
 			Invoke-Compose down --volumes --remove-orphans
 			$env:PLAYERBOT_GAMEPLAY_MODE = "adaptive_challenge"
 			$env:PLAYERBOT_HUNT_DURATION_SECONDS = "60"

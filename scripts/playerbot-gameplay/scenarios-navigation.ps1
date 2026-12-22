@@ -51,7 +51,7 @@
 	}
 
 	if ($FullNavigation -or $selectedScenarios.Contains("monster_blocker_unclearable")) {
-		Invoke-Scenario -Name "monster_blocker_unclearable" -DefaultTimeoutSeconds 120 -Body {
+		Invoke-Scenario -Name "monster_blocker_unclearable" -DefaultTimeoutSeconds 120 -AllowAdversityWait -Body {
 			Invoke-Compose down --volumes --remove-orphans
 			$env:PLAYERBOT_GAMEPLAY_MODE = "monster_blocker_unclearable"
 			Invoke-Compose up --detach
