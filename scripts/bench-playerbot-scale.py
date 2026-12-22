@@ -14,14 +14,17 @@ from __future__ import annotations
 
 import argparse
 import collections
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import TextIO
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 COMPOSE_FILE = REPO_ROOT / "server" / "compose.yaml"
@@ -115,69 +118,173 @@ def build_seed_sql(total_bots: int, town_count: int) -> str:
     return "\n".join(sql) + ("\n" if sql else "")
 
 
-def read_snapshot(use_sudo: bool) -> dict:
-    logs_res = run(docker_cmd(use_sudo, "logs", container("server")), check=False)
-    text = logs_res.stdout + logs_res.stderr
-    lines = text.splitlines()
-    online: set[str] = set()
-    stopped: list[tuple[str, str]] = []
-    deaths = 0
-    kills = 0
-    level_ups = 0
-    hunt_selected: set[str] = set()
-    bot_state: dict[str, str] = {}
-    first_ts: str | None = None
-    last_ts: str | None = None
+class LogTracker:
+    """Incrementally parses streamed server logs so Docker rotation cannot drop early events."""
 
-    for line in lines:
-        if not line.startswith("{"):
-            continue
-        try:
-            ev = json.loads(line)
-        except Exception:
-            continue
-        if ev.get("component") != "playerbot":
-            continue
-        ts = ev.get("ts")
-        if ts:
-            if first_ts is None:
-                first_ts = ts
-            last_ts = ts
-        ename = ev.get("event")
-        bot = ev.get("bot") or "?"
-        if ename == "lifecycle":
-            st = ev.get("status")
-            if st == "online":
-                online.add(bot)
-            elif st == "dead":
-                deaths += 1
-            elif st in ("stopped", "failed", "error"):
-                stopped.append((bot, str(ev.get("reason") or "")))
-        elif ename == "terminal" and ev.get("reason") != "controlled_player_dead":  # deaths recover
-            stopped.append((bot, str(ev.get("reason") or "")))
-        elif ename == "target_changed" and ev.get("reason") == "target_defeated":
-            kills += 1
-        elif ename == "progression" and ev.get("kind") == "level_up":
-            level_ups += 1
-        elif ename == "hunt_region_selection" and ev.get("result") == "selected":
-            hunt_selected.add(bot)
-        elif ename == "hunt_area_entered":
-            hunt_selected.add(bot)
-        elif ename == "state_transition":
-            to_st = ev.get("to")
-            if to_st:
-                bot_state[bot] = str(to_st)
-        elif ename == "heartbeat":
-            st = ev.get("state")
-            if st:
-                bot_state[bot] = str(st)
+    def __init__(self, jsonl_out: TextIO | None = None) -> None:
+        self._lock = threading.Lock()
+        self._jsonl_out = jsonl_out
+        self._server_online = False
+        self._online: set[str] = set()
+        self._stopped: list[tuple[str, str]] = []
+        self._stamina_rests = 0
+        self._deaths = 0
+        self._kills = 0
+        self._first_level: dict[str, int] = {}
+        self._last_level: dict[str, int] = {}
+        self._hunt_selected: set[str] = set()
+        self._bot_state: dict[str, str] = {}
+        self._first_ts: str | None = None
+        self._last_ts: str | None = None
+        self._lines = 0
+        self._bytes = 0
+        self._tail_lines: collections.deque[str] = collections.deque(maxlen=20000)
 
-    sim_s = 0.0
-    if first_ts and last_ts:
-        t1 = datetime.fromisoformat(first_ts.replace("Z", "+00:00"))
-        t2 = datetime.fromisoformat(last_ts.replace("Z", "+00:00"))
-        sim_s = (t2 - t1).total_seconds()
+    @property
+    def server_online(self) -> bool:
+        with self._lock:
+            return self._server_online
 
+    def ingest_line(self, raw_line: str) -> None:
+        line = raw_line.rstrip("\r\n")
+        line_bytes = len(raw_line.encode("utf-8", errors="ignore"))
+        ev: dict | None = None
+        if line.startswith("{"):
+            try:
+                parsed = json.loads(line)
+                if isinstance(parsed, dict) and parsed.get("component") == "playerbot":
+                    ev = parsed
+            except Exception:
+                ev = None
+
+        with self._lock:
+            self._lines += 1
+            self._bytes += line_bytes
+            self._tail_lines.append(line)
+            if "TFS Server Online!" in line:
+                self._server_online = True
+            if ev is None:
+                return
+            if self._jsonl_out is not None:
+                self._jsonl_out.write(line + "\n")
+
+            ts = ev.get("ts")
+            if ts:
+                if self._first_ts is None:
+                    self._first_ts = ts
+                self._last_ts = ts
+            ename = ev.get("event")
+            bot = ev.get("bot") or "?"
+            if ename == "lifecycle":
+                st = ev.get("status")
+                reason = str(ev.get("reason") or "")
+                if st == "online":
+                    self._online.add(bot)
+                elif st == "dead":
+                    self._deaths += 1
+                elif st in ("stopped", "failed", "error") and reason != "stamina_rest":
+                    self._stopped.append((bot, reason))
+            elif ename == "terminal":
+                reason = str(ev.get("reason") or "")
+                if reason == "controlled_player_dead":  # deaths recover
+                    pass
+                elif reason == "stamina_rest":  # stamina rests log out and wake up later
+                    self._stamina_rests += 1
+                else:
+                    self._stopped.append((bot, reason))
+            elif ename == "target_changed" and ev.get("reason") == "target_defeated":
+                self._kills += 1
+            elif ename == "summary":
+                level = ev.get("level")
+                if isinstance(level, int) and not isinstance(level, bool):
+                    if bot not in self._first_level:
+                        self._first_level[bot] = level
+                    self._last_level[bot] = level
+            elif ename == "hunt_region_selection" and ev.get("result") == "selected":
+                self._hunt_selected.add(bot)
+            elif ename == "hunt_area_entered":
+                self._hunt_selected.add(bot)
+            elif ename == "state_transition":
+                to_st = ev.get("to")
+                if to_st:
+                    self._bot_state[bot] = str(to_st)
+            elif ename == "heartbeat":
+                st = ev.get("state")
+                if st:
+                    self._bot_state[bot] = str(st)
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            sim_s = 0.0
+            if self._first_ts and self._last_ts:
+                t1 = datetime.fromisoformat(self._first_ts.replace("Z", "+00:00"))
+                t2 = datetime.fromisoformat(self._last_ts.replace("Z", "+00:00"))
+                sim_s = (t2 - t1).total_seconds()
+            level_ups = sum(
+                max(0, self._last_level[b] - first)
+                for b, first in self._first_level.items()
+            )
+            state_counts = collections.Counter(self._bot_state.values())
+            return {
+                "online": len(self._online),
+                "stopped": len(self._stopped),
+                "stopped_list": list(self._stopped),
+                "stamina_rests": self._stamina_rests,
+                "deaths": self._deaths,
+                "kills": self._kills,
+                "level_ups": level_ups,
+                "hunt_selected": len(self._hunt_selected),
+                "state_counts": dict(state_counts),
+                "sim_s": sim_s,
+                "lines": self._lines,
+                "bytes": self._bytes,
+                "tail_lines": list(self._tail_lines),
+            }
+
+
+class LogFollower:
+    """Streams `docker logs --follow` into a LogTracker for the whole benchmark run."""
+
+    def __init__(self, use_sudo: bool, tracker: LogTracker) -> None:
+        self._cmd = docker_cmd(use_sudo, "logs", "--follow", container("server"))
+        self._tracker = tracker
+        self._proc: subprocess.Popen[str] | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._proc = subprocess.Popen(
+            self._cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            bufsize=1,
+        )
+        self._thread = threading.Thread(target=self._pump, name="bench-log-follower", daemon=True)
+        self._thread.start()
+
+    def _pump(self) -> None:
+        assert self._proc is not None and self._proc.stdout is not None
+        for line in self._proc.stdout:
+            self._tracker.ingest_line(line)
+
+    def stop(self) -> None:
+        if self._proc is not None:
+            if self._proc.poll() is None:
+                self._proc.terminate()
+                try:
+                    self._proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self._proc.kill()
+                    self._proc.wait(timeout=5)
+            if self._proc.stdout is not None:
+                self._proc.stdout.close()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+
+
+def read_snapshot(use_sudo: bool, tracker: LogTracker) -> dict:
+    snap = tracker.snapshot()
     stat_res = run(
         docker_cmd(use_sudo, "stats", "--no-stream", "--format", "{{.MemUsage}}|{{.CPUPerc}}", container("server")),
         check=False,
@@ -185,35 +292,21 @@ def read_snapshot(use_sudo: bool) -> dict:
     mem_str, cpu_str = ("?", "?")
     if "|" in stat_res.stdout:
         mem_str, cpu_str = [part.strip() for part in stat_res.stdout.strip().split("|", 1)]
-
-    state_counts = collections.Counter(bot_state.values())
-    return {
-        "online": len(online),
-        "stopped": len(stopped),
-        "stopped_list": stopped,
-        "deaths": deaths,
-        "kills": kills,
-        "level_ups": level_ups,
-        "hunt_selected": len(hunt_selected),
-        "state_counts": dict(state_counts),
-        "sim_s": sim_s,
-        "lines": len(lines),
-        "bytes": len(text.encode("utf-8", errors="ignore")),
-        "mem": mem_str,
-        "cpu": cpu_str,
-        "tail_lines": lines[-20000:],
-    }
+    snap["mem"] = mem_str
+    snap["cpu"] = cpu_str
+    return snap
 
 
 def capture_window(
     label: str,
     measure_s: int,
     use_sudo: bool,
+    tracker: LogTracker,
     pid: str,
     want_perf: bool,
     perf_paths: list[Path],
 ) -> dict:
-    s1 = read_snapshot(use_sudo)
+    s1 = read_snapshot(use_sudo, tracker)
     w1 = time.monotonic()
     perf_path: Path | None = None
     perf_top: list[str] = []
@@ -225,7 +318,7 @@ def capture_window(
     else:
         time.sleep(measure_s)
     w2 = time.monotonic()
-    s2 = read_snapshot(use_sudo)
+    s2 = read_snapshot(use_sudo, tracker)
 
     wall_s = w2 - w1
     sim_delta = s2["sim_s"] - s1["sim_s"]
@@ -263,6 +356,8 @@ def capture_window(
         "online": s2["online"],
         "deaths": s2["deaths"],
         "deaths_delta": s2["deaths"] - s1["deaths"],
+        "stamina_rests": s2["stamina_rests"],
+        "stamina_rests_delta": s2["stamina_rests"] - s1["stamina_rests"],
         "kills": s2["kills"],
         "kills_delta": s2["kills"] - s1["kills"],
         "level_ups": s2["level_ups"],
@@ -282,7 +377,7 @@ def print_window(win: dict, target_bots: int, speed: int, towns: int) -> None:
     print(f"Bots:   {win['online']}/{target_bots} (speed={speed}, towns={towns}) | hunters_selected={win['hunt_selected']} kills={win['kills']} (+{win['kills_delta']}) lvl_ups={win['level_ups']}")
     print(f"Window: {win['wall_s']:.1f}s wall -> {win['sim_s']:.1f}s sim ({win['sim_rate']:.3f}x)")
     print(f"Memory: {win['mem_start']} -> {win['mem_end']} | CPU: {win['cpu_end']}")
-    print(f"Health: deaths={win['deaths']} (+{win['deaths_delta']}) stopped={win['stopped']} {win['stopped_list'][:5]}")
+    print(f"Health: deaths={win['deaths']} (+{win['deaths_delta']}) stamina_rests={win['stamina_rests']} (+{win['stamina_rests_delta']}) stopped={win['stopped']} {win['stopped_list'][:5]}")
     print(f"Logs:   +{win['log_lines_delta']} lines ({win['log_mib_per_min']:.2f} MiB/min)")
     if win["state_counts"]:
         top_states = sorted(win["state_counts"].items(), key=lambda kv: -kv[1])[:8]
@@ -295,6 +390,47 @@ def print_window(win: dict, target_bots: int, speed: int, towns: int) -> None:
         print("\nTop perf self-time (>=1.0%):")
         for line in win["perf_top"][:20]:
             print(f"  {line[:130]}")
+
+
+def run_self_test() -> int:
+    jsonl_buf = io.StringIO()
+    tracker = LogTracker(jsonl_out=jsonl_buf)
+    sample_lines = [
+        "The Forgotten Server - Version test\n",
+        ">> TFS Server Online!\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:00:00Z", "bot": "Bot One", "event": "lifecycle", "status": "online"}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:00:05Z", "bot": "Bot Two", "event": "lifecycle", "status": "online"}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:01:00Z", "bot": "Bot One", "event": "summary", "level": 8}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:01:00Z", "bot": "Bot Two", "event": "summary", "level": 8}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:02:00Z", "bot": "Bot One", "event": "summary", "level": None}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:10:00Z", "bot": "Bot One", "event": "lifecycle", "status": "dead"}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:10:00Z", "bot": "Bot One", "event": "terminal", "reason": "controlled_player_dead"}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:20:00Z", "bot": "Bot One", "event": "summary", "level": 14}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:25:00Z", "bot": "Bot One", "event": "lifecycle", "status": "stamina_rest_scheduled", "reason": "low_stamina"}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:25:00Z", "bot": "Bot One", "event": "terminal", "reason": "stamina_rest"}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:30:00Z", "bot": "Bot Two", "event": "summary", "level": 11}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:30:00Z", "bot": "Bot Two", "event": "terminal", "reason": "recovery_restore_no_space"}) + "\n",
+        # A level drop below starting level must not subtract from other bots' gains.
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:30:00Z", "bot": "Bot Three", "event": "summary", "level": 8}) + "\n",
+        json.dumps({"component": "playerbot", "ts": "2026-12-20T00:30:00Z", "bot": "Bot Three", "event": "summary", "level": 7}) + "\n",
+    ]
+    for line in sample_lines:
+        tracker.ingest_line(line)
+
+    assert tracker.server_online
+    snap = tracker.snapshot()
+    assert snap["online"] == 2, snap
+    assert snap["deaths"] == 1, snap
+    assert snap["stamina_rests"] == 1, snap
+    assert snap["stopped"] == 1, snap
+    assert snap["stopped_list"] == [("Bot Two", "recovery_restore_no_space")], snap
+    assert snap["level_ups"] == 9, snap  # (14 - 8) + (11 - 8) + max(0, 7 - 8)
+    assert snap["sim_s"] == 1800.0, snap
+    assert snap["lines"] == len(sample_lines), snap
+    written_jsonl = [ln for ln in jsonl_buf.getvalue().splitlines() if ln]
+    assert len(written_jsonl) == len(sample_lines) - 2, len(written_jsonl)
+    print("bench-playerbot-scale self-test passed")
+    return 0
 
 
 def main() -> int:
@@ -312,12 +448,17 @@ def main() -> int:
     parser.add_argument("--keep-stack", action="store_true", help="Leave Compose stack running after benchmark")
     parser.add_argument("--env", action="append", default=[], help="Extra server env KEY=VAL (repeatable)")
     parser.add_argument("--json-out", type=Path, help="Optional path to write JSON summary")
+    parser.add_argument("--log-out", type=Path, help="Optional path to stream full playerbot JSONL for the whole run")
+    parser.add_argument("--self-test", action="store_true", help="Run offline log-tracker unit assertions and exit")
     parser.add_argument("--project", default="angelion",
                         help="Compose project name; use a distinct one per concurrent run (its image is <project>-server)")
     parser.add_argument("--no-ports", action="store_true",
                         help="Do not publish 7171/7172 on the host, so concurrent runs do not collide")
     parser.add_argument("--cpuset", help="Pin the server container to these CPUs (docker --cpuset-cpus, e.g. 0-7)")
     args = parser.parse_args()
+
+    if args.self_test:
+        return run_self_test()
 
     global PROJECT, PUBLISH_PORTS
     PROJECT = args.project
@@ -341,7 +482,14 @@ def main() -> int:
     run(compose_cmd(use_sudo, env_overrides, "down", "--volumes", "--remove-orphans"), env=local_env, check=False)
 
     perf_paths: list[Path] = []
+    follower: LogFollower | None = None
+    jsonl_file: TextIO | None = None
     try:
+        if args.log_out:
+            args.log_out.parent.mkdir(parents=True, exist_ok=True)
+            jsonl_file = args.log_out.open("w", encoding="utf-8", buffering=1)
+        tracker = LogTracker(jsonl_out=jsonl_file)
+
         print(f"Starting disposable stack for {args.bots} bots (speed={args.speed}, towns={args.towns})...", flush=True)
         run(compose_cmd(use_sudo, env_overrides, "up", "--no-build", "--detach", "database", "playerbot-setup"), env=local_env)
 
@@ -368,9 +516,11 @@ def main() -> int:
         if args.cpuset:
             run(docker_cmd(use_sudo, "update", "--cpuset-cpus", args.cpuset, container("server")))
 
+        follower = LogFollower(use_sudo, tracker)
+        follower.start()
+
         for _ in range(180):
-            res = run(docker_cmd(use_sudo, "logs", container("server")), check=False)
-            if "TFS Server Online!" in (res.stdout + res.stderr):
+            if tracker.server_online:
                 break
             time.sleep(0.5)
         else:
@@ -390,13 +540,13 @@ def main() -> int:
             if remaining <= 0:
                 break
             time.sleep(min(15.0, remaining))
-            snap = read_snapshot(use_sudo)
+            snap = read_snapshot(use_sudo, tracker)
             now_w = time.monotonic()
             rate = (snap["sim_s"] - prev_sim) / max(0.1, now_w - prev_w)
             print(
                 f"[+{now_w - t0:5.1f}s] online={snap['online']:3d}/{args.bots} stopped={snap['stopped']} "
-                f"deaths={snap['deaths']} sim={snap['sim_s']:6.1f}s (step={rate:5.2f}x) "
-                f"logs={snap['lines']} ({snap['bytes']/1024/1024:5.1f} MiB) | {snap['mem']} CPU={snap['cpu']}",
+                f"stamina_rests={snap['stamina_rests']} deaths={snap['deaths']} sim={snap['sim_s']:6.1f}s "
+                f"(step={rate:5.2f}x) logs={snap['lines']} ({snap['bytes']/1024/1024:5.1f} MiB) | {snap['mem']} CPU={snap['cpu']}",
                 flush=True,
             )
             prev_sim, prev_w = snap["sim_s"], now_w
@@ -409,14 +559,14 @@ def main() -> int:
 
         # Measurement window 1 (cold/post-ramp)
         pid = run(docker_cmd(use_sudo, "inspect", "--format", "{{.State.Pid}}", container("server"))).stdout.strip()
-        win1 = capture_window("cold", args.measure, use_sudo, pid, args.perf, perf_paths)
+        win1 = capture_window("cold", args.measure, use_sudo, tracker, pid, args.perf, perf_paths)
         print_window(win1, args.bots, args.speed, args.towns)
 
         windows = [win1]
         if args.steady_wait > 0:
             print(f"\nAdvancing {args.steady_wait}s toward steady-state...", flush=True)
             steady_start = time.monotonic()
-            prev_sim = read_snapshot(use_sudo)["sim_s"]
+            prev_sim = read_snapshot(use_sudo, tracker)["sim_s"]
             prev_w = time.monotonic()
             while True:
                 elapsed = time.monotonic() - steady_start
@@ -424,17 +574,17 @@ def main() -> int:
                 if remaining <= 0:
                     break
                 time.sleep(min(20.0, remaining))
-                snap = read_snapshot(use_sudo)
+                snap = read_snapshot(use_sudo, tracker)
                 now_w = time.monotonic()
                 rate = (snap["sim_s"] - prev_sim) / max(0.1, now_w - prev_w)
                 print(
                     f"[+{now_w - t0:5.1f}s] online={snap['online']:3d}/{args.bots} hunters={snap['hunt_selected']:3d} "
-                    f"kills={snap['kills']:4d} deaths={snap['deaths']} stopped={snap['stopped']} "
+                    f"kills={snap['kills']:4d} deaths={snap['deaths']} stamina_rests={snap['stamina_rests']} stopped={snap['stopped']} "
                     f"sim={snap['sim_s']:6.1f}s (step={rate:5.2f}x) | {snap['mem']} CPU={snap['cpu']}",
                     flush=True,
                 )
                 prev_sim, prev_w = snap["sim_s"], now_w
-            win2 = capture_window("steady", args.measure, use_sudo, pid, args.perf, perf_paths)
+            win2 = capture_window("steady", args.measure, use_sudo, tracker, pid, args.perf, perf_paths)
             print_window(win2, args.bots, args.speed, args.towns)
             windows.append(win2)
 
@@ -456,6 +606,10 @@ def main() -> int:
             print(f"\nWrote JSON summary to {args.json_out}")
         return 0
     finally:
+        if follower is not None:
+            follower.stop()
+        if jsonl_file is not None:
+            jsonl_file.close()
         for p in perf_paths:
             if p.exists():
                 try:

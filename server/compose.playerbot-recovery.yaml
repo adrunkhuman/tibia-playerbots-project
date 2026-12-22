@@ -4,4 +4,6 @@ services:
   server:
     volumes:
       - ./tests/playerbot-gameplay/recovery-spawn.xml:/app/data/world/World-spawn.xml:ro
+      # ./data is bind-mounted: mount over the tracked empty placeholder so Docker
+      # does not create a root-owned untracked stub in the host checkout.
       - ./tests/playerbot-gameplay/recovery-monster.inc:/app/data/monster/lua/playerbot_recovery.lua:ro

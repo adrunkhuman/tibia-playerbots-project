@@ -270,7 +270,7 @@ Limits of accelerated runs:
 
 ### Scale benchmarks
 
-Use `python scripts/bench-playerbot-scale.py` for multi-bot accelerated throughput and RSS measurements. By default it uses Compose project `angelion` with ports 7171/7172, and it deletes that project's stack, volumes included, before it starts. Do not run it alongside a development stack or the gameplay driver.
+Use `python scripts/bench-playerbot-scale.py` for multi-bot accelerated throughput and RSS measurements. By default it uses Compose project `angelion` with ports 7171/7172, and it deletes that project's stack, volumes included, before it starts. Do not run it alongside a development stack or the gameplay driver. The harness streams logs continuously from startup so Docker log rotation cannot drop early events; pass `--log-out <path>` to save the full playerbot JSONL stream for long runs, and `--self-test` to check the offline log tracker.
 
 To run several benchmarks at once, for example to compare two checkouts, give each run its own `--project` and pass `--no-ports`. The first run of a new project needs `--build`. Add `--cpuset` to give each server its own CPUs, so the runs do not compete for CPU time. Use measurement windows of 10 minutes or more for speed comparisons; short windows vary widely between runs.
 
