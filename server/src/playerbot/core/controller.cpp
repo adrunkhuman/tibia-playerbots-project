@@ -734,19 +734,19 @@ void PlayerBotController::processAdversityWait(Player* player, const Position& c
 	}
 	const auto now = GameClock::now();
 	if (adversityWait.phase() == PlayerBotAdversityWaitPhase::Approach) {
-		if (!adversityWaitGoal) {
-			restAdversityWait(currentPosition, "no_reachable_depot");
-		} else if (adversityWait.approachExpired(now)) {
-			restAdversityWait(currentPosition, "approach_timeout");
+		const bool hasGoal = adversityWaitGoal.has_value();
+		const bool expired = adversityWait.approachExpired(now);
+		if (const char* immediate = playerBotAdversityWaitApproachArrival(hasGoal, expired, false, false, 0, false, 0, maximumProgressionAttempts)) {
+			restAdversityWait(currentPosition, immediate);
 		} else {
 			PlayerBotNavigationRuntimeOutcome outcome;
-			if (processNavigation(player, currentPosition, *adversityWaitGoal, &outcome)) {
-				restAdversityWait(currentPosition, "destination_reached");
-			} else if (!telemetry.terminalLogged() && adversityWait.phase() == PlayerBotAdversityWaitPhase::Approach) {
-				if (outcome.plan.attempted && outcome.plan.fare > 0) restAdversityWait(currentPosition, "paid_route");
-				else if (outcome.routeUnavailable && outcome.fixedTargetRouteFailures >= maximumProgressionAttempts)
-					restAdversityWait(currentPosition, "route_unavailable");
-				else {
+			const bool reached = processNavigation(player, currentPosition, *adversityWaitGoal, &outcome);
+			if (!telemetry.terminalLogged() && adversityWait.phase() == PlayerBotAdversityWaitPhase::Approach) {
+				if (const char* arrival = playerBotAdversityWaitApproachArrival(
+				        true, false, reached, outcome.plan.attempted, outcome.plan.fare,
+				        outcome.routeUnavailable, outcome.fixedTargetRouteFailures, maximumProgressionAttempts)) {
+					restAdversityWait(currentPosition, arrival);
+				} else {
 					schedule(navigationInterval);
 					return;
 				}

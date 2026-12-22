@@ -226,6 +226,17 @@ pwsh -File scripts/test-playerbot-traffic.ps1 -SimulationSpeed 0
 
 The traffic check seeds Bot One through Bot Four (two Knights, two Paladins) and places them on an isolated synthetic passage built by [`playerbot_traffic.lua`](../server/tests/playerbot_traffic.lua). Case `jam` reproduces the Ebenizer bank jam: one bot leaves a one-tile dead end while three others queue behind each other to enter it. Case `head_on` meets two bots in a five-tile corridor between two rooms. Each case passes only when every bot reaches its goals within the game-time deadline, no controller stops, at least one bot gives way (three in `jam`), and no bot averages more than `-MaximumDecisionRate` decisions per game second. Logs go to `artifacts/playerbot-traffic/` or `-ArtifactsPath`. The [traffic contracts](../server/tests/playerbottraffic_contracts.cpp) cover the passage rule and the same layouts without Docker; `lua scripts/test-playerbot-traffic-fixture.lua` checks the fixture setup, verifier, and its goals against `fixture_driver.cpp`.
 
+### Contract-only vs. live coverage boundaries
+
+Gameplay waits (`Wait-ForLog`, `Wait-ForLatestServerGenerationLog`, `Wait-ForPlayerbotEvent`, `Wait-ForPlayerbotEventCount`) fail fast on any `adversity_wait` `started` event unless the scenario explicitly opts in with `-AllowAdversityWait` (`adaptive_challenge`, `combat_readiness_missing_weapon`, `equipment_purchase_spear`, `monster_blocker_unclearable`), so unexpected rests fail immediately rather than burning the scenario timeout.
+
+The following branches have pure C++ contract coverage and are deliberately not duplicated as separate live fixtures:
+
+- **Service-trip give-way:** shares `PlayerBotTrafficAwareness` inside `processNavigation` with the live `jam` and `head_on` passage fixtures (which run at both `-SimulationSpeed 0` and real-time `-SimulationSpeed 1`).
+- **Shop congestion retry and provider preference:** the 1–30 s retry ladder and 120 s alternate-provider preference are covered by `playerbotservicerouteretry_contracts`.
+- **Distant depot-rest approach branches:** local depot arrival (`adaptive_challenge`, `combat_readiness_missing_weapon`) and creature-blocked depot rest (`monster_blocker_unclearable`) are covered live; the 10-minute approach timeout, paid-route fallback (`paid_route`), missing-depot fallback (`no_reachable_depot`), and route-unavailable fallback (`route_unavailable`) are covered by `playerbotadversitywait_contracts`.
+- **Travel-safety coordinator deferral branch:** raid withdrawal, recovery, trapped combat, and unarmed escape are covered live under `-RaidTravel`; the turn-gate hysteresis, withdrawal streak window, and deferral-branch healing pass (`playerBotAdvanceTravelSafetyTurn` / `playerBotProcessTravelSafetyDeferral`) are covered by `playerbottravelsafety_contracts`.
+
 For the non-destructive network check against an already-running normal stack:
 
 ```sh

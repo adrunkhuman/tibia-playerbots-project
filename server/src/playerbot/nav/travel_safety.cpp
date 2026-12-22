@@ -29,7 +29,6 @@ namespace {
 	constexpr size_t escapeGoals = 64;
 	constexpr uint64_t escapeNodeBudget = 4096;
 	constexpr auto escapePlanInterval = std::chrono::seconds(2);
-	constexpr double withdrawalReleaseFraction = 0.35;
 
 	uint32_t distance(Position a, Position b)
 	{
@@ -220,7 +219,7 @@ std::shared_ptr<const PlayerBotTravelDangerField> PlayerBotTravelSafetyCoordinat
 bool PlayerBotTravelSafetyCoordinator::required(const Player& player, const PlayerBotCombatProfile& combat,
     const PlayerBotNavigationRiskProfile& risk) const
 {
-	if (withdrawing || (deferred && GameClock::now() < retryAt)) return true;
+	if (turnState.withdrawing || (deferred && GameClock::now() < turnState.retryAt)) return true;
 	return !player.getTile()->hasFlag(TILESTATE_PROTECTIONZONE) &&
 	       dangerField(combat)->dangerAt(player.getPosition()) > risk.maximumHealthLossPerSecond;
 }
@@ -263,19 +262,19 @@ void PlayerBotTravelSafetyCoordinator::deferUnsafe(const Position& position, dou
 		loggedAt = now;
 	}
 	deferred = true;
-	retryAt = now + playerBotTravelRetryBackoff(withdrawStreak);
+	turnState.retryAt = now + playerBotTravelRetryBackoff(turnState.withdrawStreak);
 }
 
 void PlayerBotTravelSafetyCoordinator::resumeSafe(const Position& position, const EmitFn& emit)
 {
-	if (!deferred && !withdrawing) return;
+	if (!deferred && !turnState.withdrawing) return;
 	const auto now = GameClock::now();
-	if (lastWithdrawEndedAt != GameClock::time_point{} &&
-	    now - lastWithdrawEndedAt > PlayerBotTravelWithdrawStreakWindow) {
-		withdrawStreak = 0;
+	if (turnState.lastWithdrawEndedAt != GameClock::time_point{} &&
+	    now - turnState.lastWithdrawEndedAt > PlayerBotTravelWithdrawStreakWindow) {
+		turnState.withdrawStreak = 0;
 	}
 	emit("travel_safety", position, "\"action\":\"resume\",\"reason\":\"route_revalidated\",\"danger\":0");
-	deferred = withdrawing = false;
+	deferred = turnState.withdrawing = false;
 	escapeRoute.clear();
 }
 
@@ -321,28 +320,20 @@ bool PlayerBotTravelSafetyCoordinator::process(Player* player, const Position& p
 	const auto combat = host.combatProfile(*player);
 	const auto field = dangerField(combat);
 	const double danger = player->getTile()->hasFlag(TILESTATE_PROTECTIONZONE) ? 0 : field->dangerAt(position);
-	const bool unsafe = danger > host.riskProfile.maximumHealthLossPerSecond;
-	if (!unsafe && (!withdrawing || danger <= host.riskProfile.maximumHealthLossPerSecond * withdrawalReleaseFraction)) {
-		if (withdrawing) lastWithdrawEndedAt = now;
-		withdrawing = false;
+	bool enteredWithdrawal = false;
+	const auto turnOutcome = playerBotAdvanceTravelSafetyTurn(
+	    turnState, danger, host.riskProfile.maximumHealthLossPerSecond, now, enteredWithdrawal);
+	if (turnOutcome != PlayerBotTravelSafetyTurnOutcome::Withdraw) {
 		escapeRoute.clear();
-		if (now >= retryAt) return false;
-		// The deferral consumes the turn, so the ordinary healing pass never runs.
-		if (!host.handleHealingAndAlive(player, position)) return true;
-		host.schedule(host.blockedRetryIntervalMs);
-		return true;
+		return playerBotProcessTravelSafetyDeferral(
+		    turnOutcome, host.blockedRetryIntervalMs,
+		    [&]() { return host.handleHealingAndAlive(player, position); },
+		    [&](uint32_t delayMs) { host.schedule(delayMs); });
 	}
-	if (!withdrawing) {
+	if (enteredWithdrawal) {
 		// Explicit safety interruption, rather than an incidental navigation
 		// reset. The current goal remains; its route must be revalidated later.
 		host.onEnterWithdrawal(player, position);
-		if (lastWithdrawEndedAt != GameClock::time_point{} &&
-		    now - lastWithdrawEndedAt <= PlayerBotTravelWithdrawStreakWindow) {
-			++withdrawStreak;
-		} else {
-			withdrawStreak = 1;
-		}
-		withdrawing = true;
 	}
 	const uint8_t attackRange = std::max<uint8_t>(1, host.rangedAttackRange(*player));
 	// Drop hunt targets. An active attacker within weapon range keeps hitting
@@ -426,7 +417,7 @@ bool PlayerBotTravelSafetyCoordinator::process(Player* player, const Position& p
 		auto escape = [&]() {
 			if (escapeRoute.empty() && now >= escapePlanAt) {
 				escapePlanAt = now + escapePlanInterval;
-				const double releaseDanger = host.riskProfile.maximumHealthLossPerSecond * withdrawalReleaseFraction;
+				const double releaseDanger = host.riskProfile.maximumHealthLossPerSecond * PlayerBotTravelWithdrawalReleaseFraction;
 				std::vector<std::pair<uint32_t, Position>> goals;
 				for (int dx = -escapeRadius; dx <= escapeRadius; ++dx) {
 					for (int dy = -escapeRadius; dy <= escapeRadius; ++dy) {

@@ -392,6 +392,18 @@ function Throw-WaitTimeout {
 	throw [System.TimeoutException]::new("$Message`n$budget`nScenario: $currentScenario`n--- compose status ---`n$($status -join "`n")`n--- server log tail ---`n$tail")
 }
 
+function Assert-NoUnexpectedAdversityWaitLine {
+    param([string]$Line)
+
+    if ($script:allowScenarioAdversityWait) { return }
+    if ($Line -match '"component"\s*:\s*"playerbot"' -and
+        $Line -match '"event"\s*:\s*"adversity_wait"' -and
+        $Line -match '"phase"\s*:\s*"started"') {
+        $reason = if ($Line -match '"reason"\s*:\s*"([^"]+)"') { $Matches[1] } else { 'unknown' }
+        throw "Unexpected adversity_wait (reason=$reason) in scenario $currentScenario."
+    }
+}
+
 function Wait-ForLog {
     param([string]$Pattern)
 
@@ -411,9 +423,11 @@ function Wait-ForLog {
             continue
         }
         while ($nextLine -lt $script:serverLogLines.Count) {
-            if ($script:serverLogLines[$nextLine++] -match $Pattern) {
+            $line = $script:serverLogLines[$nextLine++]
+            if ($line -match $Pattern) {
                 return Get-ServerLogs
             }
+            Assert-NoUnexpectedAdversityWaitLine -Line $line
         }
         Start-Sleep -Milliseconds 100
     }
@@ -432,6 +446,11 @@ function Wait-ForLatestServerGenerationLog {
         $logs = Get-LatestServerGenerationLogs -Logs (Get-ServerLogs)
         if ($logs -match $Pattern) {
             return $logs
+        }
+        if (-not $script:allowScenarioAdversityWait -and $logs) {
+            foreach ($line in ($logs -split "`r?`n")) {
+                Assert-NoUnexpectedAdversityWaitLine -Line $line
+            }
         }
         Start-Sleep -Milliseconds 100
     }
@@ -457,6 +476,7 @@ function Wait-ForPlayerbotEvent {
             if ($event.component -eq 'playerbot' -and @($event | Where-Object $Predicate).Count -gt 0) {
                 return Get-ServerLogs
             }
+            Assert-NoUnexpectedAdversityWaitLine -Line $line
         }
         Start-Sleep -Milliseconds 100
     }
@@ -485,10 +505,11 @@ function Wait-ForPlayerbotEventCount {
             try { $event = $line | ConvertFrom-Json } catch { continue }
             if ($event.component -eq 'playerbot' -and $event.event -eq "action_result" -and $event.action -eq $Action -and $event.result -eq "reached") {
                 ++$matchingEvents
+                if ($matchingEvents -ge $Count) {
+                    return Get-ServerLogs
+                }
             }
-        }
-        if ($matchingEvents -ge $Count) {
-            return Get-ServerLogs
+            Assert-NoUnexpectedAdversityWaitLine -Line $line
         }
         Start-Sleep -Milliseconds 100
     }
@@ -717,7 +738,8 @@ function Invoke-Scenario {
 	param(
 		[string]$Name,
 		[int]$DefaultTimeoutSeconds,
-		[scriptblock]$Body
+		[scriptblock]$Body,
+		[switch]$AllowAdversityWait
 	)
 
 	if ($exactScenarioSelection -and -not $selectedScenarios.Contains($Name)) {
@@ -725,6 +747,7 @@ function Invoke-Scenario {
 		return
 	}
 	$script:currentScenario = $Name
+	$script:allowScenarioAdversityWait = [bool]$AllowAdversityWait
 	$script:currentWaitTimeoutSeconds = if ($timeoutOverridden) { $TimeoutSeconds } else { $DefaultTimeoutSeconds }
 	$script:currentScenarioDeadline = [DateTime]::UtcNow.AddSeconds($currentWaitTimeoutSeconds)
 	Reset-ScenarioGameClock
@@ -761,6 +784,7 @@ function Invoke-Scenario {
 		}
 	}
 	finally {
+		$script:allowScenarioAdversityWait = $false
 		foreach ($key in $incomingEnvironment.Keys) {
 			[Environment]::SetEnvironmentVariable($key, $incomingEnvironment[$key])
 		}

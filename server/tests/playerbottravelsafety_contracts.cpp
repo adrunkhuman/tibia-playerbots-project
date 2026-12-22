@@ -443,6 +443,70 @@ int main() {
 		assert(playerBotTravelRetryBackoff(4) == 10s);
 		assert(playerBotTravelRetryBackoff(99) == 10s);
 	}
+	// Coordinator turn gate and deferral healing pass (#366, #373).
+	{
+		PlayerBotTravelSafetyTurnState state;
+		bool entered = false;
+		const double maxDanger = 0.20;
+		const auto t0 = epoch;
+		// Safe and no active retry window releases back to ordinary turns.
+		assert(playerBotAdvanceTravelSafetyTurn(state, 0.0, maxDanger, t0, entered) ==
+		       PlayerBotTravelSafetyTurnOutcome::Release);
+		assert(!entered && !state.withdrawing);
+
+		// Entering unsafe exposure starts withdrawal and streak 1.
+		assert(playerBotAdvanceTravelSafetyTurn(state, 0.25, maxDanger, t0 + 1s, entered) ==
+		       PlayerBotTravelSafetyTurnOutcome::Withdraw);
+		assert(entered && state.withdrawing && state.withdrawStreak == 1);
+		state.retryAt = t0 + 1s + playerBotTravelRetryBackoff(state.withdrawStreak);
+
+		// Hysteresis: dropping below maxDanger but staying above 0.35 * maxDanger keeps withdrawing.
+		assert(playerBotAdvanceTravelSafetyTurn(state, 0.10, maxDanger, t0 + 2s, entered) ==
+		       PlayerBotTravelSafetyTurnOutcome::Withdraw);
+		assert(!entered && state.withdrawing);
+
+		// Dropping to <= 0.35 * maxDanger releases withdrawal into deferral while retryAt is pending.
+		state.retryAt = t0 + 5s;
+		const auto deferOutcome = playerBotAdvanceTravelSafetyTurn(state, 0.069, maxDanger, t0 + 3s, entered);
+		assert(deferOutcome == PlayerBotTravelSafetyTurnOutcome::DeferAndHeal);
+		assert(!entered && !state.withdrawing && state.lastWithdrawEndedAt == t0 + 3s);
+
+		// Deferral consumes the turn, runs healing, and schedules blockedRetryIntervalMs while alive.
+		int healCalls = 0;
+		uint32_t scheduledMs = 0;
+		assert(playerBotProcessTravelSafetyDeferral(
+		    deferOutcome, 500,
+		    [&]() { ++healCalls; return true; },
+		    [&](uint32_t delayMs) { scheduledMs = delayMs; }));
+		assert(healCalls == 1 && scheduledMs == 500);
+
+		// If the healing pass reports the bot died/stopped, deferral still consumes the turn without scheduling.
+		scheduledMs = 0;
+		assert(playerBotProcessTravelSafetyDeferral(
+		    deferOutcome, 500,
+		    [&]() { ++healCalls; return false; },
+		    [&](uint32_t delayMs) { scheduledMs = delayMs; }));
+		assert(healCalls == 2 && scheduledMs == 0);
+
+		// Once retryAt expires on safe ground, control releases without running deferral healing.
+		const auto releaseOutcome = playerBotAdvanceTravelSafetyTurn(state, 0.0, maxDanger, t0 + 5s, entered);
+		assert(releaseOutcome == PlayerBotTravelSafetyTurnOutcome::Release);
+		assert(!playerBotProcessTravelSafetyDeferral(
+		    releaseOutcome, 500,
+		    [&]() { ++healCalls; return true; },
+		    [&](uint32_t delayMs) { scheduledMs = delayMs; }));
+		assert(healCalls == 2 && scheduledMs == 0);
+
+		// Re-entering withdrawal within 15s increments streak; beyond 15s resets streak to 1.
+		assert(playerBotAdvanceTravelSafetyTurn(state, 0.30, maxDanger, t0 + 18s, entered) ==
+		       PlayerBotTravelSafetyTurnOutcome::Withdraw);
+		assert(entered && state.withdrawStreak == 2);
+		assert(playerBotAdvanceTravelSafetyTurn(state, 0.0, maxDanger, t0 + 19s, entered) ==
+		       PlayerBotTravelSafetyTurnOutcome::Release);
+		assert(playerBotAdvanceTravelSafetyTurn(state, 0.30, maxDanger, t0 + 35s, entered) ==
+		       PlayerBotTravelSafetyTurnOutcome::Withdraw);
+		assert(entered && state.withdrawStreak == 1);
+	}
 	indexedOracle();
 	std::cout << "playerbot travel safety contracts passed\n";
 }

@@ -69,9 +69,9 @@ class PlayerBotTravelSafetyCoordinator
 		                      const PlayerBotNavigationCostPolicy& cost, const DispatchStepFn& dispatch);
 		bool process(Player* player, const Position& position, const PlayerBotTravelSafetyHost& host);
 
-		bool deferredWaitActive(GameClock::time_point now) const { return deferred && now < retryAt; }
+		bool deferredWaitActive(GameClock::time_point now) const { return deferred && now < turnState.retryAt; }
 		bool isDeferred() const { return deferred; }
-		bool isWithdrawing() const { return withdrawing; }
+		bool isWithdrawing() const { return turnState.withdrawing; }
 		bool isEscapeDispatch() const { return escapeDispatch; }
 
 		void resetNavigationExposure() { navigationExposure.reset(); }
@@ -94,7 +94,7 @@ class PlayerBotTravelSafetyCoordinator
 		uint32_t playerId;
 		uint32_t playerGuid;
 		PlayerBotTravelSafetyMemory& memory;
-		GameClock::time_point observedAt{}, retryAt{}, loggedAt{};
+		GameClock::time_point observedAt{}, loggedAt{};
 		Position observedPosition;
 		uint64_t observedRaidRevision = 0;
 		std::string navigationIdentity, navigationEpoch;
@@ -102,9 +102,8 @@ class PlayerBotTravelSafetyCoordinator
 		Position navigationExposurePosition;
 		mutable std::string fieldIdentity;
 		mutable std::map<std::array<uint32_t, 19>, std::shared_ptr<const PlayerBotTravelDangerField>> fields;
-		bool deferred = false, withdrawing = false, escapeDispatch = false;
-		uint32_t withdrawStreak = 0;
-		GameClock::time_point lastWithdrawEndedAt{};
+		bool deferred = false, escapeDispatch = false;
+		PlayerBotTravelSafetyTurnState turnState;
 		std::optional<Position> escapeExpected;
 		Position escapeFrom;
 		GameClock::time_point escapeStarted{};

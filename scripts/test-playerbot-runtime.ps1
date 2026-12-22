@@ -295,6 +295,40 @@ try {
             throw "Generic server start did not isolate the new log generation: $($startArguments -join ' ')."
         }
     }
+
+    # Unexpected adversity_wait fails waits immediately unless explicitly allowed (#373).
+    $serverLogProcess = [pscustomobject]@{ HasExited = $true }
+    $currentScenario = 'unexpected_rest_check'
+    $allowScenarioAdversityWait = $false
+    $minimumServerOnlineEvents = 0
+    $currentScenarioDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    Reset-ServerLogCollection
+    Add-ServerLogLine '{"component":"playerbot","event":"adversity_wait","phase":"started","reason":"hunt_scope_exhausted"}'
+    foreach ($waitAction in @(
+        { Wait-ForLog -Pattern 'NEVER_MATCHES' | Out-Null },
+        { Wait-ForPlayerbotEvent { $_.event -eq 'never_matches' } | Out-Null },
+        { Wait-ForPlayerbotEventCount -Action 'hunt_waypoint' -Count 1 | Out-Null }
+    )) {
+        $restFailed = $false
+        try { & $waitAction } catch { $restFailed = $_.Exception.Message -match 'Unexpected adversity_wait \(reason=hunt_scope_exhausted\)' }
+        if (-not $restFailed) { throw 'A gameplay wait did not fail fast on an unexpected adversity_wait.' }
+    }
+    # Target match preceding an adversity_wait still succeeds, and AllowAdversityWait opts out.
+    Reset-ServerLogCollection
+    Add-ServerLogLine '{"component":"playerbot","event":"action_result","action":"hunt_waypoint","result":"reached"}'
+    Add-ServerLogLine '{"component":"playerbot","event":"adversity_wait","phase":"started","reason":"hunt_scope_exhausted"}'
+    if ((Wait-ForPlayerbotEventCount -Action 'hunt_waypoint' -Count 1) -notmatch '"result":"reached"') {
+        throw 'A matching event before an adversity_wait did not return cleanly.'
+    }
+    $allowScenarioAdversityWait = $true
+    Reset-ServerLogCollection
+    Add-ServerLogLine '{"component":"playerbot","event":"adversity_wait","phase":"started","reason":"hunt_scope_exhausted"}'
+    Add-ServerLogLine 'ALLOWED_REST_TARGET'
+    if ((Wait-ForLog -Pattern 'ALLOWED_REST_TARGET') -notmatch 'ALLOWED_REST_TARGET') {
+        throw 'AllowAdversityWait did not allow scenarios that expect a depot rest.'
+    }
+    $allowScenarioAdversityWait = $false
+    $serverLogProcess = $null
 }
 finally {
     Remove-Item -Recurse -Force $FailureArtifactsPath -ErrorAction SilentlyContinue
