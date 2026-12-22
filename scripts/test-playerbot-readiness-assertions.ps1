@@ -195,9 +195,7 @@ function New-ZeroSpearFixture([string]$Mode = 'startup', [int]$Price = 10) {
     if ($Mode -eq 'unfunded') {
         $events += @{ event = 'action_result'; action = 'restock'; result = 'deferred'; reason = 'safety_stock_unmet' }
         $events += @{ event = 'goal_result'; goal = 'service'; result = 'success'; reason = 'service_complete' }
-        $events += @{ event = 'summary'; final = $true; state = 'stopped'; level = 8; carried_gold = 0; bank_balance = 0;
-            supplies = @(@{ kind = 'throwing_weapon'; item_id = 2389; count = 0 }) }
-        $events += @{ event = 'terminal'; reason = 'combat_readiness_throwing_weapon_restock_blocked' }
+        $events += @{ event = 'adversity_wait'; phase = 'started'; reason = 'combat_readiness_throwing_weapon_restock_blocked' }
         return $events
     }
     $events += @{ event = 'action_result'; action = 'buy_throwing_weapons'; result = 'success'; item_id = 2389; count = 3;
@@ -349,6 +347,7 @@ $events = @(New-ZeroSpearFixture 'unfunded'); $events[1].terminal_reason = 'miss
 Test-ZeroSpearFixture $events 'unfunded' $true
 foreach ($extra in @(
     @{ event = 'terminal'; reason = 'combat_readiness_throwing_weapon_restock_blocked' },
+    @{ event = 'adversity_wait'; phase = 'started'; reason = 'combat_readiness_throwing_weapon_restock_blocked' },
     @{ event = 'goal_result'; goal = 'service'; result = 'success'; reason = 'service_complete' },
     @{ event = 'action_result'; action = 'restock'; result = 'deferred'; reason = 'safety_stock_unmet' },
     @{ event = 'action_result'; action = 'hunt_cycle'; result = 'started' },
@@ -356,17 +355,42 @@ foreach ($extra in @(
     @{ event = 'action_result'; action = 'buy_equipment'; result = 'success'; item_id = 2389 },
     @{ event = 'action_result'; action = 'buy_throwing_weapons'; result = 'success'; item_id = 2389; count = 3 },
     @{ event = 'action_result'; action = 'claim_reward'; result = 'success' },
-    @{ event = 'action_result'; action = 'sell'; result = 'success' },
-    @{ event = 'action_attempt'; action = 'walk' },
-    @{ event = 'scheduler'; status = 'scheduled' }
+    @{ event = 'action_result'; action = 'sell'; result = 'success' }
 )) {
     Test-ZeroSpearFixture (@(New-ZeroSpearFixture 'unfunded') + $extra) 'unfunded' $true
 }
-# Pre-terminal hunting is forbidden too, and service must complete before terminal.
+# Pre-rest hunting is forbidden too, and service must complete before the depot rest.
 $events = @(New-ZeroSpearFixture 'unfunded')
-Test-ZeroSpearFixture @($events[0..3] + @{ event = 'action_result'; action = 'hunt_cycle'; result = 'started' } + $events[4..5]) 'unfunded' $true
-$events = @(New-ZeroSpearFixture 'unfunded'); $events[3], $events[5] = $events[5], $events[3]
+Test-ZeroSpearFixture @($events[0..3] + @{ event = 'action_result'; action = 'hunt_cycle'; result = 'started' } + $events[4]) 'unfunded' $true
+$events = @(New-ZeroSpearFixture 'unfunded'); $events[3], $events[4] = $events[4], $events[3]
 Test-ZeroSpearFixture $events 'unfunded' $true
+# Missing-weapon Knight readiness also rests at the depot instead of stopping.
+function New-MissingWeaponFixture {
+    @(
+        @{ event = 'combat_readiness'; vocation_id = 4; result = 'failed'; terminal_reason = 'missing_legal_melee_weapon'; requirements = @(
+            @{ name = 'health_potions'; item_id = 7618; ready = $true }
+            @{ name = 'free_capacity'; ready = $true }
+            @{ name = 'food'; required = $false }
+            @{ name = 'weapon'; ready = $false }
+            @{ name = 'armor'; ready = $true }
+        ) }
+        @{ event = 'adversity_wait'; phase = 'started'; reason = 'combat_readiness_missing_legal_melee_weapon' }
+    )
+}
+function Test-MissingWeaponFixture([array]$Events, [bool]$Reject) {
+    $logs = ($Events | ForEach-Object {
+        $_.component = 'playerbot'; $_.bot = 'Bot One'
+        $_ | ConvertTo-Json -Depth 8 -Compress
+    }) -join "`n"
+    try { Assert-CombatReadinessEvents -Logs $logs -Mode missing_weapon }
+    catch { if ($Reject) { return }; throw }
+    if ($Reject) { throw 'Invalid missing-weapon fixture unexpectedly passed.' }
+}
+Test-MissingWeaponFixture (New-MissingWeaponFixture) $false
+Test-MissingWeaponFixture (@(New-MissingWeaponFixture) + @{ event = 'terminal'; reason = 'combat_readiness_missing_legal_melee_weapon' }) $true
+Test-MissingWeaponFixture (@(New-MissingWeaponFixture) + @{ event = 'action_result'; action = 'hunt_cycle'; result = 'started' }) $true
+$events = @(New-MissingWeaponFixture); $events[1].reason = 'hunt_scope_exhausted'
+Test-MissingWeaponFixture $events $true
 $events = @(New-ZeroSpearFixture 'mirrored'); $events[-2].requirements[0].left_item_id = 2389; $events[-2].requirements[0].right_item_id = 2525
 Test-ZeroSpearFixture $events 'mirrored' $true
 Test-ZeroSpearFixture @() 'mirrored' $true

@@ -196,7 +196,9 @@ bool PlayerBotController::restoreRecoveryEquipment(Player& player, const Positio
 		if (held && held->getID() != target.itemIds[hand]) ++displaced;
 	}
 	if (!bag || !playerBotRecoveryLoadoutSpace(bag->capacity(), bag->size(), displaced, false)) {
-		stop("recovery_restore_no_space", position); return true;
+		if (!evaluateAttempt) return false; // Let service sell or deposit carried loot to free space first.
+		beginAdversityWait("recovery_restore_no_space", position);
+		return true;
 	}
 	g_game.playerSetAttackedCreature(playerId, 0);
 	g_game.playerFollowCreature(playerId, 0);
