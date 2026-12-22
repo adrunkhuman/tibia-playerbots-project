@@ -1,0 +1,2 @@
+-- Placeholder bind-mount target for server/compose.playerbot-recovery.yaml.
+-- Empty in normal runs so Docker does not create a root-owned stub in the checkout.
