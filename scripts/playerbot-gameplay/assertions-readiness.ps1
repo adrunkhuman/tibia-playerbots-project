@@ -58,12 +58,15 @@ function Assert-CombatReadinessEvents {
 	})
 	if ($healthPotions.Count -ne 1) { throw "Knight readiness did not select regular health potions." }
     if ($Mode -eq "missing_weapon") {
-        $terminal = @($events | Where-Object {
-            $_.event -eq "terminal" -and $_.reason -eq "combat_readiness_missing_legal_melee_weapon"
+        $waits = @($events | Where-Object {
+            $_.event -eq "adversity_wait" -and $_.phase -eq "started" -and
+            $_.reason -eq "combat_readiness_missing_legal_melee_weapon"
         })
+        $terminal = @($events | Where-Object { $_.event -eq "terminal" })
         $hunts = @($events | Where-Object { $_.action -eq "hunt_cycle" -or $_.reason -eq "visible_monster" })
-        if ($terminal.Count -ne 1 -or $hunts.Count -ne 0 -or $latest.terminal_reason -ne "missing_legal_melee_weapon") {
-            throw "Missing weapon did not produce the terminal no-naked-hunt state."
+        if ($waits.Count -lt 1 -or $terminal.Count -ne 0 -or $hunts.Count -ne 0 -or
+            $latest.terminal_reason -ne "missing_legal_melee_weapon") {
+            throw "Missing weapon did not start a depot rest without hunting."
         }
         return
     }
@@ -612,25 +615,23 @@ function Assert-ZeroSpearRecoveryEvents {
 	})
 	if ($Mode -eq "unfunded") {
 		$terminal = @($events | Where-Object { $_.event -eq "terminal" })
+		$waits = @($events | Where-Object {
+			$_.event -eq "adversity_wait" -and $_.phase -eq "started" -and
+			$_.reason -eq "combat_readiness_throwing_weapon_restock_blocked"
+		})
 		$service = @($events | Where-Object { $_.event -eq "goal_result" -and $_.goal -eq "service" })
 		$deferred = @($events | Where-Object {
 			$_.event -eq "action_result" -and $_.action -eq "restock" -and $_.result -eq "deferred" -and
 			$_.reason -eq "safety_stock_unmet"
 		})
-		$pass = @($events | Where-Object {
-			$_.event -eq "summary" -and $_.final -and $_.state -eq "stopped" -and $_.level -eq 8 -and
-			$_.carried_gold -eq 0 -and $_.bank_balance -eq 0 -and
-			@($_.supplies | Where-Object { $_.kind -eq "throwing_weapon" -and $_.item_id -eq 2389 -and $_.count -eq 0 }).Count -eq 1
-		})
 		$unsafe = @($events | Where-Object {
 			$_.action -in @("hunt_cycle", "buy_throwing_weapons", "equip_readiness", "equip_equipment", "attack") -or
 			$_.reason -eq "visible_monster"
 		})
-		if ($start.Count -ne 1 -or $pass.Count -ne 1 -or $terminal.Count -ne 1 -or
-			$terminal[0].reason -ne "combat_readiness_throwing_weapon_restock_blocked" -or
+		if ($start.Count -ne 1 -or $terminal.Count -ne 0 -or $waits.Count -ne 1 -or
 			$service.Count -ne 1 -or $service[0].result -ne "success" -or $service[0].reason -ne "service_complete" -or
 			$deferred.Count -ne 1 -or $forbidden.Count -ne 0 -or $unsafe.Count -ne 0) {
-			throw "Unfunded zero-spear recovery did not terminate after one unsuccessful restock without hunting or purchasing. start=$($start.Count), pass=$($pass.Count), terminal=$($terminal.Count), service=$($service.Count), deferred=$($deferred.Count), forbidden=$($forbidden.Count), unsafe=$($unsafe.Count)."
+			throw "Unfunded zero-spear recovery did not rest after one unsuccessful restock without hunting or purchasing. start=$($start.Count), waits=$($waits.Count), terminal=$($terminal.Count), service=$($service.Count), deferred=$($deferred.Count), forbidden=$($forbidden.Count), unsafe=$($unsafe.Count)."
 		}
 		$recovery = @($events | Where-Object {
 			$_.event -eq "combat_readiness" -and $_.vocation_id -eq 3 -and $_.result -eq "recovery" -and
@@ -641,17 +642,10 @@ function Assert-ZeroSpearRecoveryEvents {
 				$_.count -eq 0 -and $_.restock_target -eq 5
 			}).Count -eq 1
 		})
-		# Lua's independent inventory sample is not a controller event. Every
-		# controller event, including attempts and scheduling, must precede terminal.
-		$afterTerminal = @($events | Where-Object {
-			$_.log_index -gt $terminal[0].log_index -and
-			-not ($_.event -eq "spear_fixture" -and $_.source -eq "lua_setup_verifier")
-		})
-		if ($recovery.Count -lt 1 -or $afterTerminal.Count -ne 0 -or
-			$pass[0].log_index -le $service[0].log_index -or $pass[0].log_index -ge $terminal[0].log_index -or
+		if ($recovery.Count -lt 1 -or
 			$deferred[0].log_index -le $start[0].log_index -or
-			$deferred[0].log_index -ge $service[0].log_index -or $service[0].log_index -ge $terminal[0].log_index) {
-			throw "Unfunded spear recovery lacks ordered service/terminal evidence or emitted events after terminal."
+			$deferred[0].log_index -ge $service[0].log_index -or $service[0].log_index -ge $waits[0].log_index) {
+			throw "Unfunded spear recovery lacks ordered service and depot-rest evidence."
 		}
 		return
 	}

@@ -218,7 +218,7 @@
             $env:PLAYERBOT_GAMEPLAY_MODE = "readiness_missing_weapon"
             Invoke-Compose up --detach
             Wait-ForLog -Pattern 'PLAYERBOT_GAMEPLAY_TEST READINESS_MISSING_WEAPON_START' | Out-Null
-            $missingWeaponLogs = Wait-ForLog -Pattern '"reason":"combat_readiness_missing_legal_melee_weapon"'
+            $missingWeaponLogs = Wait-ForLog -Pattern '"event":"adversity_wait".*"phase":"started".*"reason":"combat_readiness_missing_legal_melee_weapon"'
             Assert-CombatReadinessEvents -Logs $missingWeaponLogs -Mode "missing_weapon"
         }
 		Invoke-Scenario -Name "combat_readiness_supplies" -DefaultTimeoutSeconds 120 -Body {

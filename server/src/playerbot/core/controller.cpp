@@ -764,6 +764,9 @@ void PlayerBotController::processAdversityWait(Player* player, const Position& c
 	huntCoordinator.resetScopeExhaustion();
 	recoveryProgress.resume();
 	serviceRouteRetry.reset();
+	supplyRecovery.clearRestockDeferral();
+	unfundedReadinessRepairFunds.reset();
+	readinessRepairFailures = 0;
 	emit("adversity_wait", currentPosition, "\"phase\":\"resumed\",\"reason\":" + jsonString(reason) +
 	    ",\"wait_count\":" + std::to_string(adversityWait.count()));
 	if (selectTopLevelGoal(*player, currentPosition, "adversity_wait_resumed")) schedule(SCHEDULER_MINTICKS);

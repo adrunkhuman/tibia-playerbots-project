@@ -184,7 +184,7 @@ void PlayerBotController::processReadinessEquipment(Player* player, const Positi
 	if (command.type == PlayerBotReadinessEquipmentCommandType::ServiceFallback) {
 		emit("action_result", position, "\"action\":\"equip_readiness\",\"result\":\"failed\",\"reason\":\"move_not_verified\"");
 		emitCombatReadiness(*player, position, "failed", readiness.recovery, readiness.terminalReason);
-		if (!readiness.terminalReason.empty()) stop(("combat_readiness_" + readiness.terminalReason).c_str(), position);
+		if (!readiness.terminalReason.empty()) beginAdversityWait(("combat_readiness_" + readiness.terminalReason).c_str(), position);
 		else { beginService(player, position, "readiness_equipment_move_failed"); schedule(navigationInterval); }
 		return;
 	}
@@ -275,7 +275,7 @@ bool PlayerBotController::ensureCombatReady(Player* player, const Position& posi
 		    supplyRecovery.restockBlocked(player->getMoney() + player->getBankBalance(),
 		        playerBotSupplyStockKey(supplyStocks(*player)))) {
 			emitCombatReadiness(*player, position, "failed", readiness.recovery, "throwing_weapon_restock_blocked");
-			stop("combat_readiness_throwing_weapon_restock_blocked", position);
+			beginAdversityWait("combat_readiness_throwing_weapon_restock_blocked", position);
 			return false;
 		}
 		const PlayerBotSupplyStock* exhausted = readinessInput.suppliesReady ? nullptr :
@@ -315,7 +315,7 @@ bool PlayerBotController::ensureCombatReady(Player* player, const Position& posi
 			return true; // Permission to plan, not to execute without a proved outing.
 		}
 		emitCombatReadiness(*player, position, "failed", readiness.recovery, missing, readinessInput.minimumFreeCapacity);
-		stop(("combat_readiness_" + missing).c_str(), position);
+		beginAdversityWait(("combat_readiness_" + missing).c_str(), position);
 		return false;
 	}
 	if (readiness.recovery == "acquire_backpack") {
@@ -324,11 +324,11 @@ bool PlayerBotController::ensureCombatReady(Player* player, const Position& posi
 			beginEquipmentPurchase(*player, position, std::move(*backpack));
 			schedule(SCHEDULER_MINTICKS);
 		} else {
-			stop("combat_readiness_backpack_unavailable", position);
+			beginAdversityWait("combat_readiness_backpack_unavailable", position);
 		}
 		return false;
 	}
-	stop(("combat_readiness_" + readiness.terminalReason).c_str(), position);
+	beginAdversityWait(("combat_readiness_" + readiness.terminalReason).c_str(), position);
 	return false;
 }
 
