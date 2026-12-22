@@ -302,6 +302,7 @@ try {
     $allowScenarioAdversityWait = $false
     $minimumServerOnlineEvents = 0
     $currentScenarioDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    Reset-ScenarioGameClock
     Reset-ServerLogCollection
     Add-ServerLogLine '{"component":"playerbot","event":"adversity_wait","phase":"started","reason":"hunt_scope_exhausted"}'
     foreach ($waitAction in @(
